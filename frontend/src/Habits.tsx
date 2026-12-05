@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { privateFetch } from './access'
+
+type HabitKind = 'check' | 'quantity'
+type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
+type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null }
+type HabitCreate = HabitDraft & { operation_id: string }
+type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
+
+const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
+
+export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
+  const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [version, setVersion] = useState(0)
+  const [draft, setDraft] = useState<HabitDraft>(empty)
+  const [pending, setPending] = useState<HabitCreate | null>(null)
+  const [saving, setSaving] = useState(false)
+  const busy = useRef(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function read() {
+      try {
+        const response = await privateFetch('/api/habits', { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const habits: Habit[] = await response.json()
+        if (!controller.signal.aborted) setList({ state: 'ready', habits })
+      } catch {
+        if (!controller.signal.aborted) setList({ state: 'error' })
+      }
+    }
+    void read()
+    return () => controller.abort()
+  }, [version])
+
+  function refresh() {
+    setList({ state: 'loading' })
+    setVersion(current => current + 1)
+  }
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current) return
+    const name = draft.name.trim()
+    const unit = draft.unit.trim()
+    if (!pending && (!name || (draft.kind === 'quantity' && !unit))) {
+      setError(!name ? 'Введите название привычки.' : 'Укажите единицу измерения.')
+      return
+    }
+    const input = pending ?? { ...draft, name, unit, description: draft.description.trim(), operation_id: crypto.randomUUID() }
+    busy.current = true
+    setSaving(true)
+    setMessage('')
+    setError('')
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch('/api/habits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ ...input, unit: input.kind === 'quantity' ? input.unit : null }),
+      })
+      if (response.ok) {
+        setPending(null)
+        setDraft(empty)
+        setMessage('Привычка добавлена.')
+        refresh()
+        return
+      }
+      if ([400, 403, 409, 413, 422].includes(response.status)) {
+        const details: { message?: string } | null = await response.json().catch(() => null)
+        if (!pending || response.status === 409) setPending(null)
+        setError(details?.message ?? 'Не удалось сохранить привычку. Проверьте данные.')
+        return
+      }
+      if (response.status !== 401) throw new Error()
+    } catch {
+      if (sent) setPending(input)
+      setError(sent ? 'Не удалось подтвердить сохранение. Повторите тот же запрос, чтобы не создать дубликат.'
+        : 'Не удалось подключиться. Попробуйте ещё раз.')
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  return <div className="habit-layout">
+    <section aria-labelledby="habit-create-heading">
+      <h2 id="habit-create-heading">Новая привычка</h2>
+      <form onSubmit={create} aria-busy={saving}>
+        <fieldset disabled={saving || pending !== null}>
+          <label htmlFor="habit-name">Название</label>
+          <input id="habit-name" required maxLength={120} placeholder="Например, прогулка"
+            value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} />
+          <label htmlFor="habit-kind">Как отслеживать</label>
+          <select id="habit-kind" value={draft.kind}
+            onChange={event => setDraft({ ...draft, kind: event.target.value === 'quantity' ? 'quantity' : 'check' })}>
+            <option value="check">Отметка</option>
+            <option value="quantity">Количество</option>
+          </select>
+          {draft.kind === 'quantity' && <>
+            <label htmlFor="habit-unit">Единица измерения</label>
+            <input id="habit-unit" required maxLength={40} placeholder="Например, страницы"
+              value={draft.unit} onChange={event => setDraft({ ...draft, unit: event.target.value })} />
+          </>}
+          <label htmlFor="habit-description">Описание (необязательно)</label>
+          <textarea id="habit-description" rows={2} maxLength={500}
+            value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} />
+        </fieldset>
+        <button className="primary-action" type="submit" disabled={saving}>
+          {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение' : 'Добавить привычку'}
+        </button>
+        {message && <p role="status">{message}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </form>
+    </section>
+    <section aria-labelledby="habit-list-heading">
+      <h2 id="habit-list-heading">Мои привычки</h2>
+      {list.state === 'loading' && <p role="status">Загружаем привычки…</p>}
+      {list.state === 'error' && <>
+        <p role="alert" className="error">Не удалось загрузить список привычек.</p>
+        <button type="button" onClick={refresh}>Повторить загрузку</button>
+      </>}
+      {list.state === 'ready' && (list.habits.length === 0
+        ? <p className="muted">Здесь появятся добавленные привычки.</p>
+        : <ul className="habit-list">
+          {list.habits.map(habit => <li key={habit.id}>
+            <strong>{habit.name}</strong>
+            <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
+            {habit.description && <p>{habit.description}</p>}
+          </li>)}
+        </ul>)}
+    </section>
+  </div>
+}
