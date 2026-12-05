@@ -70,10 +70,10 @@ def test_empty_export_is_private_download(diary):
     assert response.headers["content-disposition"].startswith('attachment; filename="diabetes-diary-')
     result = response.json()
     validate_export(result)
-    assert result["schema_version"] == 6
+    assert result["schema_version"] == 7
     assert result["settings"] == {"timezone": "Europe/Moscow", "theme": "dark",
                                   "water": {"volumes_ml": [200, 250, 500], "revision": 1}}
-    assert result["products"] == result["meals"] == result["water"] == result["habits"] == []
+    assert result["products"] == result["meals"] == result["water"] == result["habits"] == result["habit_marks"] == []
     assert result["entries"] == result["basal_schedules"] == result["temporary_basals"] == []
     assert set(result["account"]) == {"id", "login", "created_at"}
     assert result["account"]["login"] == "owner"
@@ -142,7 +142,7 @@ def test_export_preserves_full_history_and_exact_values(diary):
             saved["effective_ends_at"] = None
         assert periods[identifier] == saved
     assert versions == client.get("/api/basal-schedules").json()
-    assert set(result) == {"schema_version", "exported_at", "timezone", "units", "settings", "account", "entries", "basal_schedules", "temporary_basals", "products", "meals", "water", "habits"}
+    assert set(result) == {"schema_version", "exported_at", "timezone", "units", "settings", "account", "entries", "basal_schedules", "temporary_basals", "products", "meals", "water", "habits", "habit_marks"}
     assert set(result["account"]) == {"id", "login", "created_at"}
 
 
@@ -179,11 +179,11 @@ def test_export_nutrition_preserves_catalog_and_independent_history(diary):
     assert client.get("/api/meals/" + copy.json()["result_id"]).json()["totals"] == historical["totals"]
 
 
-def test_v6_contract_and_example_match_application_dto():
+def test_v7_contract_and_example_match_application_dto():
     from diary.interfaces.export import FullExport
-    schema = json.loads(Path("docs/export/schema-v6.json").read_text())
+    schema = json.loads(Path("docs/export/schema-v7.json").read_text())
     assert schema == FullExport.model_json_schema()
-    example = json.loads(Path("docs/export/example-v6.json").read_text())
+    example = json.loads(Path("docs/export/example-v7.json").read_text())
     validate_export(example)
     assert FullExport.model_validate(example).model_dump(mode="json") == example
 
@@ -220,7 +220,7 @@ def test_upgrade_stage_one_to_nutrition_and_repeated_migrations_preserve_old_dat
         assert result["entries"][0]["deleted_at"] is not None
         assert result["basal_schedules"] == before[1]
         assert result["temporary_basals"] == [before[2]]
-        assert result["products"] == result["meals"] == result["water"] == result["habits"] == []
+        assert result["products"] == result["meals"] == result["water"] == result["habits"] == result["habit_marks"] == []
         assert result["settings"]["water"] == {"volumes_ml": [200, 250, 500], "revision": 1}
 
 

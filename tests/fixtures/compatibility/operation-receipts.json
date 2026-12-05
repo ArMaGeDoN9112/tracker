@@ -659,5 +659,33 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/habits/41fd3ec5-873d-467b-a1f1-027792434967/marks",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000016",
+      "day": "2026-10-19",
+      "status": "done",
+      "expected_revision": 0
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000016",
+      "action": "set_habit_mark",
+      "request_hash": "564c3223298c1b7ab3248a359c64b0474a950c2f269d921259d8ed59940d2b8d",
+      "result_id": "11111111-2222-4333-8444-555555555555",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000016",
+      "action": "set_habit_mark",
+      "request_hash": "564c3223298c1b7ab3248a359c64b0474a950c2f269d921259d8ed59940d2b8d",
+      "result_id": "11111111-2222-4333-8444-555555555555",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

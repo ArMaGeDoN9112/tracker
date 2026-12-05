@@ -41,6 +41,7 @@ class SqliteExport:
                        for row in self.connection.execute(select(temporary_basal).order_by(
                            temporary_basal.c.starts_at, temporary_basal.c.created_at, temporary_basal.c.id)).mappings()],
             habits=SqliteHabits(self.connection).all(),
+            habit_marks=SqliteHabits(self.connection).marks(),
             water=[WaterRecord.model_validate(row) for row in self.connection.execute(
                 select(water).order_by(water.c.occurred_at, water.c.created_at, water.c.id)).mappings()],
         )

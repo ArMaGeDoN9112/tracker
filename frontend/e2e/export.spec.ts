@@ -23,7 +23,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     if (!deleted.ok) throw new Error('Could not delete export fixture')
     const send = async (path: string, data: object, method = 'POST') => {
       const response = await fetch(path, { method, headers, body: JSON.stringify({ operation_id: crypto.randomUUID(), ...data }) })
-      if (!response.ok) throw new Error('Could not prepare nutrition export fixture')
+      if (!response.ok) throw new Error('Could not prepare export fixture')
       return response.json()
     }
     const portion = { id: crypto.randomUUID(), name: 'Ломтик', quantity: '30' }
@@ -40,7 +40,11 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     await send(`/api/water/${water.result_id}/delete`, { expected_revision: 1 })
     const settings = await (await fetch('/api/water-settings')).json()
     await send('/api/water-settings', { expected_revision: settings.revision, volumes_ml: [330, 125] }, 'PUT')
-    return { entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string, water: water.result_id as string }
+    const habit = await send('/api/habits', { name: 'Прогулка', kind: 'check' })
+    const { day } = await (await fetch('/api/habits/marks')).json()
+    const mark = await send(`/api/habits/${habit.result_id}/marks`, { day, status: 'not_done', expected_revision: 0 })
+    return { entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
+      water: water.result_id as string, habit: habit.result_id as string, mark: mark.result_id as string, day: day as string }
   })
   const downloading = page.waitForEvent('download')
   const link = settings.getByRole('link', { name: 'Экспорт всех данных' })
@@ -51,7 +55,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(6)
+  expect(document.schema_version).toBe(7)
   expect(document.timezone).toBe('Europe/Moscow')
   expect(document.entries).toContainEqual(expect.objectContaining({
     id: ids.entry, occurred_at: '1970-01-01T00:00:00.123Z', comment: 'Старое 😀\nУдалено', glucose: null, bolus: '0.0', revision: 2,
@@ -66,6 +70,10 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     expect.objectContaining({ name: 'Без веса', quantity: null, basis_quantity: null, protein: '0.00', fat: null }),
   ] })
   expect(document.water).toContainEqual(expect.objectContaining({ id: ids.water, volume_ml: 330, deleted_at: expect.any(String) }))
+  expect(document.habits).toContainEqual(expect.objectContaining({ id: ids.habit, kind: 'check' }))
+  expect(document.habit_marks).toContainEqual(expect.objectContaining({
+    id: ids.mark, habit_id: ids.habit, day: ids.day, status: 'not_done', revision: 1,
+  }))
   expect(document.settings.water.volumes_ml).toEqual([330, 125])
 })
 

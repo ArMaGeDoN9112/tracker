@@ -1,3 +1,4 @@
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -30,3 +31,17 @@ class HabitDefinition(BaseModel):
 class HabitRecord(HabitDefinition):
     id: str
     created_at: int
+
+
+class HabitMarkStatus(StrEnum):
+    DONE = "done"
+    NOT_DONE = "not_done"
+
+
+class HabitMark(BaseModel):
+    id: str
+    habit_id: str
+    day: date
+    status: HabitMarkStatus
+    revision: int
+    updated_at: int

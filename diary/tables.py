@@ -115,3 +115,8 @@ habit = table(
     "habit", column("id", Text), column("name", Text), column("kind", Text),
     column("unit", Text), column("description", Text), column("created_at", BigInteger),
 )
+
+habit_mark = table(
+    "habit_mark", column("id", Text), column("habit_id", Text), column("day", Text),
+    column("status", Text), column("revision", BigInteger), column("updated_at", BigInteger),
+)

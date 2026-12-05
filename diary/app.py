@@ -49,6 +49,12 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
             }.get(field or "", message)
             if field is None and error.errors()[0]["type"] == "value_error":
                 message = "Укажите единицу измерения только для привычки с количеством."
+        if request.url.path.startswith("/api/habits/") and request.url.path.endswith("/marks"):
+            message = {
+                "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
+                "status": "Выберите «выполнено» или «не выполнено».",
+                "expected_revision": "Обновите день, чтобы получить текущую редакцию отметки.",
+            }.get(field or "", message)
         if request.url.path.startswith("/api/water"):
             field = ".".join(str(part) for part in location[1:]) or None
             name = str(location[1]) if len(location) > 1 else ""

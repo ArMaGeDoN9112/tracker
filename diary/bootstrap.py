@@ -103,14 +103,17 @@ def register_reads_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_habits_http(app: FastAPI, engine: Engine) -> None:
-    from diary.application.habits import CreateHabit, ListHabits
+    from diary.application.habits import CreateHabit, ListHabits, ListHabitMarks, SetHabitMark
     from diary.infrastructure.habits import habit_uow
-    from diary.interfaces.http.habits import register_habits
+    from diary.interfaces.http.habits import HabitUseCases, register_habits
 
-    register_habits(
-        app, CreateHabit(lambda: habit_uow(engine, write=True), now_ms, lambda: str(uuid4())),
-        ListHabits(lambda: habit_uow(engine)), now_ms,
-    )
+    read = lambda: habit_uow(engine)
+    write = lambda: habit_uow(engine, write=True)
+    new_id = lambda: str(uuid4())
+    register_habits(app, HabitUseCases(
+        create=CreateHabit(write, now_ms, new_id), habits=ListHabits(read),
+        marks=ListHabitMarks(read, now_ms), set_mark=SetHabitMark(write, now_ms, new_id),
+    ), now_ms)
 
 
 def register_export_http(app: FastAPI, engine: Engine) -> None:

@@ -1,16 +1,17 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitStore, HabitUow
 from diary.application.operations import ReceiptStore
-from diary.domain.habits import HabitRecord
+from diary.domain.habits import HabitMark, HabitRecord
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import habit
+from diary.tables import habit, habit_mark
 
 
 @dataclass
@@ -23,6 +24,30 @@ class SqliteHabits:
 
     def add(self, record: HabitRecord) -> None:
         self.connection.execute(insert(habit).values(record.model_dump()))
+
+    def get(self, habit_id: str) -> HabitRecord | None:
+        row = self.connection.execute(select(habit).where(habit.c.id == habit_id)).mappings().one_or_none()
+        return HabitRecord.model_validate(row) if row is not None else None
+
+    def marks(self, day: date | None = None) -> list[HabitMark]:
+        query = select(habit_mark).order_by(habit_mark.c.day, habit_mark.c.habit_id)
+        if day is not None:
+            query = query.where(habit_mark.c.day == day.isoformat())
+        return [HabitMark.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def mark(self, habit_id: str, day: date) -> HabitMark | None:
+        row = self.connection.execute(select(habit_mark).where(
+            habit_mark.c.habit_id == habit_id, habit_mark.c.day == day.isoformat(),
+        )).mappings().one_or_none()
+        return HabitMark.model_validate(row) if row is not None else None
+
+    def save_mark(self, mark: HabitMark) -> None:
+        if mark.revision == 1:
+            self.connection.execute(insert(habit_mark).values(mark.model_dump(mode="json")))
+        else:
+            self.connection.execute(update(habit_mark).where(habit_mark.c.id == mark.id).values(
+                status=mark.status.value, revision=mark.revision, updated_at=mark.updated_at,
+            ))
 
 
 class SqliteHabitUow:

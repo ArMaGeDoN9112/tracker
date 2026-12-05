@@ -48,7 +48,12 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     client, database = diary
     nutrition_history(client)
     habit = {"operation_id": str(uuid4()), "name": "Прогулка", "kind": "check"}
-    assert client.post("/api/habits", json=habit).status_code == 200
+    created = client.post("/api/habits", json=habit)
+    assert created.status_code == 200
+    marks_day = client.get("/api/habits/marks").json()["day"]
+    habit_marks_path = f"/api/habits/{created.json()['result_id']}/marks"
+    mark = {"operation_id": str(uuid4()), "day": marks_day, "status": "not_done", "expected_revision": 0}
+    assert client.post(habit_marks_path, json=mark).status_code == 200
     client.post("/api/entries", json=entry(comment="Снимок 😀"))
     assert client.post("/api/basal-schedules", json=schedule()).status_code == 200
     assert client.post("/api/temporary-basals", json=temporary()).status_code == 200
@@ -75,6 +80,11 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         actual.pop("exported_at")
         expected.pop("exported_at")
         assert actual == expected
+        assert restored.get(f"/api/habits/marks?day={marks_day}").json()["marks"] == expected["habit_marks"]
+        restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
+        replay = restored.post(habit_marks_path, json=mark)
+        assert replay.status_code == 200
+        assert replay.json()["replayed"] is True
         assert restored.get("/api/glucose-summary?period=week&end=2026-10-19").json() == summary
         assert restored.get("/api/day?day=2026-10-19").json() == day
         assert [restored.get(f"/api/nutrition-day?day=2026-10-{day}").json() for day in [19, 20]] == nutrition_days
@@ -83,7 +93,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "013_habits"
+    assert manifest["schema_version"] == "014_habit_marks"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3
