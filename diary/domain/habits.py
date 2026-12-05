@@ -1,0 +1,32 @@
+from enum import StrEnum
+from typing import Annotated, Self
+
+from pydantic import BaseModel, StringConstraints, model_validator
+
+
+class HabitKind(StrEnum):
+    CHECK = "check"
+    QUANTITY = "quantity"
+
+
+HabitName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+HabitUnit = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+HabitDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class HabitDefinition(BaseModel):
+    name: HabitName
+    kind: HabitKind
+    unit: HabitUnit | None = None
+    description: HabitDescription = ""
+
+    @model_validator(mode="after")
+    def unit_matches_kind(self) -> Self:
+        if (self.kind == HabitKind.QUANTITY) != (self.unit is not None):
+            raise ValueError("Укажите единицу только для привычки с количеством.")
+        return self
+
+
+class HabitRecord(HabitDefinition):
+    id: str
+    created_at: int

@@ -47,6 +47,8 @@ def repository(tmp_path):
 def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path):
     client, database = diary
     nutrition_history(client)
+    habit = {"operation_id": str(uuid4()), "name": "Прогулка", "kind": "check"}
+    assert client.post("/api/habits", json=habit).status_code == 200
     client.post("/api/entries", json=entry(comment="Снимок 😀"))
     assert client.post("/api/basal-schedules", json=schedule()).status_code == 200
     assert client.post("/api/temporary-basals", json=temporary()).status_code == 200
@@ -81,7 +83,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "012_meal_type"
+    assert manifest["schema_version"] == "013_habits"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

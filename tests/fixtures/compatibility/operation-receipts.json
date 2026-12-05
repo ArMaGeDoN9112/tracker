@@ -632,5 +632,32 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/habits",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000015",
+      "name": "Прогулка",
+      "kind": "check"
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000015",
+      "action": "create_habit",
+      "request_hash": "ab054a445518412d0bdb324c0587e50e660ac0a27754d7196410ce115a447ddc",
+      "result_id": "41fd3ec5-873d-467b-a1f1-027792434967",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000015",
+      "action": "create_habit",
+      "request_hash": "ab054a445518412d0bdb324c0587e50e660ac0a27754d7196410ce115a447ddc",
+      "result_id": "41fd3ec5-873d-467b-a1f1-027792434967",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

@@ -13,6 +13,7 @@ from diary.interfaces.http.outputs import timestamp
 from diary.interfaces.http.meals import MealLineOutput, MealOutput, meal_output
 from diary.interfaces.http.products import ProductOutput, product_output
 from diary.application.water import WaterSettingsInput, WaterSettingsOutput
+from diary.interfaces.http.habits import HabitOutput, habit_output
 from diary.interfaces.http.water import WaterOutput, water_output
 
 
@@ -94,6 +95,12 @@ class ExportWater(WaterOutput):
     deleted_at: Timestamp | None
 
 
+class ExportHabit(HabitOutput):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    created_at: Timestamp
+
+
 class ExportEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
@@ -124,7 +131,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[5] = 5
+    schema_version: Literal[6] = 6
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -136,6 +143,7 @@ class FullExport(BaseModel):
     products: list[ExportProduct]
     meals: list[ExportMeal]
     water: list[ExportWater]
+    habits: list[ExportHabit]
 
 
 def full_export(data: ExportData) -> FullExport:
@@ -146,6 +154,7 @@ def full_export(data: ExportData) -> FullExport:
         account=ExportAccount(id=data.account.id, login=data.account.login, created_at=timestamp(data.account.created_at)),
         products=[ExportProduct.model_validate(product_output(result).model_dump()) for result in data.products],
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
+        habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         water=[ExportWater.model_validate(water_output(record).model_dump()) for record in data.water],
         entries=[ExportEntry(**entry_output(record, None).model_dump(exclude={"basal"})) for record in data.entries],
         basal_schedules=[ScheduleOutput(

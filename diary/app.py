@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from diary.bootstrap import (
     database_engine, check_access_database, register_access_http,
     register_diary_http, register_water_http, register_nutrition_http,
-    register_reads_http, register_export_http, register_backup_status_http,
+    register_habits_http, register_reads_http, register_export_http, register_backup_status_http,
 )
 from diary.interfaces.http.errors import failure, register_application_errors
 from diary.interfaces.http.access import validate_origin
@@ -40,6 +40,15 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         location = error.errors()[0]["loc"]
         field = str(location[-1]) if location and location[-1] != "body" else None
         message = "Проверьте введённые данные."
+        if request.url.path == "/api/habits":
+            message = {
+                "name": "Название привычки: от 1 до 120 символов.",
+                "kind": "Выберите отметку или количество.",
+                "unit": "Единица измерения: от 1 до 40 символов.",
+                "description": "Описание: не более 500 символов.",
+            }.get(field or "", message)
+            if field is None and error.errors()[0]["type"] == "value_error":
+                message = "Укажите единицу измерения только для привычки с количеством."
         if request.url.path.startswith("/api/water"):
             field = ".".join(str(part) for part in location[1:]) or None
             name = str(location[1]) if len(location) > 1 else ""
@@ -107,6 +116,7 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
     register_nutrition_http(app, engine)
     register_reads_http(app, engine)
     register_water_http(app, engine)
+    register_habits_http(app, engine)
     register_export_http(app, engine)
     register_backup_status_http(app, database)
     return app

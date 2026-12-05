@@ -110,3 +110,8 @@ water = table(
 water_settings = table(
     "water_settings", column("id", Text), column("volumes_ml", Text), column("revision", BigInteger),
 )
+
+habit = table(
+    "habit", column("id", Text), column("name", Text), column("kind", Text),
+    column("unit", Text), column("description", Text), column("created_at", BigInteger),
+)

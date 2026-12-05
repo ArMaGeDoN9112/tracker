@@ -8,6 +8,7 @@ from diary.application.products import ProductResult
 from diary.application.meals import MealResult
 from diary.domain.basal import BasalSchedule, TemporaryBasalPeriod
 from diary.domain.entries import EntryRecord
+from diary.domain.habits import HabitRecord
 from diary.domain.water import WaterRecord
 
 
@@ -27,6 +28,7 @@ class ExportData(BaseModel):
     products: list[ProductResult]
     meals: list[MealResult]
     water: list[WaterRecord]
+    habits: list[HabitRecord]
 
 
 class ExportStore(Protocol):

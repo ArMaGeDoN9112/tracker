@@ -10,6 +10,7 @@ from diary.application.errors import OperationConflict
 
 
 class OperationAction(StrEnum):
+    CREATE_HABIT = "create_habit"
     CREATE_WATER = "create_water"
     EDIT_WATER = "edit_water"
     DELETE_WATER = "delete_water"
