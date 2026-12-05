@@ -15,6 +15,7 @@ http://{$DIARY_HOST:localhost} {
     }
 
     handle {
+        header /tracker.webmanifest Content-Type application/manifest+json
         root * /srv
         try_files {path} /index.html
         file_server
