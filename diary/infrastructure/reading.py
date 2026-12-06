@@ -3,12 +3,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
-from diary.application.reading import ReadingStore, ReadingUow
+from diary.application.reading import ReadingPageDay, ReadingStore, ReadingUow
 from diary.domain.reading import ReadingEntry, ReadingSkip
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import book, reading_entry, reading_skip
@@ -29,6 +29,18 @@ class SqliteReading:
         if day is not None:
             query = query.where(reading_entry.c.day == day.isoformat())
         return [ReadingEntry.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def page_days(self, start: date, end: date) -> list[ReadingPageDay]:
+        query = select(reading_entry.c.day, func.sum(reading_entry.c.pages).label("pages")).where(
+            reading_entry.c.day.between(start.isoformat(), end.isoformat()), reading_entry.c.deleted_at.is_(None),
+        ).group_by(reading_entry.c.day)
+        return [ReadingPageDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def skipped_days(self, start: date, end: date) -> set[date]:
+        query = select(reading_skip.c.day).where(
+            reading_skip.c.day.between(start.isoformat(), end.isoformat()), reading_skip.c.active.is_(True),
+        )
+        return {date.fromisoformat(row["day"]) for row in self.connection.execute(query).mappings()}
 
     def add(self, entry: ReadingEntry) -> None:
         self.connection.execute(insert(reading_entry).values(entry.model_dump(mode="json")))

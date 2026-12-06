@@ -194,3 +194,63 @@ def test_explicit_skip_is_cleared_by_reading_and_does_not_return_after_deletion(
     assert client.post(path, json=skip).status_code == 403
     client.cookies.clear()
     assert client.post(path, json=skip).status_code == 401
+
+
+def test_reading_summary_counts_pages_active_skips_and_unlogged_days(diary, monkeypatch):
+    _, database = diary
+    now = [milliseconds(datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC))]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: now[0])
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        first = create_book(client)
+        second = create_book(client, "Вторая тестовая книга")
+        assert client.post(URL, json=reading(first, "2026-12-02", 90)).status_code == 200
+        for day in ("2026-12-04", "2026-12-05"):
+            assert client.post(f"{URL}/skip", json={
+                "operation_id": str(uuid4()), "day": day, "skipped": True, "expected_revision": 0,
+            }).status_code == 200
+
+        removed = client.post(URL, json=reading(first, "2026-12-05", 23)).json()
+        assert client.post(f"{URL}/{removed['result_id']}/delete", json={
+            "operation_id": str(uuid4()), "expected_revision": removed["revision"],
+        }).status_code == 200
+        adjusted = client.post(URL, json=reading(first, "2026-12-06", 11)).json()
+        assert client.put(f"{URL}/{adjusted['result_id']}", json={
+            "operation_id": str(uuid4()), "expected_revision": adjusted["revision"], "pages": 12,
+        }).status_code == 200
+        assert client.post(URL, json=reading(second, "2026-12-06", 7)).status_code == 200
+
+        path = f"{URL}/summary"
+        result = client.get(path, params={"days": 4})
+        assert result.status_code == 200, result.json()
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json() == {
+            "start": "2026-12-03", "end": "2026-12-06", "total_pages": 19,
+            "done": 1, "not_done": 1, "no_record": 2,
+            "days": [
+                {"day": "2026-12-03", "pages": 0, "status": "no_record"},
+                {"day": "2026-12-04", "pages": 0, "status": "not_done"},
+                {"day": "2026-12-05", "pages": 0, "status": "no_record"},
+                {"day": "2026-12-06", "pages": 19, "status": "done"},
+            ],
+        }
+        assert client.get(path, params={"end": "2026-12-07"}).status_code == 422
+        now[0] += 1000
+        assert client.get(path).json()["end"] == "2026-12-07"
+        assert client.get(path).json()["start"] == "2026-12-01"
+        assert client.get(path, params={"days": 4, "end": "2026-12-06"}).json() == result.json()
+
+
+def test_reading_summary_validates_range_and_requires_session(diary):
+    client, _ = diary
+    path = f"{URL}/summary"
+    for params in ({"days": 0}, {"days": 32}, {"end": "2026-02-29"}):
+        assert client.get(path, params=params).status_code == 422
+    early = client.get(path, params={"days": 31, "end": "0001-01-02"})
+    assert early.status_code == 200, early.json()
+    assert early.json()["start"] == "0001-01-01"
+    assert early.json()["no_record"] == 2
+    assert len(early.json()["days"]) == 2
+    client.cookies.clear()
+    assert client.get(path).status_code == 401

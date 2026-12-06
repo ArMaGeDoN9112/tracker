@@ -8,8 +8,8 @@ from pydantic import BaseModel
 from diary.application.habits import HabitDayState, MarkDay
 from diary.application.operations import RevisionInput
 from diary.application.reading import (
-    AddReadingEntry, DeleteReadingEntry, EditReadingEntry, EditReadingInput,
-    ListReadingDay, ReadingBookTotal, ReadingInput, ReadingSkipInput, SetReadingSkip,
+    AddReadingEntry, DeleteReadingEntry, EditReadingEntry, EditReadingInput, GetReadingSummary,
+    ListReadingDay, ReadingBookTotal, ReadingInput, ReadingSkipInput, ReadingSummary, SetReadingSkip,
 )
 from diary.domain.books import PageCount
 from diary.domain.reading import ReadingEntry
@@ -46,7 +46,7 @@ def reading_entry_output(entry: ReadingEntry) -> ReadingEntryOutput:
 
 def register_reading(
     app: FastAPI, add: AddReadingEntry, read: ListReadingDay, edit: EditReadingEntry,
-    delete: DeleteReadingEntry, set_skip: SetReadingSkip, clock: Callable[[], int],
+    delete: DeleteReadingEntry, set_skip: SetReadingSkip, summary: GetReadingSummary, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/reading", response_model=ReadingDayOutput)
     def read_day(day: Annotated[MarkDay | None, Query()] = None) -> ReadingDayOutput:
@@ -56,6 +56,13 @@ def register_reading(
             totals=result.totals, total_pages=result.total_pages,
             status=result.status, skip_revision=result.skip_revision,
         )
+
+    @app.get("/api/reading/summary", response_model=ReadingSummary)
+    def read_summary(
+        days: Annotated[int, Query(ge=1, le=31)] = 7,
+        end: Annotated[MarkDay | None, Query()] = None,
+    ) -> ReadingSummary:
+        return summary.execute(days, end)
 
     @app.post("/api/reading", response_model=ReceiptOutput)
     def add_entry(payload: ReadingInput) -> ReceiptOutput:

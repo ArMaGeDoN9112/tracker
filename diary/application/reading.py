@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable, ContextManager, Protocol
 from uuid import UUID
 
@@ -44,9 +44,30 @@ class ReadingDay(BaseModel):
     skip_revision: int
 
 
+class ReadingPageDay(BaseModel):
+    day: date
+    pages: int
+
+
+class ReadingSummaryDay(ReadingPageDay):
+    status: HabitDayState
+
+
+class ReadingSummary(BaseModel):
+    start: date
+    end: date
+    total_pages: int
+    done: int
+    not_done: int
+    no_record: int
+    days: list[ReadingSummaryDay]
+
+
 class ReadingStore(Protocol):
     def book_exists(self, book_id: str) -> bool: ...
     def entries(self, day: date) -> list[ReadingEntry]: ...
+    def page_days(self, start: date, end: date) -> list[ReadingPageDay]: ...
+    def skipped_days(self, start: date, end: date) -> set[date]: ...
     def add(self, entry: ReadingEntry) -> None: ...
     def get(self, entry_id: str) -> ReadingEntry | None: ...
     def update(self, entry: ReadingEntry) -> None: ...
@@ -94,6 +115,47 @@ class ListReadingDay:
             ),
             skip_revision=skip.revision if skip is not None else 0,
             totals=[ReadingBookTotal(book_id=book_id, pages=per_book[book_id]) for book_id in sorted(per_book)],
+        )
+
+
+class InvalidReadingSummary(ApplicationError):
+    code = "validation"
+
+    def __init__(self, message: str, field: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+@dataclass
+class GetReadingSummary:
+    uow: ReadingUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, days: int, end: date | None) -> ReadingSummary:
+        today = moscow_day(self.clock())
+        last = end if end is not None else today
+        if not 1 <= days <= 31:
+            raise InvalidReadingSummary("Выберите от 1 до 31 дня.", "days")
+        if last > today:
+            raise InvalidReadingSummary("Окончание сводки не может быть позже сегодня по Москве.", "end")
+        first = date.fromordinal(max(1, last.toordinal() - days + 1))
+        with self.uow() as uow:
+            pages = {row.day: row.pages for row in uow.reading.page_days(first, last)}
+            skipped = uow.reading.skipped_days(first, last)
+
+        details: list[ReadingSummaryDay] = []
+        for offset in range((last - first).days + 1):
+            day = first + timedelta(days=offset)
+            total = pages.get(day, 0)
+            status = HabitDayState.DONE if total else (
+                HabitDayState.NOT_DONE if day in skipped else HabitDayState.NO_RECORD
+            )
+            details.append(ReadingSummaryDay(day=day, pages=total, status=status))
+        return ReadingSummary(
+            start=first, end=last, total_pages=sum(pages.values()), days=details,
+            done=sum(row.status == HabitDayState.DONE for row in details),
+            not_done=sum(row.status == HabitDayState.NOT_DONE for row in details),
+            no_record=sum(row.status == HabitDayState.NO_RECORD for row in details),
         )
 
 
