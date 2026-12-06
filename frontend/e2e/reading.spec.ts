@@ -305,3 +305,34 @@ test('shows reading for 7 and 30 days and refreshes the summary after changes', 
   await expect(summary.getByRole('status')).toHaveText('Всего: 0 стр.')
   await expect(summary.locator(`time[datetime="2001-${month}-02"]`).first()).toBeVisible()
 })
+
+test('changes a book status with safe retry and retains its recorded pages', async ({ page }) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const name = book.split(' · ')[0]
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('8')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 8 стр.`, { exact: true })).toBeVisible()
+
+  const list = page.getByRole('region', { name: 'Мои книги' })
+  const card = list.getByRole('listitem').filter({ hasText: name })
+  const payloads: string[] = []
+  await page.route(/\/api\/books\/[\da-f-]+\/status$/, async route => {
+    payloads.push(route.request().postData() ?? '')
+    if (payloads.length !== 1) return route.continue()
+    expect((await route.fetch()).status()).toBe(200)
+    return route.abort('failed')
+  })
+  await card.getByRole('button', { name: `Изменить статус: ${name}` }).click()
+  await card.getByLabel('Новый статус').selectOption({ label: 'Прочитана' })
+  await card.getByRole('button', { name: 'Сохранить статус' }).click()
+  await expect(list.getByRole('alert')).toContainText('Не удалось подтвердить смену статуса книги')
+  await expect(card.getByLabel('Новый статус')).toBeDisabled()
+  await card.getByRole('button', { name: 'Повторить смену статуса' }).click()
+  await expect(card.getByText('Прочитана', { exact: true })).toBeVisible()
+  expect(payloads).toEqual([payloads[0], payloads[0]])
+  await page.reload()
+  await expect(card.getByText('Прочитана', { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${book}: 8 стр.`, { exact: true })).toBeVisible()
+})

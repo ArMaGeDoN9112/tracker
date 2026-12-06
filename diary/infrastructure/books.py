@@ -2,7 +2,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.books import BookStore, BookUow
@@ -23,6 +23,15 @@ class SqliteBooks:
 
     def add(self, record: BookRecord) -> None:
         self.connection.execute(insert(book).values(record.model_dump(mode="json")))
+
+    def get(self, book_id: str) -> BookRecord | None:
+        row = self.connection.execute(select(book).where(book.c.id == book_id)).mappings().one_or_none()
+        return BookRecord.model_validate(row) if row is not None else None
+
+    def update_status(self, record: BookRecord) -> None:
+        self.connection.execute(update(book).where(book.c.id == record.id).values(
+            status=record.status.value, revision=record.revision,
+        ))
 
 
 class SqliteBookUow:

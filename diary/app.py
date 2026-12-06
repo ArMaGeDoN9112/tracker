@@ -47,11 +47,12 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
                 "pages": "Введите положительное целое число страниц.",
                 "expected_revision": "Откройте запись заново, чтобы получить текущую редакцию.",
             }.get(field or "", message)
-        if request.url.path == "/api/books":
+        if request.url.path == "/api/books" or request.url.path.startswith("/api/books/"):
             message = {
                 "title": "Название книги: от 1 до 200 символов.",
                 "author": "Автор: от 1 до 200 символов.",
                 "status": "Выберите статус книги.",
+                "expected_revision": "Откройте книгу заново, чтобы получить текущую редакцию.",
                 "total_pages": "Введите положительное целое число страниц.",
             }.get(field or "", message)
         if request.url.path == "/api/habits":

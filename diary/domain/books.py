@@ -25,3 +25,4 @@ class BookDefinition(BaseModel):
 class BookRecord(BookDefinition):
     id: str
     created_at: int
+    revision: int = Field(default=1, ge=1)

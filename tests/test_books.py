@@ -43,7 +43,7 @@ def test_catalog_normalizes_text_and_retries_without_duplicating(diary):
         assert (item["title"], item["author"]) == ("Остров", "Пример автора")
         assert item["total_pages"] == (200 if item["status"] == "reading" else None)
     export = client.get("/api/export").json()
-    assert export["books"] == books
+    assert export["books"] == [{k: v for k, v in item.items() if k != "revision"} for item in books]
     assert export["habit_marks"] == export["habit_quantities"] == []
 
 
@@ -66,3 +66,68 @@ def test_books_require_session_and_mutations_require_csrf(diary):
     client.cookies.clear()
     assert client.get(BOOKS).status_code == 401
     assert client.post(BOOKS, json=book()).status_code == 401
+
+
+def test_change_book_status_only_replays_and_protects_newer_versions(diary):
+    client, _ = diary
+    result = client.post(BOOKS, json=book(total_pages=200)).json()
+    book_id = result["result_id"]
+    path = f"{BOOKS}/{book_id}/status"
+    day = client.get("/api/reading").json()["day"]
+    assert client.post("/api/reading", json={
+        "operation_id": str(uuid4()), "book_id": book_id, "day": day, "pages": 6,
+    }).status_code == 200
+    entries = client.get("/api/reading").json()
+    original = client.get(BOOKS).json()[0]
+
+    edit = {"operation_id": str(uuid4()), "status": "paused", "expected_revision": 1}
+    response = client.put(path, json=edit)
+    assert response.status_code == 200, response.json()
+    assert response.json()["action"] == "set_book_status"
+    assert response.json()["revision"] == 2
+    assert client.put(path, json=edit).json()["replayed"] is True
+    assert client.put(path, json=edit | {"status": "finished"}).json()["code"] == "operation_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4())}).json()["code"] == "revision_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4()), "title": "Другая книга"}).status_code == 422
+    assert client.put(f"{BOOKS}/{uuid4()}/status", json=edit | {"operation_id": str(uuid4())}).status_code == 404
+    assert client.get(BOOKS).json() == [original | {"status": "paused", "revision": 2}]
+    assert client.get("/api/reading").json() == entries
+    export = client.get("/api/export").json()
+    assert export["books"][0]["status"] == "paused"
+    assert "revision" not in export["books"][0]
+
+    del client.headers["X-CSRF-Token"]
+    assert client.put(path, json=edit).status_code == 403
+    client.cookies.clear()
+    assert client.put(path, json=edit).status_code == 401
+
+
+def test_existing_book_gets_first_revision_on_schema_upgrade(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import insert, select
+
+    from diary.infrastructure.database import database_engine, migrate
+    from diary.tables import book as book_table
+
+    database = tmp_path / "existing.sqlite3"
+    engine = database_engine(database)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
+    identifier = str(uuid4())
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "023_reading_skips")
+            connection.execute(insert(book_table).values(
+                id=identifier, title="Старая тестовая книга", author="Автор", status="reading",
+                total_pages=128, created_at=1792400000000,
+            ))
+        migrate(database)
+        with engine.connect() as connection:
+            row = connection.execute(select(book_table)).mappings().one()
+            assert (row["id"], row["status"], row["total_pages"], row["revision"]) == (identifier, "reading", 128, 1)
+    finally:
+        engine.dispose()

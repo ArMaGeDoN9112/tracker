@@ -905,5 +905,32 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/books/abc3c970-adc5-457c-94cc-5ecf1b1b85af/status",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-00000000001f",
+      "expected_revision": 1,
+      "status": "paused"
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-00000000001f",
+      "action": "set_book_status",
+      "request_hash": "e7787e8db44ff7d8ec85569b19fa490365071d918c12f91f5817fe905cdb077d",
+      "result_id": "abc3c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-00000000001f",
+      "action": "set_book_status",
+      "request_hash": "e7787e8db44ff7d8ec85569b19fa490365071d918c12f91f5817fe905cdb077d",
+      "result_id": "abc3c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": 1792400000000
+    }
   }
 ]

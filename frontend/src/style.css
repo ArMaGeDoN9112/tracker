@@ -711,3 +711,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-period { margin-top:8px; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
 .reading-habit .panel-link { display:inline-flex; align-items:center; min-height:44px; margin:0; }
+
+.book-status-edit { justify-self:start; min-height:44px; }
+.book-status-form { display:grid; gap:6px; justify-items:start; }
+.book-status-form select,.book-status-form button { min-height:44px; }

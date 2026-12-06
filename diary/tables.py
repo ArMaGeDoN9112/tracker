@@ -128,7 +128,7 @@ habit_quantity = table(
 
 book = table(
     "book", column("id", Text), column("title", Text), column("author", Text),
-    column("total_pages", Integer), column("status", Text), column("created_at", BigInteger),
+    column("total_pages", Integer), column("status", Text), column("created_at", BigInteger), column("revision", BigInteger),
 )
 
 reading_entry = table(
