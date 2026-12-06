@@ -18,6 +18,7 @@ export function Habits({ csrfToken, openBooks }: {
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [readingLocked, setReadingLocked] = useState(false)
   const [readingVersion, setReadingVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<HabitDraft>(empty)
@@ -32,7 +33,7 @@ export function Habits({ csrfToken, openBooks }: {
   const { marks, generation: markGeneration, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
     error: markError, mark, retry: retryMark } = useHabitMarks(true, csrfToken)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
-  const dayLocked = savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
+  const dayLocked = readingLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
   const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null
 
   useEffect(() => {
@@ -120,7 +121,8 @@ export function Habits({ csrfToken, openBooks }: {
         }}>Вчера</button>
         {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
       </div>}
-      {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion} openBooks={openBooks} />}
+      {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
+        csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks} />}
       {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}`} />}
       {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
       {marks.state === 'error' && <>

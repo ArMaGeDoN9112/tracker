@@ -197,3 +197,71 @@ test('shows an explicit reading skip distinctly from a day without a record', as
   await dayPicker.fill('2000-03-01')
   await expect(card.getByRole('status')).toHaveText('Нет записи')
 })
+
+test('marks and clears a reading skip without losing its day on retry', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const day = testInfo.project.name === 'phone' ? '2000-04-03' : '2000-04-02'
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  await dayPicker.fill(day)
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+
+  const writes: string[] = []
+  await page.route('**/api/reading/skip', async route => {
+    writes.push(route.request().postData() ?? '')
+    if (writes.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  const skip = card.getByRole('button', { name: 'Не читал', exact: true })
+  const clear = card.getByRole('button', { name: 'Снять отметку чтения', exact: true })
+  await skip.click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить отметку')
+  await expect(dayPicker).toBeDisabled()
+  await card.getByRole('button', { name: 'Повторить отметку чтения' }).click()
+  await expect(card.getByRole('status')).toHaveText('Не выполнено')
+  expect(writes).toEqual([writes[0], writes[0]])
+  await expect(dayPicker).toBeEnabled()
+  await clear.click()
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  await skip.click()
+  await expect(card.getByRole('status')).toHaveText('Не выполнено')
+
+  await card.getByRole('link', { name: 'Открыть книги' }).click()
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(day)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('6')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 6 стр.`, { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  await dayPicker.fill(day)
+  await expect(card.getByRole('status')).toHaveText('Выполнено · 6 стр.')
+  await expect(skip.or(clear)).toHaveCount(0)
+})
+
+test('reloads a newer reading mark instead of silently overwriting it', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const day = testInfo.project.name === 'phone' ? '2000-05-03' : '2000-05-02'
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  await dayPicker.fill(day)
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  await page.evaluate(async day => {
+    const { csrf_token } = await (await fetch('/api/auth/csrf')).json()
+    const result = await fetch('/api/reading/skip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token },
+      body: JSON.stringify({ operation_id: crypto.randomUUID(), day, skipped: true, expected_revision: 0 }),
+    })
+    if (!result.ok) throw new Error('Could not simulate another tab marking this day')
+  }, day)
+  await card.getByRole('button', { name: 'Не читал', exact: true }).click()
+  await expect(card.getByRole('alert')).toContainText('Итог чтения изменился')
+  await expect(card.getByRole('status')).toHaveText('Не выполнено')
+  await expect(dayPicker).toBeEnabled()
+})
