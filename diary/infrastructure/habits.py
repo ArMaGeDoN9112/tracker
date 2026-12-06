@@ -60,6 +60,17 @@ class SqliteHabits:
     def add_quantity(self, record: HabitQuantity) -> None:
         self.connection.execute(insert(habit_quantity).values(record.model_dump(mode="json")))
 
+    def quantity(self, habit_id: str, quantity_id: str) -> HabitQuantity | None:
+        row = self.connection.execute(select(habit_quantity).where(
+            habit_quantity.c.habit_id == habit_id, habit_quantity.c.id == quantity_id,
+        )).mappings().one_or_none()
+        return HabitQuantity.model_validate(row) if row is not None else None
+
+    def update_quantity(self, record: HabitQuantity) -> None:
+        self.connection.execute(update(habit_quantity).where(
+            habit_quantity.c.habit_id == record.habit_id, habit_quantity.c.id == record.id,
+        ).values(amount=record.amount, revision=record.revision))
+
 
 class SqliteHabitUow:
     def __init__(self, connection: Connection) -> None:

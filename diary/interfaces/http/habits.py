@@ -7,7 +7,7 @@ from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from diary.application.habits import (
-    AddHabitQuantity, ClearedMarkRevision, CreateHabit, HabitInput, HabitMarkInput, HabitQuantityInput,
+    AddHabitQuantity, ClearedMarkRevision, CreateHabit, EditHabitQuantity, EditHabitQuantityInput, HabitInput, HabitMarkInput, HabitQuantityInput,
     ListHabitMarks, ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
 )
 from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
@@ -49,10 +49,14 @@ class HabitQuantityTotalOutput(BaseModel):
     amount: str
 
 
-class HabitQuantityOutput(HabitQuantityTotalOutput):
+class HabitQuantityFactsOutput(HabitQuantityTotalOutput):
     id: str
     day: date
     created_at: str
+
+
+class HabitQuantityOutput(HabitQuantityFactsOutput):
+    revision: int
 
 
 class HabitQuantitiesDayOutput(BaseModel):
@@ -64,7 +68,7 @@ class HabitQuantitiesDayOutput(BaseModel):
 def habit_quantity_output(record: HabitQuantity) -> HabitQuantityOutput:
     return HabitQuantityOutput(
         id=record.id, habit_id=record.habit_id, day=record.day, unit=record.unit,
-        amount=rate_string(record.amount), created_at=timestamp(record.created_at),
+        amount=rate_string(record.amount), created_at=timestamp(record.created_at), revision=record.revision,
     )
 
 
@@ -76,6 +80,7 @@ class HabitUseCases:
     set_mark: SetHabitMark
     quantities: ListHabitQuantities
     add_quantity: AddHabitQuantity
+    edit_quantity: EditHabitQuantity
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
@@ -113,4 +118,9 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     @app.post("/api/habits/{habit_id}/quantities", response_model=ReceiptOutput)
     def add_quantity(habit_id: UUID, payload: HabitQuantityInput) -> ReceiptOutput:
         result = use_cases.add_quantity.execute(habit_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.put("/api/habits/{habit_id}/quantities/{quantity_id}", response_model=ReceiptOutput)
+    def edit_quantity(habit_id: UUID, quantity_id: UUID, payload: EditHabitQuantityInput) -> ReceiptOutput:
+        result = use_cases.edit_quantity.execute(habit_id, quantity_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

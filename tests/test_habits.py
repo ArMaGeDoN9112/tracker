@@ -224,7 +224,9 @@ def test_quantity_habits_sum_decimal_events_per_day_and_replay(marked_habit):
     totals = reading.json()
     assert totals["totals"] == [{"habit_id": habit_id, "unit": "ч", "amount": "0.30"}]
     assert sorted(item["amount"] for item in totals["quantities"]) == ["0.10", "0.20"]
-    assert client.get("/api/export").json()["habit_quantities"] == totals["quantities"]
+    assert client.get("/api/export").json()["habit_quantities"] == [
+        {key: value for key, value in item.items() if key != "revision"} for item in totals["quantities"]
+    ]
     clock[0] += 1000
     assert client.get("/api/habits/quantities").json() == {"day": "2026-10-20", "quantities": [], "totals": []}
     assert client.get("/api/habits/quantities?day=2026-10-19").json() == totals
@@ -233,3 +235,31 @@ def test_quantity_habits_sum_decimal_events_per_day_and_replay(marked_habit):
     client.cookies.clear()
     assert client.get("/api/habits/quantities").status_code == 401
     assert client.post(path, json=payload).status_code == 401
+
+
+def test_edit_quantity_checks_revision_and_replays_without_overwriting(marked_habit):
+    client, other_id, _ = marked_habit
+    created = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Чтение", "kind": "quantity", "unit": "страниц",
+    })
+    quantity_habit = created.json()["result_id"]
+    prefix = f"/api/habits/{quantity_habit}/quantities"
+    saved = client.post(prefix, json={"operation_id": str(uuid4()), "day": "2026-10-19", "amount": "12"})
+    assert saved.status_code == 200
+    identifier = saved.json()["result_id"]
+    url = f"{prefix}/{identifier}"
+    edit = {"operation_id": str(uuid4()), "expected_revision": 1, "amount": "14"}
+    assert client.put(f"/api/habits/{other_id}/quantities/{identifier}", json=edit).status_code == 404
+    assert client.put(url, json=edit | {"amount": 14}).status_code == 422
+    assert client.put(url, json=edit | {"day": "2026-10-18"}).status_code == 422
+    changed = client.put(url, json=edit)
+    assert changed.status_code == 200, changed.json()
+    assert (changed.json()["result_id"], changed.json()["revision"]) == (identifier, 2)
+    assert client.put(url, json=edit | {"operation_id": str(uuid4())}).json()["code"] == "revision_conflict"
+    assert client.put(url, json=edit | {"operation_id": str(uuid4()), "expected_revision": 2, "amount": "9,50"}).status_code == 200
+    assert client.put(url, json=edit).json()["replayed"] is True
+    reading = client.get("/api/habits/quantities").json()
+    assert reading["totals"] == [{"habit_id": quantity_habit, "amount": "9.50", "unit": "страниц"}]
+    assert len(reading["quantities"]) == 1
+    assert reading["quantities"][0]["revision"] == 3
+    assert client.get("/api/export").json()["habit_quantities"][0]["amount"] == "9.50"

@@ -55,10 +55,11 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
                 "status": "Выберите «выполнено», «не выполнено» или отмените отметку.",
                 "expected_revision": "Обновите день, чтобы получить текущую редакцию отметки.",
             }.get(field or "", message)
-        if request.url.path.startswith("/api/habits/") and request.url.path.endswith("/quantities"):
+        if request.url.path.startswith("/api/habits/") and "quantities" in request.url.path.split("/"):
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
                 "amount": "Введите положительное количество до 21474836,47, с точностью до сотых.",
+                "expected_revision": "Откройте запись заново, чтобы получить текущую редакцию.",
             }.get(field or "", message)
         if request.url.path.startswith("/api/water"):
             field = ".".join(str(part) for part in location[1:]) or None

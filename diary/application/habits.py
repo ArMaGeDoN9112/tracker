@@ -8,7 +8,7 @@ from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from diary.application.errors import ApplicationError, NotFound, RevisionConflict
 from diary.application.operations import (
-    OperationAction, OperationInput, ReceiptResult, ReceiptStore, replay_receipt, save_receipt,
+    OperationAction, OperationInput, ReceiptResult, ReceiptStore, RevisionInput, replay_receipt, save_receipt,
 )
 from diary.domain.habits import HabitDefinition, HabitKind, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
 from diary.domain.precision import hundredths, rate_string
@@ -27,6 +27,8 @@ class HabitStore(Protocol):
     def save_mark(self, mark: HabitMark) -> None: ...
     def quantities(self, day: date) -> list[HabitQuantity]: ...
     def add_quantity(self, record: HabitQuantity) -> None: ...
+    def quantity(self, habit_id: str, quantity_id: str) -> HabitQuantity | None: ...
+    def update_quantity(self, record: HabitQuantity) -> None: ...
     def add(self, record: HabitRecord) -> None: ...
 
 
@@ -167,8 +169,7 @@ class SetHabitMark:
             return ReceiptResult(receipt=receipt, replayed=False)
 
 
-class HabitQuantityInput(OperationInput):
-    day: MarkDay
+class HabitAmountInput(OperationInput):
     amount: str = Field(max_length=32)
 
     @field_validator("amount")
@@ -181,6 +182,14 @@ class HabitQuantityInput(OperationInput):
         except ValueError:
             pass
         raise ValueError("Введите положительное количество до 21474836,47, с точностью до сотых.")
+
+
+class HabitQuantityInput(HabitAmountInput):
+    day: MarkDay
+
+
+class EditHabitQuantityInput(HabitAmountInput, RevisionInput):
+    pass
 
 
 class HabitQuantityTotal(BaseModel):
@@ -242,5 +251,30 @@ class AddHabitQuantity:
             )
             uow.habits.add_quantity(quantity)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, quantity.id, 1, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class EditHabitQuantity:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, habit_id: UUID, quantity_id: UUID, payload: EditHabitQuantityInput) -> ReceiptResult:
+        key, identifier = str(habit_id), str(quantity_id)
+        action = OperationAction.EDIT_HABIT_QUANTITY
+        normalized = payload.model_dump(mode="json", exclude={"operation_id"}) | {"habit_id": key, "quantity_id": identifier}
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.habits.quantity(key, identifier)
+            if record is None:
+                raise NotFound("Запись количества не найдена.")
+            if record.revision != payload.expected_revision:
+                raise RevisionConflict("Запись уже изменилась. Откройте её снова и попробуйте ещё раз.")
+            revised = record.model_copy(update={"amount": hundredths(payload.amount), "revision": record.revision + 1})
+            uow.habits.update_quantity(revised)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, revised.id, revised.revision, self.clock())
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

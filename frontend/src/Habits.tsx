@@ -28,6 +28,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
     error: markError, mark, retry: retryMark } = useHabitMarks(hasHabits, csrfToken)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
   const dayLocked = savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
+  const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -104,11 +105,12 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
         <label htmlFor="habit-day">День по Москве:</label>
         <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
           disabled={dayLocked}
-          onChange={event => { if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value) }} />
-        <button type="button" disabled={dayLocked} onClick={() => selectDay(null)}>Сегодня</button>
+          onChange={event => { if (event.currentTarget.validity.valid && event.currentTarget.value) { quantity.cancelEdit(); selectDay(event.currentTarget.value) } }} />
+        <button type="button" disabled={dayLocked} onClick={() => { quantity.cancelEdit(); selectDay(null) }}>Сегодня</button>
         <button type="button" disabled={dayLocked} onClick={() => {
           const yesterday = new Date(`${today}T12:00:00Z`)
           yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+          quantity.cancelEdit()
           selectDay(yesterday.toISOString().slice(0, 10))
         }}>Вчера</button>
         {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh() }}>Обновить</button>
@@ -165,18 +167,31 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                   ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>
                 {entries.length > 0 && <details>
                   <summary>Записи за день ({entries.length})</summary>
-                  <ul>{entries.map(item => <li key={item.id}>{item.amount.replace('.', ',')} {item.unit}</li>)}</ul>
+                  <ul className="habit-quantity-records">{entries.map(item => <li key={item.id}>
+                    <span>{item.amount.replace('.', ',')} {item.unit}</span>
+                    {quantity.edit?.id === item.id
+                      ? <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.saveEdit() }}>
+                        <label htmlFor={`edit-${item.id}`}>Исправленное количество ({item.unit})</label>
+                        <input id={`edit-${item.id}`} type="text" inputMode="decimal" required maxLength={32}
+                          disabled={quantitiesLocked} value={quantity.edit.amount}
+                          onChange={event => quantity.changeEdit(event.target.value)} />
+                        <button type="submit" disabled={quantitiesLocked}>Сохранить исправление</button>
+                        <button type="button" disabled={quantitiesLocked} onClick={quantity.cancelEdit}>Отмена</button>
+                      </form>
+                      : <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startEdit(item)}
+                        aria-label={`Исправить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Исправить</button>}
+                  </li>)}</ul>
                 </details>}
                 <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.add(habit.id) }}>
                   <label htmlFor={`amount-${habit.id}`}>Количество ({habit.unit})</label>
                   <input id={`amount-${habit.id}`} type="text" inputMode="decimal" required maxLength={32}
-                    disabled={marks.state !== 'ready' || quantity.saving || quantity.pending !== null}
+                    disabled={quantitiesLocked}
                     value={quantity.amount(habit.id)} onChange={event => quantity.change(habit.id, event.target.value)} />
-                  <button type="submit" disabled={marks.state !== 'ready' || quantity.saving || quantity.pending !== null}>Записать количество</button>
+                  <button type="submit" disabled={quantitiesLocked}>Записать количество</button>
                 </form>
               </>)}
               {quantity.error?.habitId === habit.id && <p className="error" role="alert">{quantity.error.text}</p>}
-              {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>Повторить запись количества</button>}
+              {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>{quantity.pending.method === 'PUT' ? 'Повторить исправление' : 'Повторить запись количества'}</button>}
             </li>
           })}
         </ul>)}

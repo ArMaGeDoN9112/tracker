@@ -55,3 +55,4 @@ class HabitQuantity(BaseModel):
     amount: Annotated[int, Field(gt=0, le=2147483647)]
     unit: HabitUnit
     created_at: int
+    revision: int = Field(default=1, ge=1)
