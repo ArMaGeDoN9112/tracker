@@ -3,11 +3,11 @@ import { privateFetch } from './access'
 
 export type MarkStatus = 'done' | 'not_done'
 type Mark = { habit_id: string; status: MarkStatus; revision: number }
-type MarksDay = { day: string; marks: Mark[] }
+type MarksDay = { day: string; marks: Mark[]; cleared_marks?: Pick<Mark, 'habit_id' | 'revision'>[] }
 type MarksState = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: MarksDay }
 type MarkWrite = {
   habitId: string
-  body: { operation_id: string; day: string; status: MarkStatus; expected_revision: number }
+  body: { operation_id: string; day: string; status: MarkStatus | null; expected_revision: number }
 }
 
 export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>) {
@@ -93,12 +93,14 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
     }
   }
 
-  function mark(habitId: string, status: MarkStatus) {
+  function mark(habitId: string, status: MarkStatus | null) {
     if (pending || marks.state !== 'ready') return
     const current = marks.data.marks.find(item => item.habit_id === habitId)
-    if (current?.status === status) return
+    if ((current?.status ?? null) === status) return
+    const cleared = marks.data.cleared_marks?.find(item => item.habit_id === habitId)
     void send({ habitId, body: {
-      day: marks.data.day, status, expected_revision: current?.revision ?? 0, operation_id: crypto.randomUUID(),
+      day: marks.data.day, status, expected_revision: current?.revision ?? cleared?.revision ?? 0,
+      operation_id: crypto.randomUUID(),
     } })
   }
 

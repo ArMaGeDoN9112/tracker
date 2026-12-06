@@ -82,7 +82,7 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
     client, habit_id, clock = marked_habit
     url = f"/api/habits/{habit_id}/marks"
     day = "/api/habits/marks"
-    assert client.get(day).json() == {"day": "2026-10-19", "marks": []}
+    assert client.get(day).json() == {"day": "2026-10-19", "marks": [], "cleared_marks": []}
     first = {"operation_id": str(uuid4()), "day": "2026-10-19", "status": "not_done", "expected_revision": 0}
     response = client.post(url, json=first)
     assert response.status_code == 200, response.json()
@@ -91,7 +91,7 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
     clock[0] += 1000
     empty = client.get(day)
     assert empty.headers["cache-control"] == "no-store"
-    assert empty.json() == {"day": "2026-10-20", "marks": []}
+    assert empty.json() == {"day": "2026-10-20", "marks": [], "cleared_marks": []}
     edited = first | {"operation_id": str(uuid4()), "status": "done", "expected_revision": 1}
     update = client.post(url, json=edited).json()
     assert (update["result_id"], update["revision"]) == (mark_id, 2)
@@ -130,3 +130,70 @@ def test_invalid_habit_marks_do_not_write(marked_habit):
     client.cookies.clear()
     assert client.get("/api/habits/marks").status_code == 401
     assert client.post(url, json=payload).status_code == 401
+
+
+def test_clear_mark_keeps_revision_and_does_not_export_an_explicit_skip(marked_habit):
+    client, habit_id, _ = marked_habit
+    path = f"/api/habits/{habit_id}/marks"
+    set_mark = {"operation_id": str(uuid4()), "day": "2026-10-19", "status": "not_done", "expected_revision": 0}
+    assert client.post(path, json=set_mark | {"status": None}).status_code == 422
+    response = client.post(path, json=set_mark)
+    assert response.status_code == 200
+    mark_id = response.json()["result_id"]
+    cleared = set_mark | {"operation_id": str(uuid4()), "status": None, "expected_revision": 1}
+    response = client.post(path, json=cleared)
+    assert response.status_code == 200, response.json()
+    assert response.json()["result_id"] == mark_id
+    assert response.json()["revision"] == 2
+    assert client.get("/api/habits/marks").json() == {
+        "day": "2026-10-19", "marks": [], "cleared_marks": [{"habit_id": habit_id, "revision": 2}],
+    }
+    assert client.get("/api/export").json()["habit_marks"] == []
+    for stale_revision in (0, 1):
+        stale = set_mark | {"operation_id": str(uuid4()), "status": "done", "expected_revision": stale_revision}
+        assert client.post(path, json=stale).json()["code"] == "revision_conflict"
+    assert client.post(path, json=cleared | {"operation_id": str(uuid4()), "expected_revision": 2}).status_code == 422
+    new_mark = set_mark | {"operation_id": str(uuid4()), "status": "done", "expected_revision": 2}
+    response = client.post(path, json=new_mark)
+    assert response.status_code == 200
+    assert (response.json()["result_id"], response.json()["revision"]) == (mark_id, 3)
+    assert client.post(path, json=cleared).json()["replayed"] is True
+    day = client.get("/api/habits/marks").json()
+    assert day["marks"][0]["status"] == "done"
+    assert day["cleared_marks"] == []
+
+
+def test_migration_preserves_existing_mark(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import insert
+
+    from diary.infrastructure.database import database_engine, migrate
+    from diary.infrastructure.habits import SqliteHabits
+    from diary.tables import habit, habit_mark
+
+    database = tmp_path / "pre-clear.sqlite3"
+    engine = database_engine(database)
+    config = Config()
+    config.set_main_option("script_location", str(Path("migrations").resolve()))
+    habit_id, mark_id = str(uuid4()), str(uuid4())
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "014_habit_marks")
+            connection.execute(insert(habit).values(
+                id=habit_id, name="Прогулка", kind="check", description="", created_at=1792400000000,
+            ))
+            connection.execute(insert(habit_mark).values(
+                id=mark_id, habit_id=habit_id, day="2026-10-19", status="done", revision=3, updated_at=1792400000000,
+            ))
+        migrate(database)
+        with engine.connect() as connection:
+            marks = SqliteHabits(connection).marks()
+            assert [(mark.id, mark.status.value, mark.revision, mark.cleared) for mark in marks] == [
+                (mark_id, "done", 3, False),
+            ]
+    finally:
+        engine.dispose()

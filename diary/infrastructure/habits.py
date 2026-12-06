@@ -29,8 +29,10 @@ class SqliteHabits:
         row = self.connection.execute(select(habit).where(habit.c.id == habit_id)).mappings().one_or_none()
         return HabitRecord.model_validate(row) if row is not None else None
 
-    def marks(self, day: date | None = None) -> list[HabitMark]:
+    def marks(self, day: date | None = None, *, include_cleared: bool = False) -> list[HabitMark]:
         query = select(habit_mark).order_by(habit_mark.c.day, habit_mark.c.habit_id)
+        if not include_cleared:
+            query = query.where(habit_mark.c.cleared.is_(False))
         if day is not None:
             query = query.where(habit_mark.c.day == day.isoformat())
         return [HabitMark.model_validate(row) for row in self.connection.execute(query).mappings()]
@@ -46,7 +48,7 @@ class SqliteHabits:
             self.connection.execute(insert(habit_mark).values(mark.model_dump(mode="json")))
         else:
             self.connection.execute(update(habit_mark).where(habit_mark.c.id == mark.id).values(
-                status=mark.status.value, revision=mark.revision, updated_at=mark.updated_at,
+                status=mark.status.value, revision=mark.revision, updated_at=mark.updated_at, cleared=mark.cleared,
             ))
 
 

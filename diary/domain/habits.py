@@ -45,3 +45,4 @@ class HabitMark(BaseModel):
     status: HabitMarkStatus
     revision: int
     updated_at: int
+    cleared: bool = False

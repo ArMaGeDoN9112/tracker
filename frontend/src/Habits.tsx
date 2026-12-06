@@ -142,6 +142,8 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                     onClick={() => mark(habit.id, 'done')}>Выполнено</button>
                   <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null}
                     onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
+                  {status && <button type="button" disabled={savingMark || pendingMark !== null}
+                    onClick={() => mark(habit.id, null)}>Снять отметку</button>}
                 </div>
               </>)}
             </li>

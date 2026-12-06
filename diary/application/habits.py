@@ -21,7 +21,7 @@ class HabitInput(HabitDefinition, OperationInput):
 class HabitStore(Protocol):
     def all(self) -> list[HabitRecord]: ...
     def get(self, habit_id: str) -> HabitRecord | None: ...
-    def marks(self, day: date) -> list[HabitMark]: ...
+    def marks(self, day: date, *, include_cleared: bool = False) -> list[HabitMark]: ...
     def mark(self, habit_id: str, day: date) -> HabitMark | None: ...
     def save_mark(self, mark: HabitMark) -> None: ...
     def add(self, record: HabitRecord) -> None: ...
@@ -78,7 +78,7 @@ MarkDay = Annotated[date, BeforeValidator(parse_mark_day)]
 
 class HabitMarkInput(OperationInput):
     day: MarkDay
-    status: HabitMarkStatus = Field(strict=False)
+    status: HabitMarkStatus | None = Field(strict=False)
     expected_revision: int = Field(ge=0, le=9223372036854775806)
 
 
@@ -94,9 +94,15 @@ def moscow_day(instant: int) -> date:
     return (EPOCH + timedelta(milliseconds=instant)).astimezone(MOSCOW).date()
 
 
+class ClearedMarkRevision(BaseModel):
+    habit_id: str
+    revision: int
+
+
 class HabitMarksDay(BaseModel):
     day: date
     marks: list[HabitMark]
+    cleared_marks: list[ClearedMarkRevision]
 
 
 @dataclass
@@ -107,7 +113,13 @@ class ListHabitMarks:
     def execute(self, day: date | None) -> HabitMarksDay:
         selected = day if day is not None else moscow_day(self.clock())
         with self.uow() as uow:
-            return HabitMarksDay(day=selected, marks=uow.habits.marks(selected))
+            marks = uow.habits.marks(selected, include_cleared=True)
+            return HabitMarksDay(
+                day=selected,
+                marks=[mark for mark in marks if not mark.cleared],
+                cleared_marks=[ClearedMarkRevision(habit_id=mark.habit_id, revision=mark.revision)
+                               for mark in marks if mark.cleared],
+            )
 
 
 @dataclass
@@ -136,9 +148,15 @@ class SetHabitMark:
             revision = current.revision if current is not None else 0
             if payload.expected_revision != revision:
                 raise RevisionConflict("Отметка уже изменилась. Обновите день и попробуйте снова.")
+            status = payload.status
+            if status is None:
+                if current is None or current.cleared:
+                    raise InvalidHabitMark("В этот день нет отметки для отмены.", "status")
+                status = current.status
             mark = HabitMark(
                 id=current.id if current is not None else self.new_id(),
-                habit_id=key, day=payload.day, status=payload.status, revision=revision + 1, updated_at=now,
+                habit_id=key, day=payload.day, status=status, revision=revision + 1, updated_at=now,
+                cleared=payload.status is None,
             )
             uow.habits.save_mark(mark)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, mark.id, mark.revision, now)

@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Integer, Text, column, table
+from sqlalchemy import BigInteger, Boolean, Integer, Text, column, table
 
 
 # Query definitions only; Alembic migrations own the database schema.
@@ -118,5 +118,5 @@ habit = table(
 
 habit_mark = table(
     "habit_mark", column("id", Text), column("habit_id", Text), column("day", Text),
-    column("status", Text), column("revision", BigInteger), column("updated_at", BigInteger),
+    column("status", Text), column("revision", BigInteger), column("updated_at", BigInteger), column("cleared", Boolean),
 )

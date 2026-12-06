@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
-from diary.application.habits import CreateHabit, HabitInput, HabitMarkInput, ListHabits, ListHabitMarks, MarkDay, SetHabitMark
+from diary.application.habits import ClearedMarkRevision, CreateHabit, HabitInput, HabitMarkInput, ListHabits, ListHabitMarks, MarkDay, SetHabitMark
 from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitRecord
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
 
@@ -32,10 +32,11 @@ class HabitMarkOutput(BaseModel):
 class HabitMarksDayOutput(BaseModel):
     day: date
     marks: list[HabitMarkOutput]
+    cleared_marks: list[ClearedMarkRevision]
 
 
 def habit_mark_output(record: HabitMark) -> HabitMarkOutput:
-    return HabitMarkOutput(**record.model_dump(exclude={"updated_at"}), updated_at=timestamp(record.updated_at))
+    return HabitMarkOutput(**record.model_dump(exclude={"updated_at", "cleared"}), updated_at=timestamp(record.updated_at))
 
 
 @dataclass
@@ -60,7 +61,9 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     @app.get("/api/habits/marks", response_model=HabitMarksDayOutput)
     def read_marks(day: Annotated[MarkDay | None, Query()] = None) -> HabitMarksDayOutput:
         result = use_cases.marks.execute(day)
-        return HabitMarksDayOutput(day=result.day, marks=[habit_mark_output(mark) for mark in result.marks])
+        return HabitMarksDayOutput(
+            day=result.day, marks=[habit_mark_output(mark) for mark in result.marks], cleared_marks=result.cleared_marks,
+        )
 
     @app.post("/api/habits/{habit_id}/marks", response_model=ReceiptOutput)
     def set_mark(habit_id: UUID, payload: HabitMarkInput) -> ReceiptOutput:

@@ -52,7 +52,7 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         if request.url.path.startswith("/api/habits/") and request.url.path.endswith("/marks"):
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
-                "status": "Выберите «выполнено» или «не выполнено».",
+                "status": "Выберите «выполнено», «не выполнено» или отмените отметку.",
                 "expected_revision": "Обновите день, чтобы получить текущую редакцию отметки.",
             }.get(field or "", message)
         if request.url.path.startswith("/api/water"):
