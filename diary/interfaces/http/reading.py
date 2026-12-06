@@ -1,22 +1,27 @@
 from datetime import date
 from typing import Annotated, Callable
+from uuid import UUID
 
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from diary.application.habits import MarkDay
-from diary.application.reading import AddReadingEntry, ListReadingDay, ReadingBookTotal, ReadingInput
+from diary.application.reading import AddReadingEntry, EditReadingEntry, EditReadingInput, ListReadingDay, ReadingBookTotal, ReadingInput
 from diary.domain.books import PageCount
 from diary.domain.reading import ReadingEntry
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
 
 
-class ReadingEntryOutput(BaseModel):
+class ReadingEntryFacts(BaseModel):
     id: str
     book_id: str
     day: date
     pages: PageCount
     created_at: str
+
+
+class ReadingEntryOutput(ReadingEntryFacts):
+    revision: int
 
 
 class ReadingDayOutput(BaseModel):
@@ -29,10 +34,13 @@ class ReadingDayOutput(BaseModel):
 def reading_entry_output(entry: ReadingEntry) -> ReadingEntryOutput:
     return ReadingEntryOutput(
         id=entry.id, book_id=entry.book_id, day=entry.day, pages=entry.pages, created_at=timestamp(entry.created_at),
+        revision=entry.revision,
     )
 
 
-def register_reading(app: FastAPI, add: AddReadingEntry, read: ListReadingDay, clock: Callable[[], int]) -> None:
+def register_reading(
+    app: FastAPI, add: AddReadingEntry, read: ListReadingDay, edit: EditReadingEntry, clock: Callable[[], int],
+) -> None:
     @app.get("/api/reading", response_model=ReadingDayOutput)
     def read_day(day: Annotated[MarkDay | None, Query()] = None) -> ReadingDayOutput:
         result = read.execute(day)
@@ -44,4 +52,9 @@ def register_reading(app: FastAPI, add: AddReadingEntry, read: ListReadingDay, c
     @app.post("/api/reading", response_model=ReceiptOutput)
     def add_entry(payload: ReadingInput) -> ReceiptOutput:
         result = add.execute(payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.put("/api/reading/{entry_id}", response_model=ReceiptOutput)
+    def edit_entry(entry_id: UUID, payload: EditReadingInput) -> ReceiptOutput:
+        result = edit.execute(entry_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

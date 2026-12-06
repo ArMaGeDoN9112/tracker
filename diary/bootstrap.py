@@ -207,11 +207,12 @@ def register_books_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_reading_http(app: FastAPI, engine: Engine) -> None:
-    from diary.application.reading import AddReadingEntry, ListReadingDay
+    from diary.application.reading import AddReadingEntry, EditReadingEntry, ListReadingDay
     from diary.infrastructure.reading import reading_uow
     from diary.interfaces.http.reading import register_reading
 
     register_reading(
         app, AddReadingEntry(lambda: reading_uow(engine, write=True), now_ms, lambda: str(uuid4())),
-        ListReadingDay(lambda: reading_uow(engine), now_ms), now_ms,
+        ListReadingDay(lambda: reading_uow(engine), now_ms),
+        EditReadingEntry(lambda: reading_uow(engine, write=True), now_ms), now_ms,
     )

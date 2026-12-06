@@ -11,6 +11,7 @@ from diary.application.errors import OperationConflict
 
 class OperationAction(StrEnum):
     ADD_READING_ENTRY = "add_reading_entry"
+    EDIT_READING_ENTRY = "edit_reading_entry"
     CREATE_BOOK = "create_book"
     CREATE_HABIT = "create_habit"
     SET_HABIT_MARK = "set_habit_mark"

@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
@@ -30,6 +30,17 @@ class SqliteReading:
 
     def add(self, entry: ReadingEntry) -> None:
         self.connection.execute(insert(reading_entry).values(entry.model_dump(mode="json")))
+
+
+    def get(self, entry_id: str) -> ReadingEntry | None:
+        query = select(reading_entry).where(reading_entry.c.id == entry_id)
+        row = self.connection.execute(query).mappings().one_or_none()
+        return ReadingEntry.model_validate(row) if row is not None else None
+
+    def update(self, entry: ReadingEntry) -> None:
+        self.connection.execute(update(reading_entry).where(reading_entry.c.id == entry.id).values(
+            pages=entry.pages, revision=entry.revision,
+        ))
 
 
 class SqliteReadingUow:

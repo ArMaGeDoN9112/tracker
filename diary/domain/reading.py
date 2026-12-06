@@ -1,6 +1,6 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from diary.domain.books import PageCount
 
@@ -11,3 +11,4 @@ class ReadingEntry(BaseModel):
     day: date
     pages: PageCount
     created_at: int
+    revision: int = Field(default=1, ge=1)

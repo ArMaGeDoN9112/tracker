@@ -2,10 +2,21 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 
 type BookChoice = { id: string; title: string; author: string }
-type ReadingEntry = { id: string; book_id: string; pages: number }
+type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
 type ReadingDay = { day: string; entries: ReadingEntry[]; totals: { book_id: string; pages: number }[]; total_pages: number }
 type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: ReadingDay }
 type ReadingWrite = { operation_id: string; book_id: string; pages: number; day: string }
+
+type ReadingEdit = { entry: ReadingEntry; pages: string }
+type ReadingMutation =
+  | { kind: 'add'; body: ReadingWrite }
+  | { kind: 'edit'; entryId: string; body: { operation_id: string; expected_revision: number; pages: number } }
+
+const pagesValue = (text: string) => {
+  const value = Number(text.trim())
+  return /^\d+$/.test(text.trim()) && value >= 1 && value <= 2147483647 ? value : null
+}
+const pagesError = 'Введите положительное целое число страниц (не больше 2 147 483 647).'
 
 const format = (pages: number) => pages.toLocaleString('ru-RU')
 
@@ -18,7 +29,8 @@ export function ReadingLog({ active, books, csrfToken }: {
   const [generation, setGeneration] = useState(0)
   const [bookId, setBookId] = useState('')
   const [pages, setPages] = useState('')
-  const [pending, setPending] = useState<ReadingWrite | null>(null)
+  const [pending, setPending] = useState<ReadingMutation | null>(null)
+  const [edit, setEdit] = useState<ReadingEdit | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -54,6 +66,7 @@ export function ReadingLog({ active, books, csrfToken }: {
 
   function selectDay(value: string | null) {
     if (locked || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || value > today))) return
+    setEdit(null)
     setSelected(value === today ? null : value)
     setMessage('')
     setError('')
@@ -62,43 +75,69 @@ export function ReadingLog({ active, books, csrfToken }: {
 
   const chosen = books?.some(book => book.id === bookId) ? bookId : books?.length === 1 ? books[0].id : ''
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy.current || pending?.kind === 'edit') return
+    if (pending) {
+      void send(pending)
+      return
+    }
+    if (day.state !== 'ready' || !chosen) return
+    const value = pagesValue(pages)
+    if (value === null) {
+      setError(pagesError)
+      return
+    }
+    void send({ kind: 'add', body: { operation_id: crypto.randomUUID(), book_id: chosen, day: day.data.day, pages: value } })
+  }
+
+  function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!edit || busy.current || pending) return
+    const value = pagesValue(edit.pages)
+    if (value === null) {
+      setError(pagesError)
+      return
+    }
+    void send({ kind: 'edit', entryId: edit.entry.id,
+      body: { operation_id: crypto.randomUUID(), expected_revision: edit.entry.revision, pages: value } })
+  }
+
+  async function send(input: ReadingMutation) {
     if (busy.current) return
     setError('')
     setMessage('')
-    const value = Number(pages.trim())
-    let input = pending
-    if (!input) {
-      if (day.state !== 'ready' || !chosen) return
-      if (!/^\d+$/.test(pages.trim()) || value < 1 || value > 2147483647) {
-        setError('Введите положительное целое число страниц (не больше 2 147 483 647).')
-        return
-      }
-      input = { operation_id: crypto.randomUUID(), book_id: chosen, day: day.data.day, pages: value }
-    }
     busy.current = true
     setSaving(true)
     let sent = false
     try {
       const csrf = await csrfToken()
       sent = true
-      const response = await privateFetch('/api/reading', {
-        method: 'POST',
+      const response = await privateFetch(input.kind === 'edit' ? `/api/reading/${input.entryId}` : '/api/reading', {
+        method: input.kind === 'edit' ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        body: JSON.stringify(input),
+        body: JSON.stringify(input.body),
       })
       if (response.ok) {
         setPending(null)
-        setBookId(input.book_id)
-        setPages('')
-        setMessage('Страницы записаны.')
+        if (input.kind === 'edit') {
+          setEdit(null)
+          setMessage('Запись исправлена.')
+        } else {
+          setBookId(input.body.book_id)
+          setPages('')
+          setMessage('Страницы записаны.')
+        }
         refresh()
         return
       }
       if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
         const details: { message?: string } | null = await response.json().catch(() => null)
         if ([404, 409, 422].includes(response.status)) setPending(null)
+        if (input.kind === 'edit' && [404, 409].includes(response.status)) {
+          setEdit(null)
+          refresh()
+        }
         setError(details?.message ?? 'Не удалось сохранить страницы.')
         return
       }
@@ -116,6 +155,7 @@ export function ReadingLog({ active, books, csrfToken }: {
   if (!active) return null
   const titles = new Map(books?.map(book => [book.id, `${book.title} · ${book.author}`]))
   const label = (id: string) => titles.get(id) ?? 'Книга из каталога'
+  const pendingAdd = pending?.kind === 'add' ? pending.body : null
 
   return <section className="reading-log" aria-labelledby="reading-heading">
     <h2 id="reading-heading">Записать чтение</h2>
@@ -138,24 +178,27 @@ export function ReadingLog({ active, books, csrfToken }: {
       <button type="button" onClick={refresh}>Повторить загрузку чтения</button>
     </>}
     {books?.length === 0 && <p className="muted">Чтобы записать чтение, сначала добавьте книгу ниже.</p>}
-    {((books && books.length > 0) || pending) && <form aria-busy={saving} onSubmit={save}>
+    {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
       <fieldset disabled={locked || day.state !== 'ready'}>
         <label htmlFor="reading-book">Книга</label>
-        <select id="reading-book" required value={pending?.book_id ?? chosen} onChange={event => setBookId(event.target.value)}>
+        <select id="reading-book" required value={pendingAdd?.book_id ?? chosen} onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
-          {!books && pending && <option value={pending.book_id}>Выбранная книга</option>}
+          {!books && pendingAdd && <option value={pendingAdd.book_id}>Выбранная книга</option>}
           {books?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
         <label htmlFor="reading-pages">Прочитано страниц</label>
         <input id="reading-pages" required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
       </fieldset>
-      <button type="submit" className="primary-action" disabled={saving || (!pending && day.state !== 'ready')}>
-        {saving ? 'Сохраняем…' : pending ? 'Повторить запись страниц' : 'Записать страницы'}
+      <button type="submit" className="primary-action" disabled={saving || pending?.kind === 'edit' || (!pendingAdd && day.state !== 'ready')}>
+        {saving ? 'Сохраняем…' : pendingAdd ? 'Повторить запись страниц' : 'Записать страницы'}
       </button>
     </form>}
     {message && <p role="status">{message}</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    {pending?.kind === 'edit' && <button type="button" disabled={saving} onClick={() => void send(pending)}>
+      Повторить исправление страниц
+    </button>}
     {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
       <p aria-live="polite">{day.data.entries.length ? `За день: ${format(day.data.total_pages)} стр.` : 'За этот день записей чтения нет.'}</p>
       {day.data.totals.length > 0 && <ul aria-label="Страницы по книгам">
@@ -164,7 +207,22 @@ export function ReadingLog({ active, books, csrfToken }: {
       {day.data.entries.length > 0 && <details>
         <summary>Отдельные записи ({day.data.entries.length})</summary>
         <ul aria-label="Записи чтения">{day.data.entries.map(entry =>
-          <li key={entry.id}>{label(entry.book_id)}: {format(entry.pages)} стр.</li>)}</ul>
+          <li key={entry.id}>
+            <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>
+            {edit?.entry.id === entry.id
+              ? <form className="habit-quantity-entry" onSubmit={saveEdit}>
+                <label htmlFor="reading-edit-pages">Исправленное число страниц</label>
+                <input id="reading-edit-pages" required inputMode="numeric" maxLength={10} value={edit.pages}
+                  disabled={locked} onChange={event => setEdit({ ...edit, pages: event.target.value })} />
+                <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
+                <button type="button" disabled={locked} onClick={() => { setEdit(null); setError('') }}>Отмена</button>
+              </form>
+              : <button type="button" className="reading-edit-button" disabled={locked}
+                aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
+                onClick={() => { setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('') }}>
+                Исправить
+              </button>}
+          </li>)}</ul>
       </details>}
     </div>}
   </section>

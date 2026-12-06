@@ -40,11 +40,12 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         location = error.errors()[0]["loc"]
         field = str(location[-1]) if location and location[-1] != "body" else None
         message = "Проверьте введённые данные."
-        if request.url.path == "/api/reading":
+        if request.url.path == "/api/reading" or request.url.path.startswith("/api/reading/"):
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
                 "book_id": "Выберите книгу из каталога.",
                 "pages": "Введите положительное целое число страниц.",
+                "expected_revision": "Откройте запись заново, чтобы получить текущую редакцию.",
             }.get(field or "", message)
         if request.url.path == "/api/books":
             message = {

@@ -53,7 +53,11 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert saved_book.status_code == 200
     reading = {"operation_id": str(uuid4()), "book_id": saved_book.json()["result_id"],
                "day": client.get("/api/reading").json()["day"], "pages": 15}
-    assert client.post("/api/reading", json=reading).status_code == 200
+    reading_response = client.post("/api/reading", json=reading)
+    assert reading_response.status_code == 200
+    reading_url = f"/api/reading/{reading_response.json()['result_id']}"
+    edit_reading = {"operation_id": str(uuid4()), "expected_revision": 1, "pages": 16}
+    assert client.put(reading_url, json=edit_reading).status_code == 200
     habit = {"operation_id": str(uuid4()), "name": "Прогулка", "kind": "check"}
     created = client.post("/api/habits", json=habit)
     assert created.status_code == 200
@@ -126,7 +130,10 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert replay.json()["replayed"] is True
         assert restored.get("/api/books").json() == expected["books"]
         assert restored.post("/api/books", json=book).json()["replayed"] is True
-        assert restored.get(f"/api/reading?day={reading['day']}").json()["entries"] == expected["reading_entries"]
+        assert restored.get(f"/api/reading?day={reading['day']}").json()["entries"] == [
+            item | {"revision": 2} for item in expected["reading_entries"]
+        ]
+        assert restored.put(reading_url, json=edit_reading).json()["replayed"] is True
         assert restored.post("/api/reading", json=reading).json()["replayed"] is True
         assert restored.get("/api/glucose-summary?period=week&end=2026-10-19").json() == summary
         assert restored.get("/api/day?day=2026-10-19").json() == day
@@ -136,7 +143,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "020_reading_entries"
+    assert manifest["schema_version"] == "021_reading_revision"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

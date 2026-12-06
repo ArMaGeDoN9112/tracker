@@ -81,3 +81,36 @@ test('retries the same reading entry after a lost response and keeps its date fi
   expect(writes).toEqual([writes[0], writes[0]])
   await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeEnabled()
 })
+
+test('corrects a stored entry, retries its exact revision, and does not add another row', async ({ page }) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('11')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 11 стр.`, { exact: true })).toBeVisible()
+
+  const writes: string[] = []
+  await page.route(/\/api\/reading\/[a-f0-9-]+$/, async route => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    writes.push(route.request().postData() ?? '')
+    if (writes.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  await page.locator('.reading-totals summary').click()
+  await page.getByRole('button', { name: `Исправить страницы: ${book} (11 стр.)`, exact: true }).click()
+  await page.getByLabel('Исправленное число страниц').fill('6')
+  await page.getByRole('button', { name: 'Сохранить исправление страниц' }).click()
+  await expect(page.getByText('Не удалось подтвердить запись страниц.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Повторить исправление страниц' }).click()
+  await expect(totals(page).getByText(`${book}: 6 стр.`, { exact: true })).toBeVisible()
+  await page.locator('.reading-totals summary').click()
+  await expect(page.getByRole('list', { name: 'Записи чтения' }).getByRole('listitem').filter({ hasText: book })).toHaveCount(1)
+  await expect(page.getByRole('list', { name: 'Записи чтения' }).getByRole('button', {
+    name: `Исправить страницы: ${book} (6 стр.)`, exact: true,
+  })).toHaveCount(1)
+  expect(writes).toEqual([writes[0], writes[0]])
+})

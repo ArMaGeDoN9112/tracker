@@ -58,7 +58,10 @@ def test_reading_totals_reset_at_moscow_midnight_and_export_all_days(diary, monk
         assert client.get(URL).json()["total_pages"] == 3
         assert client.get(URL, params={"day": "2026-12-06"}).json() == items
         export = client.get("/api/export").json()
-        assert export["reading_entries"] == items["entries"] + client.get(URL).json()["entries"]
+        assert export["reading_entries"] == [
+            {key: value for key, value in item.items() if key != "revision"}
+            for item in items["entries"] + client.get(URL).json()["entries"]
+        ]
         assert export["habit_marks"] == export["habit_quantities"] == []
 
 
@@ -86,3 +89,30 @@ def test_reading_requires_existing_book_and_private_session(diary):
     client.cookies.clear()
     assert client.get(URL).status_code == 401
     assert client.post(URL, json=missing).status_code == 401
+
+
+def test_correct_pages_only_recalculates_totals_and_rejects_stale_writes(diary):
+    client, _ = diary
+    day = client.get(URL).json()["day"]
+    book_id = create_book(client)
+    original = client.post(URL, json=reading(book_id, day, 9)).json()
+    path = f"{URL}/{original['result_id']}"
+    old_entry = client.get(URL).json()["entries"][0]
+    edit = {"operation_id": str(uuid4()), "expected_revision": 1, "pages": 16}
+    response = client.put(path, json=edit)
+    assert response.status_code == 200, response.json()
+    assert response.json()["revision"] == 2
+    assert client.put(path, json=edit).json()["replayed"] is True
+    assert client.put(path, json=edit | {"pages": 17}).json()["code"] == "operation_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4())}).json()["code"] == "revision_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4()), "pages": 0}).status_code == 422
+    assert client.put(path, json=edit | {"operation_id": str(uuid4()), "day": day}).status_code == 422
+    assert client.put(f"{URL}/{uuid4()}", json=edit | {"operation_id": str(uuid4())}).status_code == 404
+    corrected = client.get(URL).json()
+    assert corrected["entries"] == [old_entry | {"pages": 16, "revision": 2}]
+    assert corrected["total_pages"] == 16
+    assert corrected["totals"] == [{"book_id": book_id, "pages": 16}]
+    del client.headers["X-CSRF-Token"]
+    assert client.put(path, json=edit).status_code == 403
+    client.cookies.clear()
+    assert client.put(path, json=edit).status_code == 401

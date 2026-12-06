@@ -702,3 +702,5 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-log button { min-height:44px; }
 .reading-totals ul { padding-inline-start:20px; }
 .reading-totals summary { cursor:pointer; padding:12px 0; }
+.reading-edit-button { margin-inline-start:8px; }
+.reading-totals details li { margin:4px 0; }

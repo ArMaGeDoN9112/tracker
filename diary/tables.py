@@ -133,5 +133,5 @@ book = table(
 
 reading_entry = table(
     "reading_entry", column("id", Text), column("book_id", Text), column("day", Text),
-    column("pages", Integer), column("created_at", BigInteger),
+    column("pages", Integer), column("created_at", BigInteger), column("revision", BigInteger),
 )

@@ -13,7 +13,7 @@ from diary.interfaces.http.outputs import timestamp
 from diary.interfaces.http.meals import MealLineOutput, MealOutput, meal_output
 from diary.interfaces.http.products import ProductOutput, product_output
 from diary.application.water import WaterSettingsInput, WaterSettingsOutput
-from diary.interfaces.http.reading import ReadingEntryOutput, reading_entry_output
+from diary.interfaces.http.reading import ReadingEntryFacts, reading_entry_output
 from diary.interfaces.http.books import BookOutput, book_output
 from diary.interfaces.http.habits import (
     HabitMarkOutput, HabitOutput, HabitQuantityFactsOutput, habit_mark_output, habit_output, habit_quantity_output,
@@ -105,7 +105,7 @@ class ExportBook(BookOutput):
     created_at: Timestamp
 
 
-class ExportReadingEntry(ReadingEntryOutput):
+class ExportReadingEntry(ReadingEntryFacts):
     model_config = ConfigDict(extra="forbid")
     id: Identifier
     book_id: Identifier
@@ -192,7 +192,7 @@ def full_export(data: ExportData) -> FullExport:
         account=ExportAccount(id=data.account.id, login=data.account.login, created_at=timestamp(data.account.created_at)),
         products=[ExportProduct.model_validate(product_output(result).model_dump()) for result in data.products],
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
-        reading_entries=[ExportReadingEntry.model_validate(reading_entry_output(entry).model_dump())
+        reading_entries=[ExportReadingEntry.model_validate(reading_entry_output(entry).model_dump(exclude={"revision"}))
                          for entry in data.reading_entries],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],

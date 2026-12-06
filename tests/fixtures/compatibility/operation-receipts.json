@@ -824,5 +824,32 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/reading/abc0c970-adc5-457c-94cc-5ecf1b1b85af",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-00000000001c",
+      "expected_revision": 1,
+      "pages": 10
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-00000000001c",
+      "action": "edit_reading_entry",
+      "request_hash": "0a335070d37be6d9960a9818ff535a164951ff0e84139259d75f45ba409ecea7",
+      "result_id": "abc0c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-00000000001c",
+      "action": "edit_reading_entry",
+      "request_hash": "0a335070d37be6d9960a9818ff535a164951ff0e84139259d75f45ba409ecea7",
+      "result_id": "abc0c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": 1792400000000
+    }
   }
 ]
