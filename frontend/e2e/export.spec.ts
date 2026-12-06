@@ -57,7 +57,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(8)
+  expect(document.schema_version).toBe(9)
   expect(document.timezone).toBe('Europe/Moscow')
   expect(document.entries).toContainEqual(expect.objectContaining({
     id: ids.entry, occurred_at: '1970-01-01T00:00:00.123Z', comment: 'Старое 😀\nУдалено', glucose: null, bolus: '0.0', revision: 2,
@@ -77,7 +77,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     id: ids.mark, habit_id: ids.habit, day: ids.day, status: 'not_done', revision: 1,
   }))
   expect(document.habit_quantities).toContainEqual(expect.objectContaining({
-    id: ids.quantity, habit_id: ids.reading, day: ids.day, unit: 'страниц', amount: '12.00',
+    id: ids.quantity, habit_id: ids.reading, day: ids.day, unit: 'страниц', amount: '12.00', deleted_at: null,
   }))
   expect(document.settings.water.volumes_ml).toEqual([330, 125])
 })

@@ -73,6 +73,12 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert client.put(f"/api/habits/{quantity_habit}/quantities/{quantity_id}", json={
         "operation_id": str(uuid4()), "expected_revision": 1, "amount": "14",
     }).status_code == 200
+    unused_quantity = client.post(f"/api/habits/{quantity_habit}/quantities", json={
+        "operation_id": str(uuid4()), "day": marks_day, "amount": "7",
+    }).json()["result_id"]
+    assert client.post(f"/api/habits/{quantity_habit}/quantities/{unused_quantity}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": 1,
+    }).status_code == 200
     client.post("/api/entries", json=entry(comment="Снимок 😀"))
     assert client.post("/api/basal-schedules", json=schedule()).status_code == 200
     assert client.post("/api/temporary-basals", json=temporary()).status_code == 200
@@ -102,8 +108,10 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         restored_marks = restored.get(f"/api/habits/marks?day={marks_day}").json()
         assert restored_marks["marks"] == expected["habit_marks"]
         assert restored.get(f"/api/habits/quantities?day={marks_day}").json()["quantities"] == [
-            item | {"revision": 2} for item in expected["habit_quantities"]
+            {key: value for key, value in item.items() if key != "deleted_at"} | {"revision": 2}
+            for item in expected["habit_quantities"] if item["deleted_at"] is None
         ]
+        assert next(item for item in actual["habit_quantities"] if item["id"] == unused_quantity)["deleted_at"]
         assert restored_marks["cleared_marks"] == [{"habit_id": cleared_habit, "revision": 2}]
         restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
         replay = restored.post(habit_marks_path, json=mark)
@@ -117,7 +125,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "017_habit_qty_revision"
+    assert manifest["schema_version"] == "018_delete_habit_qty"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

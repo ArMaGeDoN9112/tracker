@@ -25,7 +25,7 @@ class HabitStore(Protocol):
     def marks(self, day: date, *, include_cleared: bool = False) -> list[HabitMark]: ...
     def mark(self, habit_id: str, day: date) -> HabitMark | None: ...
     def save_mark(self, mark: HabitMark) -> None: ...
-    def quantities(self, day: date) -> list[HabitQuantity]: ...
+    def quantities(self, day: date, *, include_deleted: bool = False) -> list[HabitQuantity]: ...
     def add_quantity(self, record: HabitQuantity) -> None: ...
     def quantity(self, habit_id: str, quantity_id: str) -> HabitQuantity | None: ...
     def update_quantity(self, record: HabitQuantity) -> None: ...
@@ -269,12 +269,38 @@ class EditHabitQuantity:
             if replay is not None:
                 return ReceiptResult(receipt=replay, replayed=True)
             record = uow.habits.quantity(key, identifier)
-            if record is None:
+            if record is None or record.deleted_at is not None:
                 raise NotFound("Запись количества не найдена.")
             if record.revision != payload.expected_revision:
                 raise RevisionConflict("Запись уже изменилась. Откройте её снова и попробуйте ещё раз.")
             revised = record.model_copy(update={"amount": hundredths(payload.amount), "revision": record.revision + 1})
             uow.habits.update_quantity(revised)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, revised.id, revised.revision, self.clock())
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class DeleteHabitQuantity:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, habit_id: UUID, quantity_id: UUID, payload: RevisionInput) -> ReceiptResult:
+        key, identifier = str(habit_id), str(quantity_id)
+        action = OperationAction.DELETE_HABIT_QUANTITY
+        normalized = {"habit_id": key, "quantity_id": identifier, "expected_revision": payload.expected_revision}
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.habits.quantity(key, identifier)
+            if record is None or record.deleted_at is not None:
+                raise NotFound("Запись количества не найдена.")
+            if record.revision != payload.expected_revision:
+                raise RevisionConflict("Запись уже изменилась. Проверьте её перед удалением.")
+            now = self.clock()
+            revised = record.model_copy(update={"deleted_at": now, "revision": record.revision + 1})
+            uow.habits.update_quantity(revised)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, revised.id, revised.revision, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

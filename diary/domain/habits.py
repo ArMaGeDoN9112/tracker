@@ -56,3 +56,4 @@ class HabitQuantity(BaseModel):
     unit: HabitUnit
     created_at: int
     revision: int = Field(default=1, ge=1)
+    deleted_at: int | None = None

@@ -178,8 +178,17 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                         <button type="submit" disabled={quantitiesLocked}>Сохранить исправление</button>
                         <button type="button" disabled={quantitiesLocked} onClick={quantity.cancelEdit}>Отмена</button>
                       </form>
-                      : <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startEdit(item)}
-                        aria-label={`Исправить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Исправить</button>}
+                      : quantity.deletion?.id === item.id
+                        ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления">
+                          <button type="button" disabled={quantitiesLocked} onClick={quantity.confirmDelete}>Удалить запись</button>
+                          <button type="button" disabled={quantitiesLocked} onClick={quantity.cancelEdit}>Отмена</button>
+                        </div>
+                        : <div className="habit-mark-actions">
+                          <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startEdit(item)}
+                            aria-label={`Исправить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Исправить</button>
+                          <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startDelete(item)}
+                            aria-label={`Удалить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Удалить</button>
+                        </div>}
                   </li>)}</ul>
                 </details>}
                 <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.add(habit.id) }}>
@@ -191,7 +200,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                 </form>
               </>)}
               {quantity.error?.habitId === habit.id && <p className="error" role="alert">{quantity.error.text}</p>}
-              {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>{quantity.pending.method === 'PUT' ? 'Повторить исправление' : 'Повторить запись количества'}</button>}
+              {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>{quantity.pending.kind === 'delete' ? 'Повторить удаление' : quantity.pending.kind === 'edit' ? 'Повторить исправление' : 'Повторить запись количества'}</button>}
             </li>
           })}
         </ul>)}

@@ -106,7 +106,7 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
         "revision": 2, "updated_at": "2026-10-19T21:00:00.000Z",
     }]
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 8
+    assert export["schema_version"] == 9
     assert export["habit_marks"] == marks
 
 
@@ -225,7 +225,8 @@ def test_quantity_habits_sum_decimal_events_per_day_and_replay(marked_habit):
     assert totals["totals"] == [{"habit_id": habit_id, "unit": "ч", "amount": "0.30"}]
     assert sorted(item["amount"] for item in totals["quantities"]) == ["0.10", "0.20"]
     assert client.get("/api/export").json()["habit_quantities"] == [
-        {key: value for key, value in item.items() if key != "revision"} for item in totals["quantities"]
+        {key: value for key, value in item.items() if key != "revision"} | {"deleted_at": None}
+        for item in totals["quantities"]
     ]
     clock[0] += 1000
     assert client.get("/api/habits/quantities").json() == {"day": "2026-10-20", "quantities": [], "totals": []}
@@ -263,3 +264,33 @@ def test_edit_quantity_checks_revision_and_replays_without_overwriting(marked_ha
     assert len(reading["quantities"]) == 1
     assert reading["quantities"][0]["revision"] == 3
     assert client.get("/api/export").json()["habit_quantities"][0]["amount"] == "9.50"
+
+
+def test_delete_quantity_is_revision_checked_and_excluded_from_totals(marked_habit):
+    client, other_id, _ = marked_habit
+    created = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Чтение", "kind": "quantity", "unit": "страниц",
+    })
+    habit_id = created.json()["result_id"]
+    prefix = f"/api/habits/{habit_id}/quantities"
+    new = {"operation_id": str(uuid4()), "day": "2026-10-19", "amount": "12"}
+    saved = client.post(prefix, json=new)
+    assert saved.status_code == 200
+    identifier = saved.json()["result_id"]
+    url = f"{prefix}/{identifier}"
+    deletion = {"operation_id": str(uuid4()), "expected_revision": 1}
+    assert client.post(f"/api/habits/{other_id}/quantities/{identifier}/delete", json=deletion).status_code == 404
+    assert client.put(url, json={"operation_id": str(uuid4()), "expected_revision": 1, "amount": "13"}).status_code == 200
+    assert client.post(url + "/delete", json=deletion).json()["code"] == "revision_conflict"
+    deletion["expected_revision"] = 2
+    deleted = client.post(url + "/delete", json=deletion)
+    assert deleted.status_code == 200, deleted.json()
+    assert deleted.json()["revision"] == 3
+    assert client.post(url + "/delete", json=deletion).json()["replayed"] is True
+    assert client.put(url, json={"operation_id": str(uuid4()), "expected_revision": 3, "amount": "14"}).status_code == 404
+    assert client.get("/api/habits/quantities").json() == {"day": "2026-10-19", "quantities": [], "totals": []}
+    removed = client.get("/api/export").json()["habit_quantities"]
+    assert len(removed) == 1
+    assert (removed[0]["id"], removed[0]["amount"], removed[0]["deleted_at"]) == (
+        identifier, "13.00", "2026-10-19T20:59:59.000Z",
+    )

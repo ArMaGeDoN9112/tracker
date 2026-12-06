@@ -7,9 +7,10 @@ from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from diary.application.habits import (
-    AddHabitQuantity, ClearedMarkRevision, CreateHabit, EditHabitQuantity, EditHabitQuantityInput, HabitInput, HabitMarkInput, HabitQuantityInput,
+    AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, EditHabitQuantityInput, HabitInput, HabitMarkInput, HabitQuantityInput,
     ListHabitMarks, ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
 )
+from diary.application.operations import RevisionInput
 from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
 from diary.domain.precision import rate_string
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
@@ -81,6 +82,7 @@ class HabitUseCases:
     quantities: ListHabitQuantities
     add_quantity: AddHabitQuantity
     edit_quantity: EditHabitQuantity
+    delete_quantity: DeleteHabitQuantity
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
@@ -123,4 +125,9 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     @app.put("/api/habits/{habit_id}/quantities/{quantity_id}", response_model=ReceiptOutput)
     def edit_quantity(habit_id: UUID, quantity_id: UUID, payload: EditHabitQuantityInput) -> ReceiptOutput:
         result = use_cases.edit_quantity.execute(habit_id, quantity_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.post("/api/habits/{habit_id}/quantities/{quantity_id}/delete", response_model=ReceiptOutput)
+    def delete_quantity(habit_id: UUID, quantity_id: UUID, payload: RevisionInput) -> ReceiptOutput:
+        result = use_cases.delete_quantity.execute(habit_id, quantity_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

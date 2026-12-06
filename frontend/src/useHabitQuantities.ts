@@ -6,8 +6,9 @@ type Quantity = Total & { id: string; revision: number }
 type QuantityDay = { day: string; totals: Total[]; quantities: Quantity[] }
 type QuantityLoad = { state: 'loading' | 'error'; day: string } | { state: 'ready'; day: string; data: QuantityDay }
 type QuantityWrite = { habitId: string; day: string } & (
-  { method: 'POST'; body: { operation_id: string; day: string; amount: string } }
-  | { method: 'PUT'; id: string; body: { operation_id: string; expected_revision: number; amount: string } }
+  { kind: 'add'; body: { operation_id: string; day: string; amount: string } }
+  | { kind: 'edit'; id: string; body: { operation_id: string; expected_revision: number; amount: string } }
+  | { kind: 'delete'; id: string; body: { operation_id: string; expected_revision: number } }
 )
 type QuantityEdit = { day: string; habitId: string; id: string; revision: number; amount: string }
 
@@ -18,6 +19,7 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
   const [version, setVersion] = useState(0)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [editing, setEditing] = useState<QuantityEdit | null>(null)
+  const [deleting, setDeleting] = useState<{day: string; item: Quantity} | null>(null)
   const [pending, setPending] = useState<QuantityWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<{ habitId: string; day: string; text: string } | null>(null)
@@ -57,15 +59,16 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
     try {
       const csrf = await csrfToken()
       sent = true
-      const suffix = input.method === 'PUT' ? `/${input.id}` : ''
+      const suffix = input.kind === 'add' ? '' : `/${input.id}${input.kind === 'delete' ? '/delete' : ''}`
       const response = await privateFetch(`/api/habits/${input.habitId}/quantities${suffix}`, {
-        method: input.method,
+        method: input.kind === 'edit' ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(input.body),
       })
       if (response.ok) {
         setPending(null)
-        if (input.method === 'PUT') setEditing(null)
+        if (input.kind === 'edit') setEditing(null)
+        else if (input.kind === 'delete') setDeleting(null)
         else setDrafts(values => {
           const next = { ...values }
           delete next[draftKey(input.day, input.habitId)]
@@ -77,8 +80,9 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
       if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
         const details: { message?: string } | null = await response.json().catch(() => null)
         if (!pending || [404, 409, 422].includes(response.status)) setPending(null)
-        if (input.method === 'PUT' && [404, 409].includes(response.status)) {
+        if (input.kind !== 'add' && [404, 409].includes(response.status)) {
           setEditing(null)
+          setDeleting(null)
           refresh()
         }
         fail(details?.message ?? 'Не удалось сохранить количество.')
@@ -87,7 +91,8 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
       if (response.status !== 401) throw new Error()
     } catch {
       if (sent) setPending(input)
-      fail(sent ? 'Не удалось подтвердить количество. Повторите сохранение.'
+      fail(sent ? (input.kind === 'delete' ? 'Не удалось подтвердить удаление. Повторите его.'
+        : 'Не удалось подтвердить количество. Повторите сохранение.')
         : 'Не удалось подключиться. Попробуйте ещё раз.')
     } finally {
       busy.current = false
@@ -102,7 +107,7 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
       setError({ habitId, day, text: 'Введите количество.' })
       return
     }
-    void send({ habitId, day, method: 'POST', body: { day, amount, operation_id: crypto.randomUUID() } })
+    void send({ habitId, day, kind: 'add', body: { day, amount, operation_id: crypto.randomUUID() } })
   }
 
   const edit = editing?.day === day ? editing : null
@@ -110,6 +115,7 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
   function startEdit(item: Quantity) {
     if (busy.current || pending) return
     setError(null)
+    setDeleting(null)
     setEditing({ day, habitId: item.habit_id, id: item.id, revision: item.revision, amount: item.amount.replace('.', ',') })
   }
 
@@ -119,15 +125,31 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
       setError({ habitId: edit.habitId, day, text: 'Введите количество.' })
       return
     }
-    void send({ day, habitId: edit.habitId, id: edit.id, method: 'PUT', body: {
+    void send({ day, habitId: edit.habitId, id: edit.id, kind: 'edit', body: {
       amount: edit.amount.trim(), expected_revision: edit.revision, operation_id: crypto.randomUUID(),
     } })
   }
 
+  const deletion = deleting?.day === day ? deleting.item : null
+
+  function startDelete(item: Quantity) {
+    if (busy.current || pending) return
+    setError(null)
+    setEditing(null)
+    setDeleting({ day, item })
+  }
+
+  function confirmDelete() {
+    if (pending || current.state !== 'ready' || !deletion) return
+    void send({ day, habitId: deletion.habit_id, id: deletion.id, kind: 'delete', body: {
+      expected_revision: deletion.revision, operation_id: crypto.randomUUID(),
+    } })
+  }
+
   return {
-    edit, startEdit, saveEdit,
+    edit, startEdit, saveEdit, deletion, startDelete, confirmDelete,
     changeEdit: (amount: string) => setEditing(previous => previous ? { ...previous, amount } : null),
-    cancelEdit: () => { setEditing(null); setError(null) },
+    cancelEdit: () => { setEditing(null); setDeleting(null); setError(null) },
     current, refresh, pending, saving, error: error?.day === day ? error : null, add,
     amount: (id: string) => drafts[draftKey(day, id)] ?? '',
     change: (id: string, value: string) => setDrafts(previous => ({ ...previous, [draftKey(day, id)]: value })),

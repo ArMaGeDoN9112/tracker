@@ -117,6 +117,7 @@ class ExportHabitQuantity(HabitQuantityFactsOutput):
     habit_id: Identifier
     amount: NutritionValue
     created_at: Timestamp
+    deleted_at: Timestamp | None
 
 
 class ExportEntry(BaseModel):
@@ -149,7 +150,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[8] = 8
+    schema_version: Literal[9] = 9
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -176,8 +177,11 @@ def full_export(data: ExportData) -> FullExport:
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],
-        habit_quantities=[ExportHabitQuantity.model_validate(habit_quantity_output(item).model_dump(exclude={"revision"}))
-                          for item in data.habit_quantities],
+        habit_quantities=[ExportHabitQuantity.model_validate(
+            habit_quantity_output(item).model_dump(exclude={"revision"}) | {
+                "deleted_at": timestamp(item.deleted_at) if item.deleted_at is not None else None,
+            }
+        ) for item in data.habit_quantities],
         water=[ExportWater.model_validate(water_output(record).model_dump()) for record in data.water],
         entries=[ExportEntry(**entry_output(record, None).model_dump(exclude={"basal"})) for record in data.entries],
         basal_schedules=[ScheduleOutput(

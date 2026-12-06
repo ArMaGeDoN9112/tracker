@@ -14,6 +14,7 @@ class OperationAction(StrEnum):
     SET_HABIT_MARK = "set_habit_mark"
     ADD_HABIT_QUANTITY = "add_habit_quantity"
     EDIT_HABIT_QUANTITY = "edit_habit_quantity"
+    DELETE_HABIT_QUANTITY = "delete_habit_quantity"
     CREATE_WATER = "create_water"
     EDIT_WATER = "edit_water"
     DELETE_WATER = "delete_water"

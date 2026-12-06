@@ -51,8 +51,10 @@ class SqliteHabits:
                 status=mark.status.value, revision=mark.revision, updated_at=mark.updated_at, cleared=mark.cleared,
             ))
 
-    def quantities(self, day: date | None = None) -> list[HabitQuantity]:
+    def quantities(self, day: date | None = None, *, include_deleted: bool = False) -> list[HabitQuantity]:
         query = select(habit_quantity).order_by(habit_quantity.c.day, habit_quantity.c.created_at, habit_quantity.c.id)
+        if not include_deleted:
+            query = query.where(habit_quantity.c.deleted_at.is_(None))
         if day is not None:
             query = query.where(habit_quantity.c.day == day.isoformat())
         return [HabitQuantity.model_validate(row) for row in self.connection.execute(query).mappings()]
@@ -69,7 +71,7 @@ class SqliteHabits:
     def update_quantity(self, record: HabitQuantity) -> None:
         self.connection.execute(update(habit_quantity).where(
             habit_quantity.c.habit_id == record.habit_id, habit_quantity.c.id == record.id,
-        ).values(amount=record.amount, revision=record.revision))
+        ).values(amount=record.amount, revision=record.revision, deleted_at=record.deleted_at))
 
 
 class SqliteHabitUow:

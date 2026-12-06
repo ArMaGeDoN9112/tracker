@@ -741,5 +741,31 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/habits/5193e9b3-4f48-4e00-89f3-52b762ababc1/quantities/11111111-2222-4333-8444-555555555556/delete",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000019",
+      "expected_revision": 2
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000019",
+      "action": "delete_habit_quantity",
+      "request_hash": "6a5b38ac328b68e2c73d8dc98d7629db45b1c842b15a419f6aa1f1fe6802e54c",
+      "result_id": "11111111-2222-4333-8444-555555555556",
+      "revision": 3,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000019",
+      "action": "delete_habit_quantity",
+      "request_hash": "6a5b38ac328b68e2c73d8dc98d7629db45b1c842b15a419f6aa1f1fe6802e54c",
+      "result_id": "11111111-2222-4333-8444-555555555556",
+      "revision": 3,
+      "completed_at": 1792400000000
+    }
   }
 ]

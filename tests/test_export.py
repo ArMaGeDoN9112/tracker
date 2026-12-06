@@ -70,7 +70,7 @@ def test_empty_export_is_private_download(diary):
     assert response.headers["content-disposition"].startswith('attachment; filename="diabetes-diary-')
     result = response.json()
     validate_export(result)
-    assert result["schema_version"] == 8
+    assert result["schema_version"] == 9
     assert result["settings"] == {"timezone": "Europe/Moscow", "theme": "dark",
                                   "water": {"volumes_ml": [200, 250, 500], "revision": 1}}
     assert result["products"] == result["meals"] == result["water"] == result["habits"] == result["habit_marks"] == result["habit_quantities"] == []
@@ -179,11 +179,11 @@ def test_export_nutrition_preserves_catalog_and_independent_history(diary):
     assert client.get("/api/meals/" + copy.json()["result_id"]).json()["totals"] == historical["totals"]
 
 
-def test_v8_contract_and_example_match_application_dto():
+def test_v9_contract_and_example_match_application_dto():
     from diary.interfaces.export import FullExport
-    schema = json.loads(Path("docs/export/schema-v8.json").read_text())
+    schema = json.loads(Path("docs/export/schema-v9.json").read_text())
     assert schema == FullExport.model_json_schema()
-    example = json.loads(Path("docs/export/example-v8.json").read_text())
+    example = json.loads(Path("docs/export/example-v9.json").read_text())
     validate_export(example)
     assert FullExport.model_validate(example).model_dump(mode="json") == example
 
