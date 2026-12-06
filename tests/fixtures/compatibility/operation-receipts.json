@@ -932,5 +932,33 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/habits/abc4c970-adc5-457c-94cc-5ecf1b1b85af/lifecycle",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000020",
+      "status": "paused",
+      "expected_revision": 0,
+      "effective_day": "2026-10-20"
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000020",
+      "action": "plan_habit_transition",
+      "request_hash": "03902068b4508df2f320c88a84a9e51b76d546a5c3aebf829825263aa837c539",
+      "result_id": "abc4c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000020",
+      "action": "plan_habit_transition",
+      "request_hash": "03902068b4508df2f320c88a84a9e51b76d546a5c3aebf829825263aa837c539",
+      "result_id": "abc4c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

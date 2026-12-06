@@ -1,0 +1,83 @@
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from diary.app import create_app
+from diary.domain.time import milliseconds
+from test_access import ORIGIN, login
+from test_entries import diary
+
+
+BASE = "/api/habits"
+
+
+def plan(status, day, revision=0):
+    return {"operation_id": str(uuid4()), "status": status, "expected_revision": revision, "effective_day": day}
+
+
+def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monkeypatch):
+    _, database = diary
+    start = datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC)
+    supply = [milliseconds(start)]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: supply[0])
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        check = client.post(BASE, json={"operation_id": str(uuid4()), "name": "Синтетическая отметка", "kind": "check"}).json()["result_id"]
+        quantity = client.post(BASE, json={
+            "operation_id": str(uuid4()), "name": "Синтетическое количество", "kind": "quantity", "unit": "шт",
+        }).json()["result_id"]
+        path = f"{BASE}/{check}/lifecycle"
+        qpath = f"{BASE}/{quantity}/lifecycle"
+        getpath = f"{BASE}/lifecycle"
+        today, tomorrow, later = "2026-12-06", "2026-12-07", "2026-12-08"
+        mark = {"operation_id": str(uuid4()), "day": today, "status": "done", "expected_revision": 0}
+        amount = {"operation_id": str(uuid4()), "day": today, "amount": "5"}
+        assert client.post(f"{BASE}/{check}/marks", json=mark).status_code == 200
+        assert client.post(f"{BASE}/{quantity}/quantities", json=amount).status_code == 200
+        pause, archive = plan("paused", tomorrow), plan("archived", tomorrow)
+        assert client.put(path, json=plan("paused", today)).status_code == 422
+        assert client.put(path, json=pause).json()["revision"] == 1
+        assert client.put(qpath, json=archive).json()["revision"] == 1
+        assert client.put(path, json=plan("archived", tomorrow)).json()["code"] == "revision_conflict"
+        lifecycle = client.get(getpath)
+        assert lifecycle.headers["cache-control"] == "no-store"
+        assert lifecycle.json()["next_effective_day"] == tomorrow
+        by_id = {row["habit_id"]: row for row in lifecycle.json()["habits"]}
+        assert by_id[check]["status"] == by_id[check]["today_status"] == "active"
+        assert by_id[check]["scheduled"] == {"day": tomorrow, "status": "paused"}
+        assert by_id[quantity]["scheduled"] == {"day": tomorrow, "status": "archived"}
+
+        supply[0] += 1000
+        assert client.put(path, json=pause).json()["replayed"] is True
+        assert client.put(path, json=pause | {"status": "archived"}).json()["code"] == "operation_conflict"
+        assert client.post(f"{BASE}/{check}/marks", json=mark | {"operation_id": str(uuid4()), "day": tomorrow}).status_code == 422
+        assert client.post(f"{BASE}/{quantity}/quantities", json=amount | {"operation_id": str(uuid4()), "day": tomorrow}).status_code == 422
+        prior = client.get(getpath, params={"day": today}).json()
+        by_id = {row["habit_id"]: row for row in prior["habits"]}
+        assert by_id[check]["status"] == "active" and by_id[check]["today_status"] == "paused"
+        assert by_id[quantity]["status"] == "active" and by_id[quantity]["today_status"] == "archived"
+        resume = plan("active", later, 1)
+        assert client.put(path, json=resume).json()["revision"] == 2
+
+        supply[0] += int(timedelta(days=1).total_seconds() * 1000)
+        assert client.post(f"{BASE}/{check}/marks", json=mark | {"operation_id": str(uuid4()), "day": later}).status_code == 200
+        summary = client.get(f"{BASE}/summary").json()
+        counts = {row["habit_id"]: row for row in summary["habits"]}
+        assert counts[check]["done"] == 2 and counts[check]["no_record"] == 0
+        assert counts[quantity]["done"] == 1 and counts[quantity]["no_record"] == 0
+        assert [x["day"] for x in counts[check]["days"]] == [today, later]
+        assert [x["day"] for x in counts[quantity]["days"]] == [today]
+        assert client.get(f"{BASE}/summary", params={"days": 1, "end": tomorrow}).json()["habits"] == []
+        assert client.get(f"{BASE}/quantities", params={"day": today}).json()["totals"][0]["amount"] == "5.00"
+        export = client.get("/api/export").json()
+        assert export["schema_version"] == 14
+        assert {(r["habit_id"], r["effective_day"], r["status"], r["revision"]) for r in export["habit_transitions"]} == {
+            (check, tomorrow, "paused", 1), (check, later, "active", 2), (quantity, tomorrow, "archived", 1),
+        }
+        del client.headers["X-CSRF-Token"]
+        assert client.put(path, json=resume).status_code == 403
+        client.cookies.clear()
+        assert client.get(getpath).status_code == 401
+        assert client.put(path, json=resume).status_code == 401

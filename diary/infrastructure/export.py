@@ -49,6 +49,7 @@ class SqliteExport:
             reading_skips=reading.active_skips(),
             habits=habits.all(),
             habit_marks=habits.marks(),
+            habit_transitions=habits.transitions(),
             habit_quantities=habits.quantities(include_deleted=True),
             water=[WaterRecord.model_validate(row) for row in self.connection.execute(
                 select(water).order_by(water.c.occurred_at, water.c.created_at, water.c.id)).mappings()],

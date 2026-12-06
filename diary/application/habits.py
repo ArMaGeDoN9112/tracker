@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
@@ -13,7 +14,10 @@ from diary.application.errors import ApplicationError, NotFound, RevisionConflic
 from diary.application.operations import (
     OperationAction, OperationInput, ReceiptResult, ReceiptStore, RevisionInput, replay_receipt, save_receipt,
 )
-from diary.domain.habits import HabitDefinition, HabitKind, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
+from diary.domain.habits import (
+    HabitDefinition, HabitKind, HabitLifecycleStatus, HabitMark, HabitMarkStatus, HabitQuantity,
+    HabitRecord, HabitTransition, HabitUnit,
+)
 from diary.domain.precision import hundredths, rate_string
 from diary.domain.time import EPOCH, MOSCOW
 
@@ -25,6 +29,9 @@ class HabitInput(HabitDefinition, OperationInput):
 class HabitStore(Protocol):
     def all(self) -> list[HabitRecord]: ...
     def get(self, habit_id: str) -> HabitRecord | None: ...
+    def latest_transition(self, habit_id: str, day: date | None = None) -> HabitTransition | None: ...
+    def add_transition(self, transition: HabitTransition) -> None: ...
+    def transitions(self, end: date | None = None) -> list[HabitTransition]: ...
     def marks(self, day: date, *, include_cleared: bool = False) -> list[HabitMark]: ...
     def mark(self, habit_id: str, day: date) -> HabitMark | None: ...
     def save_mark(self, mark: HabitMark) -> None: ...
@@ -104,6 +111,25 @@ def moscow_day(instant: int) -> date:
     return (EPOCH + timedelta(milliseconds=instant)).astimezone(MOSCOW).date()
 
 
+def lifecycle_history(rows: list[HabitTransition]) -> dict[str, list[HabitTransition]]:
+    result: dict[str, list[HabitTransition]] = defaultdict(list)
+    for row in rows:
+        result[row.habit_id].append(row)
+    for history in result.values():
+        history.sort(key=lambda row: (row.effective_day, row.revision))
+    return result
+
+
+def lifecycle_at(history: list[HabitTransition], day: date) -> HabitLifecycleStatus:
+    return next((row.status for row in reversed(history) if row.effective_day <= day), HabitLifecycleStatus.ACTIVE)
+
+
+def require_active_day(store: HabitStore, habit_id: str, day: date) -> None:
+    transition = store.latest_transition(habit_id, day)
+    if transition is not None and transition.status != HabitLifecycleStatus.ACTIVE:
+        raise InvalidHabitValue("В выбранный день привычка была на паузе или в архиве.", "day")
+
+
 class ClearedMarkRevision(BaseModel):
     habit_id: str
     revision: int
@@ -154,6 +180,7 @@ class SetHabitMark:
             now = self.clock()
             if not moscow_day(record.created_at) <= payload.day <= moscow_day(now):
                 raise InvalidHabitValue("Выберите день от создания привычки до сегодня по Москве.", "day")
+            require_active_day(uow.habits, key, payload.day)
             current = uow.habits.mark(key, payload.day)
             revision = current.revision if current is not None else 0
             if payload.expected_revision != revision:
@@ -250,6 +277,7 @@ class AddHabitQuantity:
             now = self.clock()
             if not moscow_day(record.created_at) <= payload.day <= moscow_day(now):
                 raise InvalidHabitValue("Выберите день от создания привычки до сегодня по Москве.", "day")
+            require_active_day(uow.habits, key, payload.day)
             quantity = HabitQuantity(
                 id=self.new_id(), habit_id=key, day=payload.day, amount=hundredths(payload.amount),
                 unit=record.unit, created_at=now,
@@ -365,6 +393,7 @@ class GetHabitSummary:
             marks = {(row.habit_id, row.day): HabitDayState(row.status.value)
                      for row in uow.habits.mark_days(first, last)}
             quantities = {(row.habit_id, row.day) for row in uow.habits.quantity_days(first, last)}
+            transitions = lifecycle_history(uow.habits.transitions(last))
 
         result: list[HabitSummaryItem] = []
         for habit in habits:
@@ -372,14 +401,19 @@ class GetHabitSummary:
             if start > last:
                 continue
             states: list[HabitSummaryDay] = []
+            history = transitions.get(habit.id, [])
             for offset in range((last - start).days + 1):
                 day = start + timedelta(days=offset)
+                if lifecycle_at(history, day) != HabitLifecycleStatus.ACTIVE:
+                    continue
                 key = (habit.id, day)
                 if habit.kind == HabitKind.CHECK:
                     status = marks.get(key, HabitDayState.NO_RECORD)
                 else:
                     status = HabitDayState.DONE if key in quantities else HabitDayState.NO_RECORD
                 states.append(HabitSummaryDay(day=day, status=status))
+            if not states:
+                continue
             result.append(HabitSummaryItem(
                 habit_id=habit.id, name=habit.name, kind=habit.kind, days=states,
                 done=sum(row.status == HabitDayState.DONE for row in states),

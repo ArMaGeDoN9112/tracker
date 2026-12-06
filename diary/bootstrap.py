@@ -103,6 +103,7 @@ def register_reads_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_habits_http(app: FastAPI, engine: Engine) -> None:
+    from diary.application.habit_lifecycle import ListHabitLifecycles, ScheduleHabitLifecycle
     from diary.application.habits import AddHabitQuantity, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, GetHabitSummary, ListHabits, ListHabitMarks, ListHabitQuantities, SetHabitMark
     from diary.infrastructure.habits import habit_uow
     from diary.interfaces.http.habits import HabitUseCases, register_habits
@@ -116,6 +117,7 @@ def register_habits_http(app: FastAPI, engine: Engine) -> None:
         quantities=ListHabitQuantities(read, now_ms), add_quantity=AddHabitQuantity(write, now_ms, new_id),
         edit_quantity=EditHabitQuantity(write, now_ms), delete_quantity=DeleteHabitQuantity(write, now_ms),
         summary=GetHabitSummary(read, now_ms),
+        lifecycles=ListHabitLifecycles(read, now_ms), schedule_lifecycle=ScheduleHabitLifecycle(write, now_ms),
     ), now_ms)
 
 

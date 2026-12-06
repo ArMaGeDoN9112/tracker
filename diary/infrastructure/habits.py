@@ -37,6 +37,14 @@ class SqliteHabits:
         row = self.connection.execute(query).mappings().one_or_none()
         return HabitTransition.model_validate(row) if row is not None else None
 
+    def transitions(self, end: date | None = None) -> list[HabitTransition]:
+        query = select(habit_transition).order_by(
+            habit_transition.c.habit_id, habit_transition.c.effective_day, habit_transition.c.revision,
+        )
+        if end is not None:
+            query = query.where(habit_transition.c.effective_day <= end.isoformat())
+        return [HabitTransition.model_validate(row) for row in self.connection.execute(query).mappings()]
+
     def add_transition(self, transition: HabitTransition) -> None:
         self.connection.execute(insert(habit_transition).values(transition.model_dump(mode="json")))
 

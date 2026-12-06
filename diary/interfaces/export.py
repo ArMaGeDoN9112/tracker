@@ -8,6 +8,7 @@ from diary.application.export import ExportData
 from diary.application.basal import IntervalInput
 from diary.interfaces.http.basal import ScheduleOutput, temporary_output
 from diary.domain.entries import Reason
+from diary.domain.habits import HabitLifecycleStatus
 from diary.domain.precision import rate_string
 from diary.interfaces.http.entries import entry_output
 from diary.interfaces.http.outputs import timestamp
@@ -135,6 +136,15 @@ class ExportHabitMark(HabitMarkOutput):
     updated_at: Timestamp
 
 
+class ExportHabitTransition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    habit_id: Identifier
+    effective_day: date
+    status: HabitLifecycleStatus
+    revision: int = Field(ge=1)
+    created_at: Timestamp
+
+
 class ExportHabitQuantity(HabitQuantityFactsOutput):
     model_config = ConfigDict(extra="forbid")
     id: Identifier
@@ -174,7 +184,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[13] = 13
+    schema_version: Literal[14] = 14
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -191,6 +201,7 @@ class FullExport(BaseModel):
     reading_skips: list[ExportReadingSkip]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
+    habit_transitions: list[ExportHabitTransition]
     habit_quantities: list[ExportHabitQuantity]
 
 
@@ -211,6 +222,10 @@ def full_export(data: ExportData) -> FullExport:
                        for skip in data.reading_skips],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
+        habit_transitions=[ExportHabitTransition(
+            habit_id=row.habit_id, effective_day=row.effective_day, status=row.status,
+            revision=row.revision, created_at=timestamp(row.created_at),
+        ) for row in data.habit_transitions],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],
         habit_quantities=[ExportHabitQuantity.model_validate(
             habit_quantity_output(item).model_dump(exclude={"revision"}) | {

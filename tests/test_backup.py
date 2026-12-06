@@ -71,6 +71,10 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     created = client.post("/api/habits", json=habit)
     assert created.status_code == 200
     marks_day = client.get("/api/habits/marks").json()["day"]
+    lifecycle_path = f"/api/habits/{created.json()['result_id']}/lifecycle"
+    next_day = client.get("/api/habits/lifecycle").json()["next_effective_day"]
+    lifecycle = {"operation_id": str(uuid4()), "status": "paused", "effective_day": next_day, "expected_revision": 0}
+    assert client.put(lifecycle_path, json=lifecycle).status_code == 200
     habit_marks_path = f"/api/habits/{created.json()['result_id']}/marks"
     mark = {"operation_id": str(uuid4()), "day": marks_day, "status": "not_done", "expected_revision": 0}
     assert client.post(habit_marks_path, json=mark).status_code == 200
@@ -137,6 +141,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         replay = restored.post(habit_marks_path, json=mark)
         assert replay.status_code == 200
         assert replay.json()["replayed"] is True
+        assert restored.put(lifecycle_path, json=lifecycle).json()["replayed"] is True
         assert restored.get("/api/books").json() == [item | {"revision": 2} for item in expected["books"]]
         assert restored.put(book_status_url, json=book_status).json()["replayed"] is True
         assert restored.post("/api/books", json=book).json()["replayed"] is True

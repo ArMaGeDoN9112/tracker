@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
+from diary.application.habit_lifecycle import HabitLifecycles, HabitTransitionInput, ListHabitLifecycles, ScheduleHabitLifecycle
 from diary.application.habits import (
     AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, EditHabitQuantityInput,
     GetHabitSummary, HabitInput, HabitMarkInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
@@ -85,6 +86,8 @@ class HabitUseCases:
     edit_quantity: EditHabitQuantity
     delete_quantity: DeleteHabitQuantity
     summary: GetHabitSummary
+    lifecycles: ListHabitLifecycles
+    schedule_lifecycle: ScheduleHabitLifecycle
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
@@ -140,3 +143,12 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
         end: Annotated[MarkDay | None, Query()] = None,
     ) -> HabitSummary:
         return use_cases.summary.execute(days, end)
+
+    @app.get("/api/habits/lifecycle", response_model=HabitLifecycles)
+    def read_lifecycle(day: Annotated[MarkDay | None, Query()] = None) -> HabitLifecycles:
+        return use_cases.lifecycles.execute(day)
+
+    @app.put("/api/habits/{habit_id}/lifecycle", response_model=ReceiptOutput)
+    def schedule_lifecycle(habit_id: UUID, payload: HabitTransitionInput) -> ReceiptOutput:
+        result = use_cases.schedule_lifecycle.execute(habit_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())

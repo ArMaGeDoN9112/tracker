@@ -1,9 +1,13 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Protocol
+from typing import Callable, Protocol
+from uuid import UUID
 
-from diary.application.errors import RevisionConflict
-from diary.application.habits import InvalidHabitValue, moscow_day
+from pydantic import BaseModel, Field
+
+from diary.application.errors import NotFound, RevisionConflict
+from diary.application.habits import HabitUowFactory, InvalidHabitValue, MarkDay, lifecycle_at, lifecycle_history, moscow_day
+from diary.application.operations import OperationAction, OperationInput, ReceiptResult, replay_receipt, save_receipt
 from diary.domain.habits import HabitLifecycleStatus, HabitRecord, HabitTransition
 
 
@@ -53,3 +57,79 @@ class ReadHabitLifecycle:
             return None
         transition = self.store.latest_transition(habit.id, day)
         return transition.status if transition is not None else HabitLifecycleStatus.ACTIVE
+
+
+class HabitTransitionInput(OperationInput):
+    status: HabitLifecycleStatus = Field(strict=False)
+    expected_revision: int = Field(ge=0, le=9223372036854775806)
+    effective_day: MarkDay
+
+
+@dataclass
+class ScheduleHabitLifecycle:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, habit_id: UUID, payload: HabitTransitionInput) -> ReceiptResult:
+        key = str(habit_id)
+        action = OperationAction.PLAN_HABIT_TRANSITION
+        normalized = payload.model_dump(mode="json", exclude={"operation_id"}) | {"habit_id": key}
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.habits.get(key)
+            if record is None:
+                raise NotFound("Привычка не найдена.")
+            now = self.clock()
+            transition = PlanHabitTransition(uow.habits).execute(
+                record, payload.status, payload.expected_revision, payload.effective_day, now,
+            )
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, key, transition.revision, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+class ScheduledHabitLifecycle(BaseModel):
+    day: date
+    status: HabitLifecycleStatus
+
+
+class HabitLifecycleEntry(BaseModel):
+    habit_id: str
+    status: HabitLifecycleStatus | None
+    today_status: HabitLifecycleStatus
+    revision: int
+    scheduled: ScheduledHabitLifecycle | None
+
+
+class HabitLifecycles(BaseModel):
+    day: date
+    today: date
+    next_effective_day: date
+    habits: list[HabitLifecycleEntry]
+
+
+@dataclass
+class ListHabitLifecycles:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, day: date | None) -> HabitLifecycles:
+        today = moscow_day(self.clock())
+        selected = day if day is not None else today
+        with self.uow() as uow:
+            habits = uow.habits.all()
+            histories = lifecycle_history(uow.habits.transitions())
+        result: list[HabitLifecycleEntry] = []
+        for habit in habits:
+            history = histories.get(habit.id, [])
+            latest = history[-1] if history else None
+            result.append(HabitLifecycleEntry(
+                habit_id=habit.id, status=lifecycle_at(history, selected) if selected >= moscow_day(habit.created_at) else None,
+                today_status=lifecycle_at(history, today),
+                revision=latest.revision if latest is not None else 0,
+                scheduled=(ScheduledHabitLifecycle(day=latest.effective_day, status=latest.status)
+                           if latest is not None and latest.effective_day > today else None),
+            ))
+        return HabitLifecycles(day=selected, today=today, next_effective_day=today + timedelta(days=1), habits=result)
