@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react'
+import { privateFetch } from './access'
+
+type Status = 'done' | 'not_done' | 'no_record'
+type ReadingPeriod = {
+  start: string; end: string; total_pages: number; done: number; not_done: number; no_record: number
+  days: { day: string; pages: number; status: Status }[]
+}
+type Result = { key: string; data: ReadingPeriod } | { key: string; data: null }
+
+const formatDate = (date: string) => date.split('-').reverse().join('.')
+const pages = (total: number) => total.toLocaleString('ru-RU')
+
+export function ReadingSummary({ day, version }: { day: string; version: string }) {
+  const [open, setOpen] = useState(false)
+  const [duration, setDuration] = useState(7)
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<Result | null>(null)
+  const key = `${version}/${duration}/${attempt}`
+  const current = result?.key === key ? result : null
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    async function read() {
+      try {
+        const query = new URLSearchParams({ days: String(duration), end: day })
+        const response = await privateFetch(`/api/reading/summary?${query}`, { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const data: ReadingPeriod = await response.json()
+        if (data.end !== day) throw new Error()
+        if (!controller.signal.aborted) setResult({ key, data })
+      } catch {
+        if (!controller.signal.aborted) setResult({ key, data: null })
+      }
+    }
+    void read()
+    return () => controller.abort()
+  }, [open, day, duration, key])
+
+  return <section className="reading-period" aria-label="Сводка чтения">
+    <button type="button" aria-expanded={open} aria-controls="reading-period-content" onClick={() => {
+      if (!open) setAttempt(value => value + 1)
+      setOpen(!open)
+    }}>Сводка чтения</button>
+    <div id="reading-period-content" hidden={!open}>
+      {open && <>
+        <div className="habit-mark-actions" role="group" aria-label="Период чтения">
+          {[7, 30].map(period => <button key={period} type="button" aria-pressed={duration === period}
+            onClick={() => setDuration(period)}>{period} дней</button>)}
+        </div>
+        {!current && <p role="status">Загружаем сводку чтения…</p>}
+        {current && !current.data && <>
+          <p role="alert" className="error">Не удалось загрузить сводку чтения.</p>
+          <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку сводки чтения</button>
+        </>}
+        {current?.data && <>
+          <p className="muted habit-summary-range">
+            Период по Москве: <time dateTime={current.data.start}>{formatDate(current.data.start)}</time>
+            {' – '}<time dateTime={current.data.end}>{formatDate(current.data.end)}</time>
+          </p>
+          <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
+          <div className="habit-summary-counts">
+            <span>Дни с чтением: {current.data.done}</span>
+            <span>Пропуски: {current.data.not_done}</span>
+            <span>Дни без записи: {current.data.no_record}</span>
+          </div>
+          <details>
+            <summary>Чтение по дням</summary>
+            <ul className="habit-summary-days" aria-label="Дни чтения">
+              {current.data.days.map(entry => <li key={entry.day} data-state={entry.status}>
+                <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
+                <span>{entry.status === 'done' ? `${pages(entry.pages)} стр.` : entry.status === 'not_done' ? 'Пропуск' : 'Нет записи'}</span>
+              </li>)}
+            </ul>
+          </details>
+        </>}
+      </>}
+    </div>
+  </section>
+}

@@ -265,3 +265,43 @@ test('reloads a newer reading mark instead of silently overwriting it', async ({
   await expect(card.getByRole('status')).toHaveText('Не выполнено')
   await expect(dayPicker).toBeEnabled()
 })
+
+test('shows reading for 7 and 30 days and refreshes the summary after changes', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const month = testInfo.project.name === 'phone' ? '09' : '06'
+  const readingDay = `2001-${month}-03`
+  const end = `2001-${month}-15`
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(readingDay)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('16')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 16 стр.`, { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  const summary = card.getByRole('region', { name: 'Сводка чтения', exact: true })
+  await dayPicker.fill(end)
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await expect(summary.getByRole('status')).toHaveText('Всего: 0 стр.')
+  await expect(summary.getByText('Дни без записи: 7')).toBeVisible()
+  await card.getByRole('button', { name: 'Не читал', exact: true }).click()
+  await expect(summary.getByText('Пропуски: 1')).toBeVisible()
+  await expect(summary.getByText('Дни без записи: 6')).toBeVisible()
+  await card.getByRole('button', { name: 'Снять отметку чтения', exact: true }).click()
+  await expect(summary.getByText('Пропуски: 0')).toBeVisible()
+
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(summary.getByRole('status')).toHaveText('Всего: 16 стр.')
+  await expect(summary.getByText('Дни с чтением: 1')).toBeVisible()
+  await summary.getByText('Чтение по дням', { exact: true }).click()
+  const rows = summary.getByRole('list', { name: 'Дни чтения' }).getByRole('listitem')
+  await expect(rows).toHaveCount(30)
+  await expect(rows.filter({ hasText: '16 стр.' })).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await dayPicker.fill(`2001-${month}-02`)
+  await expect(summary.getByRole('status')).toHaveText('Всего: 0 стр.')
+  await expect(summary.locator(`time[datetime="2001-${month}-02"]`).first()).toBeVisible()
+})

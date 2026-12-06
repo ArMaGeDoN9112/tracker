@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { privateFetch } from './access'
+import { ReadingSummary } from './ReadingSummary'
 
 type ReadingTotal = { day: string; total_pages: number; status: 'done' | 'not_done' | 'no_record'; skip_revision: number }
 type SkipWrite = { operation_id: string; day: string; skipped: boolean; expected_revision: number }
@@ -95,5 +96,6 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
           })}>{current.data.status === 'no_record' ? 'Не читал' : 'Снять отметку чтения'}</button>}
       <a className="panel-link" href="?section=books" onClick={openBooks}>Открыть книги</a>
     </div>
+    <ReadingSummary day={day} version={key} />
   </section>
 }
