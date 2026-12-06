@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
@@ -112,9 +111,9 @@ def moscow_day(instant: int) -> date:
 
 
 def lifecycle_history(rows: list[HabitTransition]) -> dict[str, list[HabitTransition]]:
-    result: dict[str, list[HabitTransition]] = defaultdict(list)
+    result: dict[str, list[HabitTransition]] = {}
     for row in rows:
-        result[row.habit_id].append(row)
+        result.setdefault(row.habit_id, []).append(row)
     for history in result.values():
         history.sort(key=lambda row: (row.effective_day, row.revision))
     return result

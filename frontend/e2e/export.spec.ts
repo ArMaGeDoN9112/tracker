@@ -43,6 +43,10 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const habit = await send('/api/habits', { name: 'Прогулка', kind: 'check' })
     const { day } = await (await fetch('/api/habits/marks')).json()
     const mark = await send(`/api/habits/${habit.result_id}/marks`, { day, status: 'not_done', expected_revision: 0 })
+    const { next_effective_day } = await (await fetch('/api/habits/lifecycle')).json()
+    await send(`/api/habits/${habit.result_id}/lifecycle`, {
+      effective_day: next_effective_day, status: 'paused', expected_revision: 0,
+    }, 'PUT')
     const reading = await send('/api/habits', { name: 'Чтение', kind: 'quantity', unit: 'страниц' })
     const quantity = await send(`/api/habits/${reading.result_id}/quantities`, { day, amount: '12' })
     const book = await send('/api/books', { title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished' })
@@ -50,8 +54,13 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const skipDay = '1970-01-02'
     const { skip_revision } = await (await fetch(`/api/reading?day=${skipDay}`)).json()
     const skip = await send('/api/reading/skip', { day: skipDay, skipped: true, expected_revision: skip_revision })
-    return { skip: skip.result_id as string, skipDay, pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
-      water: water.result_id as string, habit: habit.result_id as string, mark: mark.result_id as string, day: day as string, reading: reading.result_id as string, quantity: quantity.result_id as string }
+    return {
+      pauseDay: next_effective_day as string, skip: skip.result_id as string, skipDay,
+      pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string,
+      product: product.result_id as string, meal: meal.result_id as string, water: water.result_id as string,
+      habit: habit.result_id as string, mark: mark.result_id as string, day: day as string,
+      reading: reading.result_id as string, quantity: quantity.result_id as string,
+    }
   })
   const downloading = page.waitForEvent('download')
   const link = settings.getByRole('link', { name: 'Экспорт всех данных' })
@@ -62,7 +71,10 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(13)
+  expect(document.schema_version).toBe(14)
+  expect(document.habit_transitions).toContainEqual(expect.objectContaining({
+    habit_id: ids.habit, effective_day: ids.pauseDay, status: 'paused', revision: 1,
+  }))
   expect(document.books).toContainEqual(expect.objectContaining({
     id: ids.book, title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished', total_pages: null,
   }))
