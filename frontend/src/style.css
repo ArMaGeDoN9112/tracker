@@ -680,3 +680,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-day label { margin:0; }
 .habit-day input { width:auto; min-width:0; max-width:100%; margin:0; }
 .habit-day button { min-height:44px; }
+.habit-quantity-entry { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 0; }
+.habit-quantity-entry label { flex-basis:100%; margin:0; }
+.habit-quantity-entry input { flex:1 1 7rem; width:auto; min-width:0; margin:0; }
+.habit-quantity-entry button { min-height:44px; }

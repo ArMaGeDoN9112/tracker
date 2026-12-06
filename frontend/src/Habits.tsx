@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { localMinute } from './time'
 import { useHabitMarks } from './useHabitMarks'
+import { useHabitQuantities } from './useHabitQuantities'
 
 type HabitKind = 'check' | 'quantity'
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
@@ -21,9 +22,12 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const hasCheckHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'check')
+  const hasHabits = list.state === 'ready' && list.habits.length > 0
+  const hasQuantityHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'quantity')
   const { marks, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
-    error: markError, mark, retry: retryMark } = useHabitMarks(hasCheckHabits, csrfToken)
+    error: markError, mark, retry: retryMark } = useHabitMarks(hasHabits, csrfToken)
+  const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
+  const dayLocked = savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -96,23 +100,28 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
       <h2 id="habit-list-heading">Мои привычки</h2>
-      {hasCheckHabits && today && <div className="habit-day" role="group" aria-label="День привычек">
+      {hasHabits && today && <div className="habit-day" role="group" aria-label="День привычек">
         <label htmlFor="habit-day">День по Москве:</label>
         <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
-          disabled={savingMark || pendingMark !== null}
+          disabled={dayLocked}
           onChange={event => { if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value) }} />
-        <button type="button" disabled={savingMark || pendingMark !== null} onClick={() => selectDay(null)}>Сегодня</button>
-        <button type="button" disabled={savingMark || pendingMark !== null} onClick={() => {
+        <button type="button" disabled={dayLocked} onClick={() => selectDay(null)}>Сегодня</button>
+        <button type="button" disabled={dayLocked} onClick={() => {
           const yesterday = new Date(`${today}T12:00:00Z`)
           yesterday.setUTCDate(yesterday.getUTCDate() - 1)
           selectDay(yesterday.toISOString().slice(0, 10))
         }}>Вчера</button>
-        {' '}<button type="button" disabled={savingMark || pendingMark !== null} onClick={refreshMarks}>Обновить</button>
+        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh() }}>Обновить</button>
       </div>}
-      {hasCheckHabits && marks.state === 'loading' && <p role="status">Загружаем отметки…</p>}
-      {hasCheckHabits && marks.state === 'error' && <>
+      {hasHabits && marks.state === 'loading' && <p role="status">Загружаем день…</p>}
+      {hasHabits && marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>
         <button type="button" onClick={refreshMarks}>Повторить загрузку отметок</button>
+      </>}
+      {hasQuantityHabits && selectedDay && quantity.current.state === 'loading' && <p role="status">Загружаем значения…</p>}
+      {hasQuantityHabits && selectedDay && quantity.current.state === 'error' && <>
+        <p role="alert" className="error">Не удалось загрузить количественные записи.</p>
+        <button type="button" onClick={quantity.refresh}>Повторить загрузку значений</button>
       </>}
       {markError && <p role="alert" className="error">{markError}</p>}
       {pendingMark && <button type="button" disabled={savingMark} onClick={retryMark}>Повторить отметку</button>}
@@ -125,14 +134,18 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
         : <ul className="habit-list">
           {list.habits.map(habit => {
-            const available = marks.state === 'ready' && localMinute(habit.created_at).slice(0, 10) <= marks.data.day
+            const createdDay = localMinute(habit.created_at).slice(0, 10)
+            const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day
+            const quantityData = quantity.current.state === 'ready' ? quantity.current.data : null
+            const totals = quantityData?.totals.filter(item => item.habit_id === habit.id) ?? []
+            const entries = quantityData?.quantities.filter(item => item.habit_id === habit.id) ?? []
             const status = habit.kind === 'check' && marks.state === 'ready'
               ? marks.data.marks.find(item => item.habit_id === habit.id)?.status : undefined
             return <li key={habit.id}>
               <strong>{habit.name}</strong>
               <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
               {habit.description && <p>{habit.description}</p>}
-              {habit.kind === 'check' && marks.state === 'ready' && (!available
+              {habit.kind === 'check' && marks.state === 'ready' && (!markAvailable
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
                 <p className="habit-mark-status" role="status">
                   {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
@@ -146,6 +159,24 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                     onClick={() => mark(habit.id, null)}>Снять отметку</button>}
                 </div>
               </>)}
+              {habit.kind === 'quantity' && quantityData && (createdDay > quantityData.day
+                ? <p className="muted">В этот день привычки ещё не было.</p> : <>
+                <p className="habit-mark-status" role="status">{totals.length
+                  ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>
+                {entries.length > 0 && <details>
+                  <summary>Записи за день ({entries.length})</summary>
+                  <ul>{entries.map(item => <li key={item.id}>{item.amount.replace('.', ',')} {item.unit}</li>)}</ul>
+                </details>}
+                <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.add(habit.id) }}>
+                  <label htmlFor={`amount-${habit.id}`}>Количество ({habit.unit})</label>
+                  <input id={`amount-${habit.id}`} type="text" inputMode="decimal" required maxLength={32}
+                    disabled={marks.state !== 'ready' || quantity.saving || quantity.pending !== null}
+                    value={quantity.amount(habit.id)} onChange={event => quantity.change(habit.id, event.target.value)} />
+                  <button type="submit" disabled={marks.state !== 'ready' || quantity.saving || quantity.pending !== null}>Записать количество</button>
+                </form>
+              </>)}
+              {quantity.error?.habitId === habit.id && <p className="error" role="alert">{quantity.error.text}</p>}
+              {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>Повторить запись количества</button>}
             </li>
           })}
         </ul>)}
