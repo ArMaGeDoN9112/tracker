@@ -65,3 +65,72 @@ test('retries an unconfirmed save without creating a duplicate', async ({ page }
   await expect(items.getByText(habitName, { exact: true })).toHaveCount(1)
   expect(attempts).toEqual([attempts[0], attempts[0]])
 })
+
+async function addCheck(page: Page) {
+  const name = `Ходьба ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Добавить привычку' }).click()
+  return page.getByRole('listitem').filter({ hasText: name })
+}
+
+test('marks today, distinguishes missing and not done, and reloads the saved status', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  await expect(page.getByText('День по Москве:', { exact: false })).toBeVisible()
+  await expect(habit.getByRole('status')).toHaveText('Нет записи')
+  await habit.getByRole('button', { name: 'Не выполнено', exact: true }).click()
+  await expect(habit.getByRole('status')).toHaveText('Не выполнено')
+  const done = habit.getByRole('button', { name: 'Выполнено', exact: true })
+  await done.click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  await expect(done).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  await expect(done).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('replays the exact original mark after losing the save response', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  const attempts: unknown[] = []
+  await page.route(/\/api\/habits\/[^/]+\/marks$/, async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length === 1) {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      return route.abort('failed')
+    }
+    const response = await route.fetch()
+    expect(await response.json()).toMatchObject({ replayed: true, revision: 1 })
+    return route.fulfill({ response })
+  })
+  const done = habit.getByRole('button', { name: 'Выполнено', exact: true })
+  await done.click()
+  await expect(page.getByRole('alert')).toHaveText('Не удалось подтвердить отметку. Повторите сохранение.')
+  await expect(done).toBeDisabled()
+  await page.getByRole('button', { name: 'Повторить отметку' }).click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  expect(attempts).toEqual([attempts[0], attempts[0]])
+})
+
+test('refreshes current marks rather than silently overwriting a conflicting save', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  let raced = false
+  await page.route(/\/api\/habits\/[^/]+\/marks$/, async route => {
+    if (!raced) {
+      raced = true
+      const concurrent = await route.fetch({ postData: {
+        ...route.request().postDataJSON(), operation_id: randomUUID(), status: 'not_done',
+      } })
+      expect(concurrent.status()).toBe(200)
+    }
+    return route.continue()
+  })
+  await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Отметка уже изменилась')
+  await expect(habit.getByRole('status')).toHaveText('Не выполнено')
+  await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+})

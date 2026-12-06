@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from 'react'
+import { privateFetch } from './access'
+
+export type MarkStatus = 'done' | 'not_done'
+type Mark = { habit_id: string; status: MarkStatus; revision: number }
+type MarksDay = { day: string; marks: Mark[] }
+type MarksState = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: MarksDay }
+type MarkWrite = {
+  habitId: string
+  body: { operation_id: string; day: string; status: MarkStatus; expected_revision: number }
+}
+
+export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>) {
+  const [marks, setMarks] = useState<MarksState>({ state: 'loading' })
+  const [generation, setGeneration] = useState(0)
+  const [pending, setPending] = useState<MarkWrite | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const busy = useRef(false)
+
+  useEffect(() => {
+    if (!enabled) return
+    const controller = new AbortController()
+    async function read() {
+      try {
+        const response = await privateFetch('/api/habits/marks', { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const data: MarksDay = await response.json()
+        if (!controller.signal.aborted) setMarks({ state: 'ready', data })
+      } catch {
+        if (!controller.signal.aborted) setMarks({ state: 'error' })
+      }
+    }
+    void read()
+    return () => controller.abort()
+  }, [enabled, generation])
+
+  function refresh() {
+    setMarks({ state: 'loading' })
+    setGeneration(current => current + 1)
+  }
+
+  async function send(input: MarkWrite) {
+    if (busy.current) return
+    busy.current = true
+    setSaving(true)
+    setError('')
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch(`/api/habits/${input.habitId}/marks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(input.body),
+      })
+      if (response.ok) {
+        setPending(null)
+        refresh()
+        return
+      }
+      if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
+        const details: { message?: string } | null = await response.json().catch(() => null)
+        if (!pending || [404, 409, 422].includes(response.status)) {
+          setPending(null)
+          if (response.status === 409 || response.status === 422) refresh()
+        }
+        setError(details?.message ?? 'Не удалось сохранить отметку.')
+        return
+      }
+      if (response.status !== 401) throw new Error()
+    } catch {
+      if (sent) setPending(input)
+      setError(sent ? 'Не удалось подтвердить отметку. Повторите сохранение.'
+        : 'Не удалось подключиться. Попробуйте ещё раз.')
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  function mark(habitId: string, status: MarkStatus) {
+    if (pending || marks.state !== 'ready') return
+    const current = marks.data.marks.find(item => item.habit_id === habitId)
+    if (current?.status === status) return
+    void send({ habitId, body: {
+      day: marks.data.day, status, expected_revision: current?.revision ?? 0, operation_id: crypto.randomUUID(),
+    } })
+  }
+
+  function retry() {
+    if (pending) void send(pending)
+  }
+
+  return { marks, refresh, pending, saving, error, mark, retry }
+}

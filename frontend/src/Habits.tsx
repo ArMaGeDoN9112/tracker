@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { useHabitMarks } from './useHabitMarks'
 
 type HabitKind = 'check' | 'quantity'
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
@@ -18,6 +19,10 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   const busy = useRef(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+
+  const hasCheckHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'check')
+  const { marks, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
+    error: markError, mark, retry: retryMark } = useHabitMarks(hasCheckHabits, csrfToken)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -88,6 +93,49 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   }
 
   return <div className="habit-layout">
+    <section aria-labelledby="habit-list-heading">
+      <h2 id="habit-list-heading">Мои привычки</h2>
+      {hasCheckHabits && marks.state === 'ready' && <p className="muted habit-day">
+        День по Москве: <time dateTime={marks.data.day}>{marks.data.day.split('-').reverse().join('.')}</time>
+        {' '}<button type="button" disabled={savingMark || pendingMark !== null} onClick={refreshMarks}>Обновить</button>
+      </p>}
+      {hasCheckHabits && marks.state === 'loading' && <p role="status">Загружаем отметки…</p>}
+      {hasCheckHabits && marks.state === 'error' && <>
+        <p role="alert" className="error">Не удалось загрузить отметки.</p>
+        <button type="button" onClick={refreshMarks}>Повторить загрузку отметок</button>
+      </>}
+      {markError && <p role="alert" className="error">{markError}</p>}
+      {pendingMark && <button type="button" disabled={savingMark} onClick={retryMark}>Повторить отметку</button>}
+      {list.state === 'loading' && <p role="status">Загружаем привычки…</p>}
+      {list.state === 'error' && <>
+        <p role="alert" className="error">Не удалось загрузить список привычек.</p>
+        <button type="button" onClick={refresh}>Повторить загрузку</button>
+      </>}
+      {list.state === 'ready' && (list.habits.length === 0
+        ? <p className="muted">Здесь появятся добавленные привычки.</p>
+        : <ul className="habit-list">
+          {list.habits.map(habit => {
+            const status = habit.kind === 'check' && marks.state === 'ready'
+              ? marks.data.marks.find(item => item.habit_id === habit.id)?.status : undefined
+            return <li key={habit.id}>
+              <strong>{habit.name}</strong>
+              <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
+              {habit.description && <p>{habit.description}</p>}
+              {habit.kind === 'check' && marks.state === 'ready' && <>
+                <p className="habit-mark-status" role="status">
+                  {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
+                </p>
+                <div className="habit-mark-actions" role="group" aria-label={`Отметка: ${habit.name}`}>
+                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null}
+                    onClick={() => mark(habit.id, 'done')}>Выполнено</button>
+                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null}
+                    onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
+                </div>
+              </>}
+            </li>
+          })}
+        </ul>)}
+    </section>
     <section aria-labelledby="habit-create-heading">
       <h2 id="habit-create-heading">Новая привычка</h2>
       <form onSubmit={create} aria-busy={saving}>
@@ -116,23 +164,6 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
         {message && <p role="status">{message}</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </form>
-    </section>
-    <section aria-labelledby="habit-list-heading">
-      <h2 id="habit-list-heading">Мои привычки</h2>
-      {list.state === 'loading' && <p role="status">Загружаем привычки…</p>}
-      {list.state === 'error' && <>
-        <p role="alert" className="error">Не удалось загрузить список привычек.</p>
-        <button type="button" onClick={refresh}>Повторить загрузку</button>
-      </>}
-      {list.state === 'ready' && (list.habits.length === 0
-        ? <p className="muted">Здесь появятся добавленные привычки.</p>
-        : <ul className="habit-list">
-          {list.habits.map(habit => <li key={habit.id}>
-            <strong>{habit.name}</strong>
-            <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
-            {habit.description && <p>{habit.description}</p>}
-          </li>)}
-        </ul>)}
     </section>
   </div>
 }
