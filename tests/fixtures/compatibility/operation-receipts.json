@@ -796,5 +796,33 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/reading",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-00000000001b",
+      "book_id": "ff0ec970-adc5-457c-94cc-5ecf1b1b85af",
+      "day": "2026-10-19",
+      "pages": 17
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-00000000001b",
+      "action": "add_reading_entry",
+      "request_hash": "823be404650587e522b4eb6a554e7ab7e5603478a49b4e1a8b36124015b7f2db",
+      "result_id": "abc0c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-00000000001b",
+      "action": "add_reading_entry",
+      "request_hash": "823be404650587e522b4eb6a554e7ab7e5603478a49b4e1a8b36124015b7f2db",
+      "result_id": "abc0c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

@@ -47,6 +47,8 @@ def test_saved_receipts_replay_after_migration_and_restart_without_writes(diary,
             changed = {**case['request']}
             if 'expected_revision' in changed:
                 changed['expected_revision'] += 1
+            elif 'pages' in changed:
+                changed['pages'] += 1
             elif 'amount' in changed:
                 changed['amount'] = '2.00'
             elif 'volume_ml' in changed:

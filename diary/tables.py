@@ -130,3 +130,8 @@ book = table(
     "book", column("id", Text), column("title", Text), column("author", Text),
     column("total_pages", Integer), column("status", Text), column("created_at", BigInteger),
 )
+
+reading_entry = table(
+    "reading_entry", column("id", Text), column("book_id", Text), column("day", Text),
+    column("pages", Integer), column("created_at", BigInteger),
+)

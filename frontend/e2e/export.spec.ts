@@ -46,7 +46,8 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const reading = await send('/api/habits', { name: 'Чтение', kind: 'quantity', unit: 'страниц' })
     const quantity = await send(`/api/habits/${reading.result_id}/quantities`, { day, amount: '12' })
     const book = await send('/api/books', { title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished' })
-    return { book: book.result_id as string, entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
+    const pages = await send('/api/reading', { day, book_id: book.result_id, pages: 12 })
+    return { pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
       water: water.result_id as string, habit: habit.result_id as string, mark: mark.result_id as string, day: day as string, reading: reading.result_id as string, quantity: quantity.result_id as string }
   })
   const downloading = page.waitForEvent('download')
@@ -58,9 +59,12 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(10)
+  expect(document.schema_version).toBe(11)
   expect(document.books).toContainEqual(expect.objectContaining({
     id: ids.book, title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished', total_pages: null,
+  }))
+  expect(document.reading_entries).toContainEqual(expect.objectContaining({
+    id: ids.pages, day: ids.day, book_id: ids.book, pages: 12,
   }))
   expect(document.timezone).toBe('Europe/Moscow')
   expect(document.entries).toContainEqual(expect.objectContaining({
