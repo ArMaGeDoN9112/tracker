@@ -4,13 +4,14 @@ from re import fullmatch
 from typing import Annotated, Callable, ContextManager, Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from diary.application.errors import ApplicationError, NotFound, RevisionConflict
 from diary.application.operations import (
     OperationAction, OperationInput, ReceiptResult, ReceiptStore, replay_receipt, save_receipt,
 )
-from diary.domain.habits import HabitDefinition, HabitKind, HabitMark, HabitMarkStatus, HabitRecord
+from diary.domain.habits import HabitDefinition, HabitKind, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
+from diary.domain.precision import hundredths, rate_string
 from diary.domain.time import EPOCH, MOSCOW
 
 
@@ -24,6 +25,8 @@ class HabitStore(Protocol):
     def marks(self, day: date, *, include_cleared: bool = False) -> list[HabitMark]: ...
     def mark(self, habit_id: str, day: date) -> HabitMark | None: ...
     def save_mark(self, mark: HabitMark) -> None: ...
+    def quantities(self, day: date) -> list[HabitQuantity]: ...
+    def add_quantity(self, record: HabitQuantity) -> None: ...
     def add(self, record: HabitRecord) -> None: ...
 
 
@@ -82,7 +85,7 @@ class HabitMarkInput(OperationInput):
     expected_revision: int = Field(ge=0, le=9223372036854775806)
 
 
-class InvalidHabitMark(ApplicationError):
+class InvalidHabitValue(ApplicationError):
     code = "validation"
 
     def __init__(self, message: str, field: str) -> None:
@@ -140,10 +143,10 @@ class SetHabitMark:
             if record is None:
                 raise NotFound("Привычка не найдена.")
             if record.kind != HabitKind.CHECK:
-                raise InvalidHabitMark("Для привычки с количеством нужна количественная запись.", "status")
+                raise InvalidHabitValue("Для привычки с количеством нужна количественная запись.", "status")
             now = self.clock()
             if not moscow_day(record.created_at) <= payload.day <= moscow_day(now):
-                raise InvalidHabitMark("Выберите день от создания привычки до сегодня по Москве.", "day")
+                raise InvalidHabitValue("Выберите день от создания привычки до сегодня по Москве.", "day")
             current = uow.habits.mark(key, payload.day)
             revision = current.revision if current is not None else 0
             if payload.expected_revision != revision:
@@ -151,7 +154,7 @@ class SetHabitMark:
             status = payload.status
             if status is None:
                 if current is None or current.cleared:
-                    raise InvalidHabitMark("В этот день нет отметки для отмены.", "status")
+                    raise InvalidHabitValue("В этот день нет отметки для отмены.", "status")
                 status = current.status
             mark = HabitMark(
                 id=current.id if current is not None else self.new_id(),
@@ -160,5 +163,84 @@ class SetHabitMark:
             )
             uow.habits.save_mark(mark)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, mark.id, mark.revision, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+class HabitQuantityInput(OperationInput):
+    day: MarkDay
+    amount: str = Field(max_length=32)
+
+    @field_validator("amount")
+    @classmethod
+    def normalize_amount(cls, value: str) -> str:
+        try:
+            amount = hundredths(value)
+            if amount > 0:
+                return rate_string(amount)
+        except ValueError:
+            pass
+        raise ValueError("Введите положительное количество до 21474836,47, с точностью до сотых.")
+
+
+class HabitQuantityTotal(BaseModel):
+    habit_id: str
+    unit: HabitUnit
+    amount: int
+
+
+class HabitQuantitiesDay(BaseModel):
+    day: date
+    quantities: list[HabitQuantity]
+    totals: list[HabitQuantityTotal]
+
+
+@dataclass
+class ListHabitQuantities:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, day: date | None) -> HabitQuantitiesDay:
+        selected = day if day is not None else moscow_day(self.clock())
+        with self.uow() as uow:
+            quantities = uow.habits.quantities(selected)
+        totals: dict[tuple[str, str], int] = {}
+        for record in quantities:
+            key = (record.habit_id, record.unit)
+            totals[key] = totals.get(key, 0) + record.amount
+        return HabitQuantitiesDay(day=selected, quantities=quantities, totals=[
+            HabitQuantityTotal(habit_id=habit_id, unit=unit, amount=amount)
+            for (habit_id, unit), amount in sorted(totals.items())
+        ])
+
+
+@dataclass
+class AddHabitQuantity:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+    new_id: Callable[[], str]
+
+    def execute(self, habit_id: UUID, payload: HabitQuantityInput) -> ReceiptResult:
+        key = str(habit_id)
+        action = OperationAction.ADD_HABIT_QUANTITY
+        normalized = payload.model_dump(mode="json", exclude={"operation_id"}) | {"habit_id": key}
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.habits.get(key)
+            if record is None:
+                raise NotFound("Привычка не найдена.")
+            if record.kind != HabitKind.QUANTITY or record.unit is None:
+                raise InvalidHabitValue("Для этой привычки нужна отметка, а не количество.", "amount")
+            now = self.clock()
+            if not moscow_day(record.created_at) <= payload.day <= moscow_day(now):
+                raise InvalidHabitValue("Выберите день от создания привычки до сегодня по Москве.", "day")
+            quantity = HabitQuantity(
+                id=self.new_id(), habit_id=key, day=payload.day, amount=hundredths(payload.amount),
+                unit=record.unit, created_at=now,
+            )
+            uow.habits.add_quantity(quantity)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, quantity.id, 1, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

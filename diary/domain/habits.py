@@ -2,7 +2,7 @@ from datetime import date
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class HabitKind(StrEnum):
@@ -46,3 +46,12 @@ class HabitMark(BaseModel):
     revision: int
     updated_at: int
     cleared: bool = False
+
+
+class HabitQuantity(BaseModel):
+    id: str
+    habit_id: str
+    day: date
+    amount: Annotated[int, Field(gt=0, le=2147483647)]
+    unit: HabitUnit
+    created_at: int

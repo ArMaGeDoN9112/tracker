@@ -62,6 +62,12 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert client.post(cleared_path, json=mark | {
         "operation_id": str(uuid4()), "status": None, "expected_revision": 1,
     }).status_code == 200
+    quantity_habit = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Чтение", "kind": "quantity", "unit": "страниц",
+    }).json()["result_id"]
+    assert client.post(f"/api/habits/{quantity_habit}/quantities", json={
+        "operation_id": str(uuid4()), "day": marks_day, "amount": "12",
+    }).status_code == 200
     client.post("/api/entries", json=entry(comment="Снимок 😀"))
     assert client.post("/api/basal-schedules", json=schedule()).status_code == 200
     assert client.post("/api/temporary-basals", json=temporary()).status_code == 200
@@ -90,6 +96,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert actual == expected
         restored_marks = restored.get(f"/api/habits/marks?day={marks_day}").json()
         assert restored_marks["marks"] == expected["habit_marks"]
+        assert restored.get(f"/api/habits/quantities?day={marks_day}").json()["quantities"] == expected["habit_quantities"]
         assert restored_marks["cleared_marks"] == [{"habit_id": cleared_habit, "revision": 2}]
         restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
         replay = restored.post(habit_marks_path, json=mark)
@@ -103,7 +110,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "015_clear_habit_marks"
+    assert manifest["schema_version"] == "016_habit_quantities"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

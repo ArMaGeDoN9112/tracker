@@ -120,3 +120,8 @@ habit_mark = table(
     "habit_mark", column("id", Text), column("habit_id", Text), column("day", Text),
     column("status", Text), column("revision", BigInteger), column("updated_at", BigInteger), column("cleared", Boolean),
 )
+
+habit_quantity = table(
+    "habit_quantity", column("id", Text), column("habit_id", Text), column("day", Text),
+    column("amount", Integer), column("unit", Text), column("created_at", BigInteger),
+)

@@ -106,7 +106,7 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
         "revision": 2, "updated_at": "2026-10-19T21:00:00.000Z",
     }]
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 7
+    assert export["schema_version"] == 8
     assert export["habit_marks"] == marks
 
 
@@ -197,3 +197,39 @@ def test_migration_preserves_existing_mark(tmp_path):
             ]
     finally:
         engine.dispose()
+
+
+def test_quantity_habits_sum_decimal_events_per_day_and_replay(marked_habit):
+    client, check_id, clock = marked_habit
+    created = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Тренировка", "kind": "quantity", "unit": "ч",
+    })
+    habit_id = created.json()["result_id"]
+    path = f"/api/habits/{habit_id}/quantities"
+    payload = {"operation_id": str(uuid4()), "day": "2026-10-19", "amount": "0,1"}
+    first = client.post(path, json=payload)
+    assert first.status_code == 200, first.json()
+    assert first.json()["action"] == "add_habit_quantity"
+    second = client.post(path, json=payload | {"operation_id": str(uuid4()), "amount": "0.20"})
+    assert second.status_code == 200
+    assert client.post(path, json=payload | {"amount": "0.10"}).json()["replayed"] is True
+    assert client.post(path, json=payload | {"amount": "0.11"}).status_code == 409
+    assert client.post(f"/api/habits/{check_id}/quantities", json=payload | {"operation_id": str(uuid4())}).status_code == 422
+    for amount in ("0", "-1", "0.001", "21474836.48", 12, "1e2"):
+        assert client.post(path, json=payload | {"operation_id": str(uuid4()), "amount": amount}).status_code == 422
+    for other_day in ("2026-10-18", "2026-10-20"):
+        assert client.post(path, json=payload | {"operation_id": str(uuid4()), "day": other_day}).status_code == 422
+    reading = client.get("/api/habits/quantities")
+    assert reading.headers["cache-control"] == "no-store"
+    totals = reading.json()
+    assert totals["totals"] == [{"habit_id": habit_id, "unit": "ч", "amount": "0.30"}]
+    assert sorted(item["amount"] for item in totals["quantities"]) == ["0.10", "0.20"]
+    assert client.get("/api/export").json()["habit_quantities"] == totals["quantities"]
+    clock[0] += 1000
+    assert client.get("/api/habits/quantities").json() == {"day": "2026-10-20", "quantities": [], "totals": []}
+    assert client.get("/api/habits/quantities?day=2026-10-19").json() == totals
+    client.headers.pop("X-CSRF-Token")
+    assert client.post(path, json=payload).status_code == 403
+    client.cookies.clear()
+    assert client.get("/api/habits/quantities").status_code == 401
+    assert client.post(path, json=payload).status_code == 401

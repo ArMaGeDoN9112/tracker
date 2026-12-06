@@ -13,7 +13,9 @@ from diary.interfaces.http.outputs import timestamp
 from diary.interfaces.http.meals import MealLineOutput, MealOutput, meal_output
 from diary.interfaces.http.products import ProductOutput, product_output
 from diary.application.water import WaterSettingsInput, WaterSettingsOutput
-from diary.interfaces.http.habits import HabitMarkOutput, HabitOutput, habit_mark_output, habit_output
+from diary.interfaces.http.habits import (
+    HabitMarkOutput, HabitOutput, HabitQuantityOutput, habit_mark_output, habit_output, habit_quantity_output,
+)
 from diary.interfaces.http.water import WaterOutput, water_output
 
 
@@ -109,6 +111,14 @@ class ExportHabitMark(HabitMarkOutput):
     updated_at: Timestamp
 
 
+class ExportHabitQuantity(HabitQuantityOutput):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    habit_id: Identifier
+    amount: NutritionValue
+    created_at: Timestamp
+
+
 class ExportEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
@@ -139,7 +149,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[7] = 7
+    schema_version: Literal[8] = 8
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -153,6 +163,7 @@ class FullExport(BaseModel):
     water: list[ExportWater]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
+    habit_quantities: list[ExportHabitQuantity]
 
 
 def full_export(data: ExportData) -> FullExport:
@@ -165,6 +176,8 @@ def full_export(data: ExportData) -> FullExport:
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],
+        habit_quantities=[ExportHabitQuantity.model_validate(habit_quantity_output(item).model_dump())
+                          for item in data.habit_quantities],
         water=[ExportWater.model_validate(water_output(record).model_dump()) for record in data.water],
         entries=[ExportEntry(**entry_output(record, None).model_dump(exclude={"basal"})) for record in data.entries],
         basal_schedules=[ScheduleOutput(

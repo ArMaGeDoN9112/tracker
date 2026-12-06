@@ -6,8 +6,12 @@ from uuid import UUID
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
-from diary.application.habits import ClearedMarkRevision, CreateHabit, HabitInput, HabitMarkInput, ListHabits, ListHabitMarks, MarkDay, SetHabitMark
-from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitRecord
+from diary.application.habits import (
+    AddHabitQuantity, ClearedMarkRevision, CreateHabit, HabitInput, HabitMarkInput, HabitQuantityInput,
+    ListHabitMarks, ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
+)
+from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
+from diary.domain.precision import rate_string
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
 
 
@@ -39,12 +43,39 @@ def habit_mark_output(record: HabitMark) -> HabitMarkOutput:
     return HabitMarkOutput(**record.model_dump(exclude={"updated_at", "cleared"}), updated_at=timestamp(record.updated_at))
 
 
+class HabitQuantityTotalOutput(BaseModel):
+    habit_id: str
+    unit: HabitUnit
+    amount: str
+
+
+class HabitQuantityOutput(HabitQuantityTotalOutput):
+    id: str
+    day: date
+    created_at: str
+
+
+class HabitQuantitiesDayOutput(BaseModel):
+    day: date
+    quantities: list[HabitQuantityOutput]
+    totals: list[HabitQuantityTotalOutput]
+
+
+def habit_quantity_output(record: HabitQuantity) -> HabitQuantityOutput:
+    return HabitQuantityOutput(
+        id=record.id, habit_id=record.habit_id, day=record.day, unit=record.unit,
+        amount=rate_string(record.amount), created_at=timestamp(record.created_at),
+    )
+
+
 @dataclass
 class HabitUseCases:
     create: CreateHabit
     habits: ListHabits
     marks: ListHabitMarks
     set_mark: SetHabitMark
+    quantities: ListHabitQuantities
+    add_quantity: AddHabitQuantity
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
@@ -57,7 +88,6 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
         result = use_cases.create.execute(payload)
         return receipt_output(result.receipt, result.replayed, clock())
 
-
     @app.get("/api/habits/marks", response_model=HabitMarksDayOutput)
     def read_marks(day: Annotated[MarkDay | None, Query()] = None) -> HabitMarksDayOutput:
         result = use_cases.marks.execute(day)
@@ -68,4 +98,19 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     @app.post("/api/habits/{habit_id}/marks", response_model=ReceiptOutput)
     def set_mark(habit_id: UUID, payload: HabitMarkInput) -> ReceiptOutput:
         result = use_cases.set_mark.execute(habit_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.get("/api/habits/quantities", response_model=HabitQuantitiesDayOutput)
+    def read_quantities(day: Annotated[MarkDay | None, Query()] = None) -> HabitQuantitiesDayOutput:
+        result = use_cases.quantities.execute(day)
+        return HabitQuantitiesDayOutput(
+            day=result.day,
+            quantities=[habit_quantity_output(item) for item in result.quantities],
+            totals=[HabitQuantityTotalOutput(habit_id=item.habit_id, unit=item.unit, amount=rate_string(item.amount))
+                    for item in result.totals],
+        )
+
+    @app.post("/api/habits/{habit_id}/quantities", response_model=ReceiptOutput)
+    def add_quantity(habit_id: UUID, payload: HabitQuantityInput) -> ReceiptOutput:
+        result = use_cases.add_quantity.execute(habit_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

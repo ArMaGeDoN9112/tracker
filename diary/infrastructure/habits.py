@@ -9,9 +9,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitStore, HabitUow
 from diary.application.operations import ReceiptStore
-from diary.domain.habits import HabitMark, HabitRecord
+from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import habit, habit_mark
+from diary.tables import habit, habit_mark, habit_quantity
 
 
 @dataclass
@@ -50,6 +50,15 @@ class SqliteHabits:
             self.connection.execute(update(habit_mark).where(habit_mark.c.id == mark.id).values(
                 status=mark.status.value, revision=mark.revision, updated_at=mark.updated_at, cleared=mark.cleared,
             ))
+
+    def quantities(self, day: date | None = None) -> list[HabitQuantity]:
+        query = select(habit_quantity).order_by(habit_quantity.c.day, habit_quantity.c.created_at, habit_quantity.c.id)
+        if day is not None:
+            query = query.where(habit_quantity.c.day == day.isoformat())
+        return [HabitQuantity.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def add_quantity(self, record: HabitQuantity) -> None:
+        self.connection.execute(insert(habit_quantity).values(record.model_dump(mode="json")))
 
 
 class SqliteHabitUow:

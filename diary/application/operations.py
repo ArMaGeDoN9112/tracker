@@ -12,6 +12,7 @@ from diary.application.errors import OperationConflict
 class OperationAction(StrEnum):
     CREATE_HABIT = "create_habit"
     SET_HABIT_MARK = "set_habit_mark"
+    ADD_HABIT_QUANTITY = "add_habit_quantity"
     CREATE_WATER = "create_water"
     EDIT_WATER = "edit_water"
     DELETE_WATER = "delete_water"
