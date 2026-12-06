@@ -22,15 +22,16 @@ class SqliteReading:
         query = select(book.c.id).where(book.c.id == book_id)
         return self.connection.execute(query).scalar_one_or_none() is not None
 
-    def entries(self, day: date | None = None) -> list[ReadingEntry]:
+    def entries(self, day: date | None = None, *, include_deleted: bool = False) -> list[ReadingEntry]:
         query = select(reading_entry).order_by(reading_entry.c.day, reading_entry.c.created_at, reading_entry.c.id)
+        if not include_deleted:
+            query = query.where(reading_entry.c.deleted_at.is_(None))
         if day is not None:
             query = query.where(reading_entry.c.day == day.isoformat())
         return [ReadingEntry.model_validate(row) for row in self.connection.execute(query).mappings()]
 
     def add(self, entry: ReadingEntry) -> None:
         self.connection.execute(insert(reading_entry).values(entry.model_dump(mode="json")))
-
 
     def get(self, entry_id: str) -> ReadingEntry | None:
         query = select(reading_entry).where(reading_entry.c.id == entry_id)
@@ -39,7 +40,7 @@ class SqliteReading:
 
     def update(self, entry: ReadingEntry) -> None:
         self.connection.execute(update(reading_entry).where(reading_entry.c.id == entry.id).values(
-            pages=entry.pages, revision=entry.revision,
+            pages=entry.pages, revision=entry.revision, deleted_at=entry.deleted_at,
         ))
 
 

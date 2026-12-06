@@ -11,6 +11,7 @@ type ReadingEdit = { entry: ReadingEntry; pages: string }
 type ReadingMutation =
   | { kind: 'add'; body: ReadingWrite }
   | { kind: 'edit'; entryId: string; body: { operation_id: string; expected_revision: number; pages: number } }
+  | { kind: 'delete'; entryId: string; body: { operation_id: string; expected_revision: number } }
 
 const pagesValue = (text: string) => {
   const value = Number(text.trim())
@@ -30,6 +31,7 @@ export function ReadingLog({ active, books, csrfToken }: {
   const [bookId, setBookId] = useState('')
   const [pages, setPages] = useState('')
   const [pending, setPending] = useState<ReadingMutation | null>(null)
+  const [deletion, setDeletion] = useState<ReadingEntry | null>(null)
   const [edit, setEdit] = useState<ReadingEdit | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -67,6 +69,7 @@ export function ReadingLog({ active, books, csrfToken }: {
   function selectDay(value: string | null) {
     if (locked || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || value > today))) return
     setEdit(null)
+    setDeletion(null)
     setSelected(value === today ? null : value)
     setMessage('')
     setError('')
@@ -77,7 +80,7 @@ export function ReadingLog({ active, books, csrfToken }: {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy.current || pending?.kind === 'edit') return
+    if (busy.current || (pending && pending.kind !== 'add')) return
     if (pending) {
       void send(pending)
       return
@@ -113,7 +116,9 @@ export function ReadingLog({ active, books, csrfToken }: {
     try {
       const csrf = await csrfToken()
       sent = true
-      const response = await privateFetch(input.kind === 'edit' ? `/api/reading/${input.entryId}` : '/api/reading', {
+      const path = input.kind === 'add' ? '/api/reading'
+        : `/api/reading/${input.entryId}${input.kind === 'delete' ? '/delete' : ''}`
+      const response = await privateFetch(path, {
         method: input.kind === 'edit' ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(input.body),
@@ -123,6 +128,9 @@ export function ReadingLog({ active, books, csrfToken }: {
         if (input.kind === 'edit') {
           setEdit(null)
           setMessage('Запись исправлена.')
+        } else if (input.kind === 'delete') {
+          setDeletion(null)
+          setMessage('Запись чтения удалена.')
         } else {
           setBookId(input.body.book_id)
           setPages('')
@@ -134,8 +142,9 @@ export function ReadingLog({ active, books, csrfToken }: {
       if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
         const details: { message?: string } | null = await response.json().catch(() => null)
         if ([404, 409, 422].includes(response.status)) setPending(null)
-        if (input.kind === 'edit' && [404, 409].includes(response.status)) {
+        if (input.kind !== 'add' && [404, 409].includes(response.status)) {
           setEdit(null)
+          setDeletion(null)
           refresh()
         }
         setError(details?.message ?? 'Не удалось сохранить страницы.')
@@ -190,14 +199,14 @@ export function ReadingLog({ active, books, csrfToken }: {
         <input id="reading-pages" required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
       </fieldset>
-      <button type="submit" className="primary-action" disabled={saving || pending?.kind === 'edit' || (!pendingAdd && day.state !== 'ready')}>
+      <button type="submit" className="primary-action" disabled={saving || (pending !== null && !pendingAdd) || (!pendingAdd && day.state !== 'ready')}>
         {saving ? 'Сохраняем…' : pendingAdd ? 'Повторить запись страниц' : 'Записать страницы'}
       </button>
     </form>}
     {message && <p role="status">{message}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {pending?.kind === 'edit' && <button type="button" disabled={saving} onClick={() => void send(pending)}>
-      Повторить исправление страниц
+    {pending && pending.kind !== 'add' && <button type="button" disabled={saving} onClick={() => void send(pending)}>
+      {pending.kind === 'delete' ? 'Повторить удаление записи' : 'Повторить исправление страниц'}
     </button>}
     {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
       <p aria-live="polite">{day.data.entries.length ? `За день: ${format(day.data.total_pages)} стр.` : 'За этот день записей чтения нет.'}</p>
@@ -217,11 +226,26 @@ export function ReadingLog({ active, books, csrfToken }: {
                 <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
                 <button type="button" disabled={locked} onClick={() => { setEdit(null); setError('') }}>Отмена</button>
               </form>
-              : <button type="button" className="reading-edit-button" disabled={locked}
-                aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
-                onClick={() => { setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('') }}>
-                Исправить
-              </button>}
+              : deletion?.id === entry.id
+                ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения">
+                  <button type="button" disabled={locked} onClick={() => void send({
+                    kind: 'delete', entryId: deletion.id,
+                    body: { operation_id: crypto.randomUUID(), expected_revision: deletion.revision },
+                  })}>Да, удалить запись чтения</button>
+                  <button type="button" disabled={locked} onClick={() => setDeletion(null)}>Отмена</button>
+                </div>
+                : <div className="habit-mark-actions">
+                  <button type="button" disabled={locked}
+                    aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
+                    onClick={() => {
+                      setDeletion(null); setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('')
+                    }}>Исправить</button>
+                  <button type="button" disabled={locked}
+                    aria-label={`Удалить запись чтения: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
+                    onClick={() => {
+                      setEdit(null); setDeletion(entry); setError(''); setMessage('')
+                    }}>Удалить</button>
+                </div>}
           </li>)}</ul>
       </details>}
     </div>}

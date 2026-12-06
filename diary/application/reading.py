@@ -120,7 +120,7 @@ class EditReadingEntry:
             if replay is not None:
                 return ReceiptResult(receipt=replay, replayed=True)
             record = uow.reading.get(identifier)
-            if record is None:
+            if record is None or record.deleted_at is not None:
                 raise NotFound("Запись чтения не найдена.")
             if record.revision != payload.expected_revision:
                 raise RevisionConflict("Запись уже изменилась. Откройте её снова и попробуйте ещё раз.")
@@ -128,5 +128,32 @@ class EditReadingEntry:
             uow.reading.update(revised)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, identifier,
                                    revised.revision, self.clock())
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class DeleteReadingEntry:
+    uow: ReadingUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, entry_id: UUID, payload: RevisionInput) -> ReceiptResult:
+        identifier = str(entry_id)
+        action = OperationAction.DELETE_READING_ENTRY
+        normalized = {"entry_id": identifier, "expected_revision": payload.expected_revision}
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.reading.get(identifier)
+            if record is None or record.deleted_at is not None:
+                raise NotFound("Запись чтения не найдена.")
+            if record.revision != payload.expected_revision:
+                raise RevisionConflict("Запись уже изменилась. Откройте её снова и попробуйте ещё раз.")
+            now = self.clock()
+            removed = record.model_copy(update={"deleted_at": now, "revision": record.revision + 1})
+            uow.reading.update(removed)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, identifier,
+                                   removed.revision, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

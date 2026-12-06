@@ -110,6 +110,7 @@ class ExportReadingEntry(ReadingEntryFacts):
     id: Identifier
     book_id: Identifier
     created_at: Timestamp
+    deleted_at: Timestamp | None
 
 
 class ExportHabit(HabitOutput):
@@ -165,7 +166,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[11] = 11
+    schema_version: Literal[12] = 12
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -192,8 +193,11 @@ def full_export(data: ExportData) -> FullExport:
         account=ExportAccount(id=data.account.id, login=data.account.login, created_at=timestamp(data.account.created_at)),
         products=[ExportProduct.model_validate(product_output(result).model_dump()) for result in data.products],
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
-        reading_entries=[ExportReadingEntry.model_validate(reading_entry_output(entry).model_dump(exclude={"revision"}))
-                         for entry in data.reading_entries],
+        reading_entries=[ExportReadingEntry.model_validate(
+            reading_entry_output(entry).model_dump(exclude={"revision"}) | {
+                "deleted_at": timestamp(entry.deleted_at) if entry.deleted_at is not None else None,
+            }
+        ) for entry in data.reading_entries],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],

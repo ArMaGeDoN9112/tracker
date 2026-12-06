@@ -6,7 +6,8 @@ from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from diary.application.habits import MarkDay
-from diary.application.reading import AddReadingEntry, EditReadingEntry, EditReadingInput, ListReadingDay, ReadingBookTotal, ReadingInput
+from diary.application.operations import RevisionInput
+from diary.application.reading import AddReadingEntry, DeleteReadingEntry, EditReadingEntry, EditReadingInput, ListReadingDay, ReadingBookTotal, ReadingInput
 from diary.domain.books import PageCount
 from diary.domain.reading import ReadingEntry
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
@@ -39,7 +40,8 @@ def reading_entry_output(entry: ReadingEntry) -> ReadingEntryOutput:
 
 
 def register_reading(
-    app: FastAPI, add: AddReadingEntry, read: ListReadingDay, edit: EditReadingEntry, clock: Callable[[], int],
+    app: FastAPI, add: AddReadingEntry, read: ListReadingDay, edit: EditReadingEntry,
+    delete: DeleteReadingEntry, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/reading", response_model=ReadingDayOutput)
     def read_day(day: Annotated[MarkDay | None, Query()] = None) -> ReadingDayOutput:
@@ -57,4 +59,9 @@ def register_reading(
     @app.put("/api/reading/{entry_id}", response_model=ReceiptOutput)
     def edit_entry(entry_id: UUID, payload: EditReadingInput) -> ReceiptOutput:
         result = edit.execute(entry_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.post("/api/reading/{entry_id}/delete", response_model=ReceiptOutput)
+    def delete_entry(entry_id: UUID, payload: RevisionInput) -> ReceiptOutput:
+        result = delete.execute(entry_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

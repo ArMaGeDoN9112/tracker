@@ -114,3 +114,36 @@ test('corrects a stored entry, retries its exact revision, and does not add anot
   })).toHaveCount(1)
   expect(writes).toEqual([writes[0], writes[0]])
 })
+
+test('confirms removal of the last entry and retries safely if the response is lost', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const date = testInfo.project.name === 'phone' ? '2000-01-03' : '2000-01-02'
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(date)
+  await expect(page.getByText('За этот день записей чтения нет.')).toBeVisible()
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('18')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 18 стр.`, { exact: true })).toBeVisible()
+
+  const writes: string[] = []
+  await page.route(/\/api\/reading\/[a-f0-9-]+\/delete$/, async route => {
+    writes.push(route.request().postData() ?? '')
+    if (writes.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  await page.locator('.reading-totals summary').click()
+  const remove = page.getByRole('button', { name: `Удалить запись чтения: ${book} (18 стр.)`, exact: true })
+  await remove.click()
+  await page.getByRole('button', { name: 'Отмена', exact: true }).click()
+  expect(writes).toHaveLength(0)
+  await remove.click()
+  await page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true }).click()
+  await page.getByRole('button', { name: 'Повторить удаление записи' }).click()
+  await expect(page.getByText('За этот день записей чтения нет.')).toBeVisible()
+  await expect(totals(page)).toHaveCount(0)
+  expect(writes).toEqual([writes[0], writes[0]])
+})

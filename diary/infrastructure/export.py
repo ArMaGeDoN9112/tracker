@@ -44,7 +44,7 @@ class SqliteExport:
                        for row in self.connection.execute(select(temporary_basal).order_by(
                            temporary_basal.c.starts_at, temporary_basal.c.created_at, temporary_basal.c.id)).mappings()],
             books=SqliteBooks(self.connection).all(),
-            reading_entries=SqliteReading(self.connection).entries(),
+            reading_entries=SqliteReading(self.connection).entries(include_deleted=True),
             habits=habits.all(),
             habit_marks=habits.marks(),
             habit_quantities=habits.quantities(include_deleted=True),

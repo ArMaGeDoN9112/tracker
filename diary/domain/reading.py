@@ -12,3 +12,4 @@ class ReadingEntry(BaseModel):
     pages: PageCount
     created_at: int
     revision: int = Field(default=1, ge=1)
+    deleted_at: int | None = None

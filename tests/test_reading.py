@@ -59,7 +59,7 @@ def test_reading_totals_reset_at_moscow_midnight_and_export_all_days(diary, monk
         assert client.get(URL, params={"day": "2026-12-06"}).json() == items
         export = client.get("/api/export").json()
         assert export["reading_entries"] == [
-            {key: value for key, value in item.items() if key != "revision"}
+            {key: value for key, value in item.items() if key != "revision"} | {"deleted_at": None}
             for item in items["entries"] + client.get(URL).json()["entries"]
         ]
         assert export["habit_marks"] == export["habit_quantities"] == []
@@ -116,3 +116,35 @@ def test_correct_pages_only_recalculates_totals_and_rejects_stale_writes(diary):
     assert client.put(path, json=edit).status_code == 403
     client.cookies.clear()
     assert client.put(path, json=edit).status_code == 401
+
+
+def test_delete_removes_pages_from_day_but_preserves_history_and_receipt(diary):
+    client, _ = diary
+    day = client.get(URL).json()["day"]
+    book_id = create_book(client)
+    original = client.post(URL, json=reading(book_id, day, 9)).json()
+    path = f"{URL}/{original['result_id']}"
+    delete_path = f"{path}/delete"
+    edit = {"operation_id": str(uuid4()), "expected_revision": 1, "pages": 16}
+    assert client.put(path, json=edit).status_code == 200
+    stale = {"operation_id": str(uuid4()), "expected_revision": 1}
+    assert client.post(delete_path, json=stale).json()["code"] == "revision_conflict"
+    assert client.get(URL).json()["total_pages"] == 16
+
+    payload = stale | {"expected_revision": 2}
+    response = client.post(delete_path, json=payload)
+    assert response.status_code == 200, response.json()
+    assert response.json()["revision"] == 3
+    assert client.post(delete_path, json=payload).json()["replayed"] is True
+    assert client.post(delete_path, json=stale).json()["code"] == "operation_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4()), "expected_revision": 3}).status_code == 404
+    assert client.get(URL).json() == {"day": day, "entries": [], "totals": [], "total_pages": 0}
+    history = client.get("/api/export").json()["reading_entries"]
+    assert len(history) == 1
+    assert history[0]["id"] == original["result_id"]
+    assert history[0]["pages"] == 16
+    assert history[0]["deleted_at"] == response.json()["completed_at"]
+    del client.headers["X-CSRF-Token"]
+    assert client.post(delete_path, json=payload).status_code == 403
+    client.cookies.clear()
+    assert client.post(delete_path, json=payload).status_code == 401

@@ -106,7 +106,7 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
         "revision": 2, "updated_at": "2026-10-19T21:00:00.000Z",
     }]
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 11
+    assert export["schema_version"] == 12
     assert export["habit_marks"] == marks
 
 

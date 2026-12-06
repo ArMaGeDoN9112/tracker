@@ -59,12 +59,12 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(11)
+  expect(document.schema_version).toBe(12)
   expect(document.books).toContainEqual(expect.objectContaining({
     id: ids.book, title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished', total_pages: null,
   }))
   expect(document.reading_entries).toContainEqual(expect.objectContaining({
-    id: ids.pages, day: ids.day, book_id: ids.book, pages: 12,
+    id: ids.pages, day: ids.day, book_id: ids.book, pages: 12, deleted_at: null,
   }))
   expect(document.timezone).toBe('Europe/Moscow')
   expect(document.entries).toContainEqual(expect.objectContaining({
