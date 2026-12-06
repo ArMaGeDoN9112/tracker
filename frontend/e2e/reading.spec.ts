@@ -147,3 +147,32 @@ test('confirms removal of the last entry and retries safely if the response is l
   await expect(totals(page)).toHaveCount(0)
   expect(writes).toEqual([writes[0], writes[0]])
 })
+
+test('shows reading on the habits day without editing a similarly named habit', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const date = testInfo.project.name === 'phone' ? '2000-02-03' : '2000-02-02'
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(date)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('18')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 18 стр.`, { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  await expect(card).toBeVisible()
+  const habit = `Чтение ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(habit)
+  await page.getByRole('button', { name: 'Добавить привычку', exact: true }).click()
+  const custom = page.getByRole('listitem').filter({ hasText: habit })
+  await expect(custom).toBeVisible()
+  await expect(card.getByRole('status')).not.toHaveText('Загружаем итог чтения…')
+  await page.getByLabel('День по Москве:', { exact: true }).fill(date)
+  await expect(card.getByRole('status')).toHaveText('Выполнено · 18 стр.')
+  await expect(custom.getByText('В этот день привычки ещё не было.')).toBeVisible()
+
+  await page.getByLabel('День по Москве:', { exact: true }).fill('2000-02-01')
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  await card.getByRole('link', { name: 'Открыть книги', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Книги', exact: true, level: 1 })).toBeVisible()
+})

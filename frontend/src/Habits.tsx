@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { privateFetch } from './access'
 import { HabitSummary } from './HabitSummary'
+import { ReadingHabit } from './ReadingHabit'
 import { localMinute } from './time'
 import { useHabitMarks } from './useHabitMarks'
 import { useHabitQuantities } from './useHabitQuantities'
@@ -13,8 +14,11 @@ type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; h
 
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
-export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
+export function Habits({ csrfToken, openBooks }: {
+  csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
+}) {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [readingVersion, setReadingVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<HabitDraft>(empty)
   const [pending, setPending] = useState<HabitCreate | null>(null)
@@ -26,7 +30,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   const hasHabits = list.state === 'ready' && list.habits.length > 0
   const hasQuantityHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'quantity')
   const { marks, generation: markGeneration, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
-    error: markError, mark, retry: retryMark } = useHabitMarks(hasHabits, csrfToken)
+    error: markError, mark, retry: retryMark } = useHabitMarks(true, csrfToken)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
   const dayLocked = savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
   const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null
@@ -102,7 +106,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
       <h2 id="habit-list-heading">Мои привычки</h2>
-      {hasHabits && today && <div className="habit-day" role="group" aria-label="День привычек">
+      {today && <div className="habit-day" role="group" aria-label="День привычек">
         <label htmlFor="habit-day">День по Москве:</label>
         <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
           disabled={dayLocked}
@@ -114,11 +118,12 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
           quantity.cancelEdit()
           selectDay(yesterday.toISOString().slice(0, 10))
         }}>Вчера</button>
-        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh() }}>Обновить</button>
+        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
       </div>}
-      {selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}`} />}
-      {hasHabits && marks.state === 'loading' && <p role="status">Загружаем день…</p>}
-      {hasHabits && marks.state === 'error' && <>
+      {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion} openBooks={openBooks} />}
+      {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}`} />}
+      {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
+      {marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>
         <button type="button" onClick={refreshMarks}>Повторить загрузку отметок</button>
       </>}
