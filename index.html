@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracker · Доска разработки</title>
+<style>
+:root{color-scheme:dark;--bg:#111719;--panel:#1a2225;--card:#242e31;--ink:#f1f5ef;--muted:#b3c2bd;--line:#364749;--accent:#b9ed94}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{width:min(96%,1440px);margin:0 auto;padding:clamp(24px,6vw,72px) 10px 40px}
+a{color:var(--accent);text-underline-offset:3px}a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.95rem;color:var(--muted)}
+h1{font-size:clamp(2rem,7vw,4.2rem);line-height:1.04;letter-spacing:-.05em;margin:28px 0 12px}
+.sub{color:var(--muted);max-width:60ch;margin:0 0 26px}.control{display:flex;gap:10px;align-items:center;margin-bottom:16px}
+select{font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:7px 10px}
+.board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px;min-width:0}
+h2{font-size:1rem;margin:0 0 12px}.count,.priority{color:var(--accent);background:#253a32;border-radius:20px;padding:2px 8px;font-size:.8rem;margin-left:4px}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:7px}li{background:var(--card);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+li div{display:flex;align-items:center;gap:8px;margin-top:8px}.priority{margin:0}.empty{color:var(--muted);margin:4px 0}.note{font-size:.875rem;color:var(--muted);margin-top:20px}
+@media(max-width:1100px){.board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:730px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.board{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<div class="top"><a href="https://github.com/ArMaGeDoN9112/tracker">Tracker на GitHub</a><span>Обновлено: 06.12.2026 22:24 МСК</span></div>
+<h1>Доска разработки</h1>
+<p class="sub">Публичная часть очереди Tracker: от идеи до проверенного изменения.</p>
+<label class="control">Приоритет <select id="priority"><option value="">Все задачи</option><option value="0">P0</option><option value="1">P1</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option></select></label>
+<div class="board">
+<section><h2>В очереди <span class="count">2</span></h2><ul><li data-priority="2"><strong>Пауза и архив привычек</strong><div><span class="priority">P2</span></div></li><li data-priority="2"><strong>Редактирование статуса книги</strong><div><span class="priority">P2</span></div></li></ul><p class="empty" hidden>Нет задач</p></section>
+<section><h2>В работе <span class="count">0</span></h2><ul></ul><p class="empty">Нет задач</p></section>
+<section><h2>На ревью <span class="count">0</span></h2><ul></ul><p class="empty">Нет задач</p></section>
+<section><h2>Заблокировано <span class="count">1</span></h2><ul><li data-priority="2"><strong>Проверка установки на iPhone</strong><div><span class="priority">P2</span></div></li></ul><p class="empty" hidden>Нет задач</p></section>
+<section><h2>Готово <span class="count">1</span></h2><ul><li data-priority="2"><strong>Сводка чтения за 7 и 30 дней</strong><div><span class="priority">P2</span><a href="https://github.com/ArMaGeDoN9112/tracker/pull/1">PR #1</a></div></li></ul><p class="empty" hidden>Нет задач</p></section>
+</div>
+<p class="note">Здесь только задачи, отмеченные для публикации. Приватные заметки не отображаются.</p>
+</main><script>
+document.getElementById('priority').addEventListener('change', (event) => {
+  for (const column of document.querySelectorAll('.board > section')) {
+    let count = 0;
+    for (const row of column.querySelectorAll('li')) {
+      row.hidden = event.target.value !== '' && event.target.value !== row.dataset.priority;
+      if (!row.hidden) count++;
+    }
+    column.querySelector('.count').textContent = String(count);
+    column.querySelector('.empty').hidden = count !== 0;
+  }
+});
+</script></body></html>
