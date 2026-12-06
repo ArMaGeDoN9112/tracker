@@ -676,3 +676,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-mark-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 .habit-mark-actions button { min-height:44px; }
 .habit-mark-actions button[aria-pressed="true"] { border-color:currentColor; font-weight:700; }
+.habit-day { margin:8px 0; }
+.habit-day label { margin:0; }
+.habit-day input { width:auto; min-width:0; max-width:100%; margin:0; }
+.habit-day button { min-height:44px; }

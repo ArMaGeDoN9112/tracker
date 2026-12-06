@@ -134,3 +134,39 @@ test('refreshes current marks rather than silently overwriting a conflicting sav
   await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
   await expect(habit.getByRole('status')).toHaveText('Выполнено')
 })
+
+test('switches between Moscow dates without leaking marks across days', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  const day = page.getByLabel('День по Москве:', { exact: true })
+  const done = habit.getByRole('button', { name: 'Выполнено', exact: true })
+  await expect(done).toBeEnabled()
+  const today = await day.inputValue()
+  const earlier = (days: number) => {
+    const date = new Date(`${today}T12:00:00Z`)
+    date.setUTCDate(date.getUTCDate() - days)
+    return date.toISOString().slice(0, 10)
+  }
+  await done.click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  const yesterdayRequest = page.waitForRequest(request => new URL(request.url()).searchParams.get('day') === earlier(1)
+    && new URL(request.url()).pathname === '/api/habits/marks')
+  await page.getByRole('button', { name: 'Вчера', exact: true }).click()
+  await yesterdayRequest
+  await expect(day).toHaveValue(earlier(1))
+  await expect(habit.getByText('В этот день привычки ещё не было.')).toBeVisible()
+  await expect(done).toHaveCount(0)
+
+  const historicalRequest = page.waitForRequest(request => new URL(request.url()).searchParams.get('day') === earlier(5)
+    && new URL(request.url()).pathname === '/api/habits/marks')
+  await day.fill(earlier(5))
+  await historicalRequest
+  await expect(day).toHaveValue(earlier(5))
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(day).toHaveValue(earlier(5))
+
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click()
+  await expect(day).toHaveValue(today)
+  await expect(done).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

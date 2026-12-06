@@ -13,6 +13,8 @@ type MarkWrite = {
 export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>) {
   const [marks, setMarks] = useState<MarksState>({ state: 'loading' })
   const [generation, setGeneration] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [today, setToday] = useState('')
   const [pending, setPending] = useState<MarkWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -23,21 +25,33 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
     const controller = new AbortController()
     async function read() {
       try {
-        const response = await privateFetch('/api/habits/marks', { signal: controller.signal })
+        const query = selected ? `?day=${encodeURIComponent(selected)}` : ''
+        const response = await privateFetch(`/api/habits/marks${query}`, { signal: controller.signal })
         if (!response.ok) throw new Error()
         const data: MarksDay = await response.json()
-        if (!controller.signal.aborted) setMarks({ state: 'ready', data })
+        if (!controller.signal.aborted) {
+          if (!selected) setToday(data.day)
+          setMarks({ state: 'ready', data })
+        }
       } catch {
         if (!controller.signal.aborted) setMarks({ state: 'error' })
       }
     }
     void read()
     return () => controller.abort()
-  }, [enabled, generation])
+  }, [enabled, generation, selected])
 
   function refresh() {
     setMarks({ state: 'loading' })
     setGeneration(current => current + 1)
+  }
+
+  function selectDay(day: string | null) {
+    if (pending || busy.current) return
+    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < '0001-01-01')) return
+    setSelected(day === today ? null : day)
+    setError('')
+    refresh()
   }
 
   async function send(input: MarkWrite) {
@@ -92,5 +106,5 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
     if (pending) void send(pending)
   }
 
-  return { marks, refresh, pending, saving, error, mark, retry }
+  return { marks, today, selectedDay: selected ?? today, selectDay, refresh, pending, saving, error, mark, retry }
 }

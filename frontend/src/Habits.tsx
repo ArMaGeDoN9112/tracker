@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { localMinute } from './time'
 import { useHabitMarks } from './useHabitMarks'
 
 type HabitKind = 'check' | 'quantity'
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
-type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null }
+type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string }
 type HabitCreate = HabitDraft & { operation_id: string }
 type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
 
@@ -21,7 +22,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   const [error, setError] = useState('')
 
   const hasCheckHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'check')
-  const { marks, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
+  const { marks, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
     error: markError, mark, retry: retryMark } = useHabitMarks(hasCheckHabits, csrfToken)
 
   useEffect(() => {
@@ -95,10 +96,19 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
       <h2 id="habit-list-heading">Мои привычки</h2>
-      {hasCheckHabits && marks.state === 'ready' && <p className="muted habit-day">
-        День по Москве: <time dateTime={marks.data.day}>{marks.data.day.split('-').reverse().join('.')}</time>
+      {hasCheckHabits && today && <div className="habit-day" role="group" aria-label="День привычек">
+        <label htmlFor="habit-day">День по Москве:</label>
+        <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
+          disabled={savingMark || pendingMark !== null}
+          onChange={event => { if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value) }} />
+        <button type="button" disabled={savingMark || pendingMark !== null} onClick={() => selectDay(null)}>Сегодня</button>
+        <button type="button" disabled={savingMark || pendingMark !== null} onClick={() => {
+          const yesterday = new Date(`${today}T12:00:00Z`)
+          yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+          selectDay(yesterday.toISOString().slice(0, 10))
+        }}>Вчера</button>
         {' '}<button type="button" disabled={savingMark || pendingMark !== null} onClick={refreshMarks}>Обновить</button>
-      </p>}
+      </div>}
       {hasCheckHabits && marks.state === 'loading' && <p role="status">Загружаем отметки…</p>}
       {hasCheckHabits && marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>
@@ -115,13 +125,15 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
         : <ul className="habit-list">
           {list.habits.map(habit => {
+            const available = marks.state === 'ready' && localMinute(habit.created_at).slice(0, 10) <= marks.data.day
             const status = habit.kind === 'check' && marks.state === 'ready'
               ? marks.data.marks.find(item => item.habit_id === habit.id)?.status : undefined
             return <li key={habit.id}>
               <strong>{habit.name}</strong>
               <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
               {habit.description && <p>{habit.description}</p>}
-              {habit.kind === 'check' && marks.state === 'ready' && <>
+              {habit.kind === 'check' && marks.state === 'ready' && (!available
+                ? <p className="muted">В этот день привычки ещё не было.</p> : <>
                 <p className="habit-mark-status" role="status">
                   {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
                 </p>
@@ -131,7 +143,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
                   <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null}
                     onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
                 </div>
-              </>}
+              </>)}
             </li>
           })}
         </ul>)}
