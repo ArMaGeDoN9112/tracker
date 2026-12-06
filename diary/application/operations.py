@@ -10,6 +10,7 @@ from diary.application.errors import OperationConflict
 
 
 class OperationAction(StrEnum):
+    SET_READING_SKIP = "set_reading_skip"
     ADD_READING_ENTRY = "add_reading_entry"
     EDIT_READING_ENTRY = "edit_reading_entry"
     DELETE_READING_ENTRY = "delete_reading_entry"

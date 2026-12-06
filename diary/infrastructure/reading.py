@@ -9,9 +9,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
 from diary.application.reading import ReadingStore, ReadingUow
-from diary.domain.reading import ReadingEntry
+from diary.domain.reading import ReadingEntry, ReadingSkip
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import book, reading_entry
+from diary.tables import book, reading_entry, reading_skip
 
 
 @dataclass
@@ -42,6 +42,38 @@ class SqliteReading:
         self.connection.execute(update(reading_entry).where(reading_entry.c.id == entry.id).values(
             pages=entry.pages, revision=entry.revision, deleted_at=entry.deleted_at,
         ))
+
+
+    def has_entries(self, day: date) -> bool:
+        query = select(reading_entry.c.id).where(
+            reading_entry.c.day == day.isoformat(), reading_entry.c.deleted_at.is_(None),
+        ).limit(1)
+        return self.connection.execute(query).scalar_one_or_none() is not None
+
+    def skip(self, day: date) -> ReadingSkip | None:
+        row = self.connection.execute(select(reading_skip).where(
+            reading_skip.c.day == day.isoformat(),
+        )).mappings().one_or_none()
+        return ReadingSkip.model_validate(row) if row is not None else None
+
+    def active_skips(self) -> list[ReadingSkip]:
+        rows = self.connection.execute(select(reading_skip).where(
+            reading_skip.c.active.is_(True),
+        ).order_by(reading_skip.c.day)).mappings()
+        return [ReadingSkip.model_validate(row) for row in rows]
+
+    def save_skip(self, skip: ReadingSkip) -> None:
+        if skip.revision == 1:
+            self.connection.execute(insert(reading_skip).values(skip.model_dump(mode="json")))
+        else:
+            self.connection.execute(update(reading_skip).where(reading_skip.c.day == skip.day.isoformat()).values(
+                active=skip.active, revision=skip.revision, updated_at=skip.updated_at,
+            ))
+
+    def clear_skip(self, day: date, now: int) -> None:
+        self.connection.execute(update(reading_skip).where(
+            reading_skip.c.day == day.isoformat(), reading_skip.c.active.is_(True),
+        ).values(active=False, revision=reading_skip.c.revision + 1, updated_at=now))
 
 
 class SqliteReadingUow:

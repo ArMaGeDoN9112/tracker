@@ -877,5 +877,33 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/reading/skip",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-00000000001e",
+      "day": "2026-10-18",
+      "skipped": true,
+      "expected_revision": 0
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-00000000001e",
+      "action": "set_reading_skip",
+      "request_hash": "f4f31f695e12bb86de9b7c2d7730c16d10564f4fdd9f022225332a3ecbca3594",
+      "result_id": "abc2c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-00000000001e",
+      "action": "set_reading_skip",
+      "request_hash": "f4f31f695e12bb86de9b7c2d7730c16d10564f4fdd9f022225332a3ecbca3594",
+      "result_id": "abc2c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

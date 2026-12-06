@@ -5,9 +5,12 @@ from uuid import UUID
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
-from diary.application.habits import MarkDay
+from diary.application.habits import HabitDayState, MarkDay
 from diary.application.operations import RevisionInput
-from diary.application.reading import AddReadingEntry, DeleteReadingEntry, EditReadingEntry, EditReadingInput, ListReadingDay, ReadingBookTotal, ReadingInput
+from diary.application.reading import (
+    AddReadingEntry, DeleteReadingEntry, EditReadingEntry, EditReadingInput,
+    ListReadingDay, ReadingBookTotal, ReadingInput, ReadingSkipInput, SetReadingSkip,
+)
 from diary.domain.books import PageCount
 from diary.domain.reading import ReadingEntry
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
@@ -30,6 +33,8 @@ class ReadingDayOutput(BaseModel):
     entries: list[ReadingEntryOutput]
     totals: list[ReadingBookTotal]
     total_pages: int
+    status: HabitDayState
+    skip_revision: int
 
 
 def reading_entry_output(entry: ReadingEntry) -> ReadingEntryOutput:
@@ -41,7 +46,7 @@ def reading_entry_output(entry: ReadingEntry) -> ReadingEntryOutput:
 
 def register_reading(
     app: FastAPI, add: AddReadingEntry, read: ListReadingDay, edit: EditReadingEntry,
-    delete: DeleteReadingEntry, clock: Callable[[], int],
+    delete: DeleteReadingEntry, set_skip: SetReadingSkip, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/reading", response_model=ReadingDayOutput)
     def read_day(day: Annotated[MarkDay | None, Query()] = None) -> ReadingDayOutput:
@@ -49,6 +54,7 @@ def register_reading(
         return ReadingDayOutput(
             day=result.day, entries=[reading_entry_output(entry) for entry in result.entries],
             totals=result.totals, total_pages=result.total_pages,
+            status=result.status, skip_revision=result.skip_revision,
         )
 
     @app.post("/api/reading", response_model=ReceiptOutput)
@@ -64,4 +70,9 @@ def register_reading(
     @app.post("/api/reading/{entry_id}/delete", response_model=ReceiptOutput)
     def delete_entry(entry_id: UUID, payload: RevisionInput) -> ReceiptOutput:
         result = delete.execute(entry_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.post("/api/reading/skip", response_model=ReceiptOutput)
+    def mark_skip(payload: ReadingSkipInput) -> ReceiptOutput:
+        result = set_skip.execute(payload)
         return receipt_output(result.receipt, result.replayed, clock())

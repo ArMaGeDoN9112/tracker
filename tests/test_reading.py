@@ -34,7 +34,7 @@ def test_reading_totals_reset_at_moscow_midnight_and_export_all_days(diary, monk
         client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
         first = create_book(client)
         second = create_book(client, "Другая книга")
-        assert client.get(URL).json() == {"day": "2026-12-06", "entries": [], "totals": [], "total_pages": 0}
+        assert client.get(URL).json() == {"day": "2026-12-06", "entries": [], "totals": [], "total_pages": 0, "status": "no_record", "skip_revision": 0}
         payload = reading(first, "2026-12-06")
         first_write = client.post(URL, json=payload)
         assert first_write.status_code == 200, first_write.json()
@@ -53,7 +53,7 @@ def test_reading_totals_reset_at_moscow_midnight_and_export_all_days(diary, monk
         assert {item["book_id"]: item["pages"] for item in items["totals"]} == {first: 17, second: 7}
 
         now[0] += 1000
-        assert client.get(URL).json() == {"day": "2026-12-07", "entries": [], "totals": [], "total_pages": 0}
+        assert client.get(URL).json() == {"day": "2026-12-07", "entries": [], "totals": [], "total_pages": 0, "status": "no_record", "skip_revision": 0}
         assert client.post(URL, json=reading(second, "2026-12-07", 3)).status_code == 200
         assert client.get(URL).json()["total_pages"] == 3
         assert client.get(URL, params={"day": "2026-12-06"}).json() == items
@@ -138,7 +138,7 @@ def test_delete_removes_pages_from_day_but_preserves_history_and_receipt(diary):
     assert client.post(delete_path, json=payload).json()["replayed"] is True
     assert client.post(delete_path, json=stale).json()["code"] == "operation_conflict"
     assert client.put(path, json=edit | {"operation_id": str(uuid4()), "expected_revision": 3}).status_code == 404
-    assert client.get(URL).json() == {"day": day, "entries": [], "totals": [], "total_pages": 0}
+    assert client.get(URL).json() == {"day": day, "entries": [], "totals": [], "total_pages": 0, "status": "no_record", "skip_revision": 0}
     history = client.get("/api/export").json()["reading_entries"]
     assert len(history) == 1
     assert history[0]["id"] == original["result_id"]
@@ -148,3 +148,49 @@ def test_delete_removes_pages_from_day_but_preserves_history_and_receipt(diary):
     assert client.post(delete_path, json=payload).status_code == 403
     client.cookies.clear()
     assert client.post(delete_path, json=payload).status_code == 401
+
+
+def test_explicit_skip_is_cleared_by_reading_and_does_not_return_after_deletion(diary):
+    client, _ = diary
+    day = client.get(URL).json()["day"]
+    skip = {"operation_id": str(uuid4()), "day": day, "skipped": True, "expected_revision": 0}
+    path = f"{URL}/skip"
+    assert client.post(path, json=skip | {"skipped": "true"}).status_code == 422
+    assert client.post(path, json=skip | {"day": "9999-12-31"}).status_code == 422
+    saved = client.post(path, json=skip)
+    assert saved.status_code == 200, saved.json()
+    assert client.get(URL).json()["status"] == "not_done"
+    assert client.get(URL).json()["skip_revision"] == 1
+    assert client.post(path, json=skip).json()["replayed"] is True
+    assert client.post(path, json=skip | {"skipped": False}).json()["code"] == "operation_conflict"
+    assert client.get("/api/export").json()["reading_skips"] == [
+        {"id": saved.json()["result_id"], "day": day, "updated_at": saved.json()["completed_at"]},
+    ]
+
+    book_id = create_book(client)
+    added = client.post(URL, json=reading(book_id, day, 9)).json()
+    assert client.get(URL).json()["status"] == "done"
+    assert client.get(URL).json()["skip_revision"] == 2
+    assert client.get("/api/export").json()["reading_skips"] == []
+    new_operation = skip | {"operation_id": str(uuid4())}
+    assert client.post(path, json=new_operation | {"expected_revision": 1}).json()["code"] == "revision_conflict"
+    assert client.post(path, json=new_operation | {"expected_revision": 2}).status_code == 422
+    assert client.post(f"{URL}/{added['result_id']}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": 1,
+    }).status_code == 200
+    assert client.get(URL).json()["status"] == "no_record"
+    assert client.post(path, json=skip).json()["replayed"] is True
+    assert client.get(URL).json()["status"] == "no_record"
+
+    assert client.post(path, json=new_operation | {"expected_revision": 2}).status_code == 200
+    cleared = client.post(path, json=skip | {
+        "operation_id": str(uuid4()), "expected_revision": 3, "skipped": False,
+    })
+    assert cleared.status_code == 200, cleared.json()
+    assert client.get(URL).json()["status"] == "no_record"
+    assert client.get(URL).json()["skip_revision"] == 4
+    assert client.get("/api/export").json()["reading_skips"] == []
+    del client.headers["X-CSRF-Token"]
+    assert client.post(path, json=skip).status_code == 403
+    client.cookies.clear()
+    assert client.post(path, json=skip).status_code == 401

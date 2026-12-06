@@ -176,3 +176,24 @@ test('shows reading on the habits day without editing a similarly named habit', 
   await card.getByRole('link', { name: 'Открыть книги', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Книги', exact: true, level: 1 })).toBeVisible()
 })
+
+test('shows an explicit reading skip distinctly from a day without a record', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const day = testInfo.project.name === 'phone' ? '2000-03-03' : '2000-03-02'
+  await page.evaluate(async day => {
+    const { csrf_token } = await (await fetch('/api/auth/csrf')).json()
+    const result = await fetch('/api/reading/skip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token },
+      body: JSON.stringify({ operation_id: crypto.randomUUID(), day, skipped: true, expected_revision: 0 }),
+    })
+    if (!result.ok) throw new Error('Could not mark synthetic skip')
+  }, day)
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  await dayPicker.fill(day)
+  await expect(card.getByRole('status')).toHaveText('Не выполнено')
+  await dayPicker.fill('2000-03-01')
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+})

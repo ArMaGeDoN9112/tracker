@@ -47,7 +47,10 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const quantity = await send(`/api/habits/${reading.result_id}/quantities`, { day, amount: '12' })
     const book = await send('/api/books', { title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished' })
     const pages = await send('/api/reading', { day, book_id: book.result_id, pages: 12 })
-    return { pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
+    const skipDay = '1970-01-02'
+    const { skip_revision } = await (await fetch(`/api/reading?day=${skipDay}`)).json()
+    const skip = await send('/api/reading/skip', { day: skipDay, skipped: true, expected_revision: skip_revision })
+    return { skip: skip.result_id as string, skipDay, pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string, product: product.result_id as string, meal: meal.result_id as string,
       water: water.result_id as string, habit: habit.result_id as string, mark: mark.result_id as string, day: day as string, reading: reading.result_id as string, quantity: quantity.result_id as string }
   })
   const downloading = page.waitForEvent('download')
@@ -59,13 +62,14 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(12)
+  expect(document.schema_version).toBe(13)
   expect(document.books).toContainEqual(expect.objectContaining({
     id: ids.book, title: 'Вымышленная книга', author: 'Тестовый автор', status: 'finished', total_pages: null,
   }))
   expect(document.reading_entries).toContainEqual(expect.objectContaining({
     id: ids.pages, day: ids.day, book_id: ids.book, pages: 12, deleted_at: null,
   }))
+  expect(document.reading_skips).toContainEqual(expect.objectContaining({ id: ids.skip, day: ids.skipDay }))
   expect(document.timezone).toBe('Europe/Moscow')
   expect(document.entries).toContainEqual(expect.objectContaining({
     id: ids.entry, occurred_at: '1970-01-01T00:00:00.123Z', comment: 'Старое 😀\nУдалено', glucose: null, bolus: '0.0', revision: 2,

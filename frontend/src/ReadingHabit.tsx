@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 import { privateFetch } from './access'
 
-type ReadingTotal = { day: string; total_pages: number }
+type ReadingTotal = { day: string; total_pages: number; status: 'done' | 'not_done' | 'no_record' }
 type State = { key: string; kind: 'error' } | { key: string; kind: 'ready'; data: ReadingTotal }
 
 export function ReadingHabit({ day, refreshVersion, openBooks }: {
@@ -38,9 +38,9 @@ export function ReadingHabit({ day, refreshVersion, openBooks }: {
       <button type="button" onClick={() => setRetry(value => value + 1)}>Повторить загрузку итога чтения</button>
     </>}
     {current?.kind === 'ready' && <p role="status">
-      {current.data.total_pages > 0
+      {current.data.status === 'done'
         ? `Выполнено · ${current.data.total_pages.toLocaleString('ru-RU')} стр.`
-        : 'Нет записи'}
+        : current.data.status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
     </p>}
     <a className="panel-link" href="?section=books" onClick={openBooks}>Открыть книги</a>
   </section>

@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -105,6 +106,13 @@ class ExportBook(BookOutput):
     created_at: Timestamp
 
 
+class ExportReadingSkip(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    day: date
+    updated_at: Timestamp
+
+
 class ExportReadingEntry(ReadingEntryFacts):
     model_config = ConfigDict(extra="forbid")
     id: Identifier
@@ -166,7 +174,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[12] = 12
+    schema_version: Literal[13] = 13
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -180,6 +188,7 @@ class FullExport(BaseModel):
     water: list[ExportWater]
     books: list[ExportBook]
     reading_entries: list[ExportReadingEntry]
+    reading_skips: list[ExportReadingSkip]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
     habit_quantities: list[ExportHabitQuantity]
@@ -198,6 +207,8 @@ def full_export(data: ExportData) -> FullExport:
                 "deleted_at": timestamp(entry.deleted_at) if entry.deleted_at is not None else None,
             }
         ) for entry in data.reading_entries],
+        reading_skips=[ExportReadingSkip(id=skip.id, day=skip.day, updated_at=timestamp(skip.updated_at))
+                       for skip in data.reading_skips],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],

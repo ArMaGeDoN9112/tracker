@@ -62,6 +62,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     remove = {"operation_id": str(uuid4()), "expected_revision": 1}
     removed_url = f"/api/reading/{removed}/delete"
     assert client.post(removed_url, json=remove).status_code == 200
+    skip = {"operation_id": str(uuid4()), "day": "2000-01-01", "skipped": True, "expected_revision": 0}
+    assert client.post("/api/reading/skip", json=skip).status_code == 200
     habit = {"operation_id": str(uuid4()), "name": "Прогулка", "kind": "check"}
     created = client.post("/api/habits", json=habit)
     assert created.status_code == 200
@@ -140,6 +142,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         ]
         assert restored.put(reading_url, json=edit_reading).json()["replayed"] is True
         assert restored.post(removed_url, json=remove).json()["replayed"] is True
+        assert restored.get("/api/reading?day=2000-01-01").json()["status"] == "not_done"
+        assert restored.post("/api/reading/skip", json=skip).json()["replayed"] is True
         assert next(item for item in actual["reading_entries"] if item["id"] == removed)["deleted_at"]
         assert restored.post("/api/reading", json=reading).json()["replayed"] is True
         assert restored.get("/api/glucose-summary?period=week&end=2026-10-19").json() == summary
@@ -150,7 +154,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "022_delete_reading_entry"
+    assert manifest["schema_version"] == "023_reading_skips"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

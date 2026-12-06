@@ -136,3 +136,8 @@ reading_entry = table(
     column("pages", Integer), column("created_at", BigInteger), column("revision", BigInteger),
     column("deleted_at", BigInteger),
 )
+
+reading_skip = table(
+    "reading_skip", column("day", Text), column("id", Text), column("active", Boolean),
+    column("revision", BigInteger), column("updated_at", BigInteger),
+)
