@@ -9,9 +9,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitDay, HabitStore, HabitUow, MarkedHabitDay
 from diary.application.operations import ReceiptStore
-from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord
+from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord, HabitTransition
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import habit, habit_mark, habit_quantity
+from diary.tables import habit, habit_mark, habit_quantity, habit_transition
 
 
 @dataclass
@@ -28,6 +28,17 @@ class SqliteHabits:
     def get(self, habit_id: str) -> HabitRecord | None:
         row = self.connection.execute(select(habit).where(habit.c.id == habit_id)).mappings().one_or_none()
         return HabitRecord.model_validate(row) if row is not None else None
+
+    def latest_transition(self, habit_id: str, day: date | None = None) -> HabitTransition | None:
+        query = select(habit_transition).where(habit_transition.c.habit_id == habit_id)
+        if day is not None:
+            query = query.where(habit_transition.c.effective_day <= day.isoformat())
+        query = query.order_by(habit_transition.c.effective_day.desc(), habit_transition.c.revision.desc()).limit(1)
+        row = self.connection.execute(query).mappings().one_or_none()
+        return HabitTransition.model_validate(row) if row is not None else None
+
+    def add_transition(self, transition: HabitTransition) -> None:
+        self.connection.execute(insert(habit_transition).values(transition.model_dump(mode="json")))
 
     def marks(self, day: date | None = None, *, include_cleared: bool = False) -> list[HabitMark]:
         query = select(habit_mark).order_by(habit_mark.c.day, habit_mark.c.habit_id)

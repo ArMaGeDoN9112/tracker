@@ -33,6 +33,20 @@ class HabitRecord(HabitDefinition):
     created_at: int
 
 
+class HabitLifecycleStatus(StrEnum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    ARCHIVED = "archived"
+
+
+class HabitTransition(BaseModel):
+    habit_id: str
+    effective_day: date
+    status: HabitLifecycleStatus
+    revision: int = Field(ge=1)
+    created_at: int
+
+
 class HabitMarkStatus(StrEnum):
     DONE = "done"
     NOT_DONE = "not_done"

@@ -116,6 +116,11 @@ habit = table(
     column("unit", Text), column("description", Text), column("created_at", BigInteger),
 )
 
+habit_transition = table(
+    "habit_transition", column("habit_id", Text), column("effective_day", Text),
+    column("status", Text), column("revision", BigInteger), column("created_at", BigInteger),
+)
+
 habit_mark = table(
     "habit_mark", column("id", Text), column("habit_id", Text), column("day", Text),
     column("status", Text), column("revision", BigInteger), column("updated_at", BigInteger), column("cleared", Boolean),
