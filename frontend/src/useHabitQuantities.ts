@@ -150,7 +150,7 @@ export function useHabitQuantities(day: string, csrfToken: () => Promise<string>
     edit, startEdit, saveEdit, deletion, startDelete, confirmDelete,
     changeEdit: (amount: string) => setEditing(previous => previous ? { ...previous, amount } : null),
     cancelEdit: () => { setEditing(null); setDeleting(null); setError(null) },
-    current, refresh, pending, saving, error: error?.day === day ? error : null, add,
+    current, version, refresh, pending, saving, error: error?.day === day ? error : null, add,
     amount: (id: string) => drafts[draftKey(day, id)] ?? '',
     change: (id: string, value: string) => setDrafts(previous => ({ ...previous, [draftKey(day, id)]: value })),
     retry: () => { if (pending) void send(pending) },

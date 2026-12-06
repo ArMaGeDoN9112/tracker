@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { HabitSummary } from './HabitSummary'
 import { localMinute } from './time'
 import { useHabitMarks } from './useHabitMarks'
 import { useHabitQuantities } from './useHabitQuantities'
@@ -24,7 +25,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
 
   const hasHabits = list.state === 'ready' && list.habits.length > 0
   const hasQuantityHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'quantity')
-  const { marks, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
+  const { marks, generation: markGeneration, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
     error: markError, mark, retry: retryMark } = useHabitMarks(hasHabits, csrfToken)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
   const dayLocked = savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
@@ -115,6 +116,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
         }}>Вчера</button>
         {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh() }}>Обновить</button>
       </div>}
+      {selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}`} />}
       {hasHabits && marks.state === 'loading' && <p role="status">Загружаем день…</p>}
       {hasHabits && marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>
@@ -134,7 +136,7 @@ export function Habits({ csrfToken }: { csrfToken: () => Promise<string> }) {
       </>}
       {list.state === 'ready' && (list.habits.length === 0
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
-        : <ul className="habit-list">
+        : <ul className="habit-list" aria-label="Список привычек на день">
           {list.habits.map(habit => {
             const createdDay = localMinute(habit.created_at).slice(0, 10)
             const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day

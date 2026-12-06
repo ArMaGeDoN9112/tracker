@@ -108,5 +108,5 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
     if (pending) void send(pending)
   }
 
-  return { marks, today, selectedDay: selected ?? today, selectDay, refresh, pending, saving, error, mark, retry }
+  return { marks, generation, today, selectedDay: selected ?? today, selectDay, refresh, pending, saving, error, mark, retry }
 }
