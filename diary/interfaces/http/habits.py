@@ -7,8 +7,9 @@ from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from diary.application.habits import (
-    AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, EditHabitQuantityInput, HabitInput, HabitMarkInput, HabitQuantityInput,
-    ListHabitMarks, ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
+    AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, EditHabitQuantityInput,
+    GetHabitSummary, HabitInput, HabitMarkInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
+    ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
 )
 from diary.application.operations import RevisionInput
 from diary.domain.habits import HabitDefinition, HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitUnit
@@ -83,6 +84,7 @@ class HabitUseCases:
     add_quantity: AddHabitQuantity
     edit_quantity: EditHabitQuantity
     delete_quantity: DeleteHabitQuantity
+    summary: GetHabitSummary
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
@@ -131,3 +133,10 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     def delete_quantity(habit_id: UUID, quantity_id: UUID, payload: RevisionInput) -> ReceiptOutput:
         result = use_cases.delete_quantity.execute(habit_id, quantity_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.get("/api/habits/summary", response_model=HabitSummary)
+    def read_summary(
+        days: Annotated[int, Query(ge=1, le=31)] = 7,
+        end: Annotated[MarkDay | None, Query()] = None,
+    ) -> HabitSummary:
+        return use_cases.summary.execute(days, end)

@@ -294,3 +294,63 @@ def test_delete_quantity_is_revision_checked_and_excluded_from_totals(marked_hab
     assert (removed[0]["id"], removed[0]["amount"], removed[0]["deleted_at"]) == (
         identifier, "13.00", "2026-10-19T20:59:59.000Z",
     )
+
+
+def test_summary_counts_only_eligible_moscow_days_and_distinguishes_missing(marked_habit):
+    client, check_id, clock = marked_habit
+    mark_path = f"/api/habits/{check_id}/marks"
+
+    def mark(day, status, revision=0):
+        response = client.post(mark_path, json={
+            "operation_id": str(uuid4()), "day": day, "status": status, "expected_revision": revision,
+        })
+        assert response.status_code == 200, response.json()
+
+    mark("2026-10-19", "done")
+    clock[0] += 1000  # Oct 20 at midnight, Moscow.
+    mark("2026-10-20", "not_done")
+    habit_response = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Чтение", "kind": "quantity", "unit": "страниц",
+    })
+    quantity_id = habit_response.json()["result_id"]
+    quantity_path = f"/api/habits/{quantity_id}/quantities"
+
+    def quantity(day, amount):
+        response = client.post(quantity_path, json={"operation_id": str(uuid4()), "day": day, "amount": amount})
+        assert response.status_code == 200, response.json()
+        return response.json()["result_id"]
+
+    quantity("2026-10-20", "5")
+    quantity("2026-10-20", "10")
+    clock[0] += 86400000
+    mark("2026-10-21", "not_done")
+    mark("2026-10-21", None, revision=1)
+    removed = quantity("2026-10-21", "11")
+    assert client.post(f"{quantity_path}/{removed}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": 1,
+    }).status_code == 200
+
+    response = client.get("/api/habits/summary")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    summary = response.json()
+    assert (summary["start"], summary["end"]) == ("2026-10-15", "2026-10-21")
+    indexed = {habit["habit_id"]: habit for habit in summary["habits"]}
+    assert indexed[check_id]["days"] == [
+        {"day": "2026-10-19", "status": "done"},
+        {"day": "2026-10-20", "status": "not_done"},
+        {"day": "2026-10-21", "status": "no_record"},
+    ]
+    assert [indexed[check_id][key] for key in ("done", "not_done", "no_record")] == [1, 1, 1]
+    assert indexed[quantity_id]["days"] == [
+        {"day": "2026-10-20", "status": "done"}, {"day": "2026-10-21", "status": "no_record"},
+    ]
+    assert [indexed[quantity_id][key] for key in ("done", "not_done", "no_record")] == [1, 0, 1]
+    previous = client.get("/api/habits/summary?days=1&end=2026-10-19").json()
+    assert [habit["habit_id"] for habit in previous["habits"]] == [check_id]
+    assert previous["habits"][0]["done"] == 1
+    assert client.get("/api/habits/summary?end=2026-10-18").json()["habits"] == []
+    for query in ("end=2026-10-22", "end=2026-02-29", "days=0", "days=32"):
+        assert client.get("/api/habits/summary?" + query).status_code == 422
+    client.cookies.clear()
+    assert client.get("/api/habits/summary").status_code == 401

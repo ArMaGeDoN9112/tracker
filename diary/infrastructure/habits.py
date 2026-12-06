@@ -7,7 +7,7 @@ from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
-from diary.application.habits import HabitStore, HabitUow
+from diary.application.habits import HabitDay, HabitStore, HabitUow, MarkedHabitDay
 from diary.application.operations import ReceiptStore
 from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord
 from diary.infrastructure.water import SqliteReceipts
@@ -72,6 +72,18 @@ class SqliteHabits:
         self.connection.execute(update(habit_quantity).where(
             habit_quantity.c.habit_id == record.habit_id, habit_quantity.c.id == record.id,
         ).values(amount=record.amount, revision=record.revision, deleted_at=record.deleted_at))
+
+    def mark_days(self, start: date, end: date) -> list[MarkedHabitDay]:
+        query = select(habit_mark.c.habit_id, habit_mark.c.day, habit_mark.c.status).where(
+            habit_mark.c.cleared.is_(False), habit_mark.c.day.between(start.isoformat(), end.isoformat()),
+        )
+        return [MarkedHabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def quantity_days(self, start: date, end: date) -> list[HabitDay]:
+        query = select(habit_quantity.c.habit_id, habit_quantity.c.day).where(
+            habit_quantity.c.deleted_at.is_(None), habit_quantity.c.day.between(start.isoformat(), end.isoformat()),
+        ).distinct()
+        return [HabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
 
 
 class SqliteHabitUow:

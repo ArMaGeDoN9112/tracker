@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import StrEnum
 from re import fullmatch
 from typing import Annotated, Callable, ContextManager, Protocol
 from uuid import UUID
@@ -29,6 +32,8 @@ class HabitStore(Protocol):
     def add_quantity(self, record: HabitQuantity) -> None: ...
     def quantity(self, habit_id: str, quantity_id: str) -> HabitQuantity | None: ...
     def update_quantity(self, record: HabitQuantity) -> None: ...
+    def mark_days(self, start: date, end: date) -> list[MarkedHabitDay]: ...
+    def quantity_days(self, start: date, end: date) -> list[HabitDay]: ...
     def add(self, record: HabitRecord) -> None: ...
 
 
@@ -304,3 +309,81 @@ class DeleteHabitQuantity:
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, revised.id, revised.revision, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)
+
+
+class HabitDay(BaseModel):
+    habit_id: str
+    day: date
+
+
+class MarkedHabitDay(HabitDay):
+    status: HabitMarkStatus
+
+
+class HabitDayState(StrEnum):
+    DONE = "done"
+    NOT_DONE = "not_done"
+    NO_RECORD = "no_record"
+
+
+class HabitSummaryDay(BaseModel):
+    day: date
+    status: HabitDayState
+
+
+class HabitSummaryItem(BaseModel):
+    habit_id: str
+    name: str
+    kind: HabitKind
+    days: list[HabitSummaryDay]
+    done: int
+    not_done: int
+    no_record: int
+
+
+class HabitSummary(BaseModel):
+    start: date
+    end: date
+    habits: list[HabitSummaryItem]
+
+
+@dataclass
+class GetHabitSummary:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, days: int, end: date | None) -> HabitSummary:
+        today = moscow_day(self.clock())
+        last = end if end is not None else today
+        if last > today:
+            raise InvalidHabitValue("Окончание сводки не может быть позже сегодня по Москве.", "end")
+        if not 1 <= days <= 31:
+            raise InvalidHabitValue("Выберите от 1 до 31 дня.", "days")
+        first = date.fromordinal(max(1, last.toordinal() - days + 1))
+        with self.uow() as uow:
+            habits = uow.habits.all()
+            marks = {(row.habit_id, row.day): HabitDayState(row.status.value)
+                     for row in uow.habits.mark_days(first, last)}
+            quantities = {(row.habit_id, row.day) for row in uow.habits.quantity_days(first, last)}
+
+        result: list[HabitSummaryItem] = []
+        for habit in habits:
+            start = max(first, moscow_day(habit.created_at))
+            if start > last:
+                continue
+            states: list[HabitSummaryDay] = []
+            for offset in range((last - start).days + 1):
+                day = start + timedelta(days=offset)
+                key = (habit.id, day)
+                if habit.kind == HabitKind.CHECK:
+                    status = marks.get(key, HabitDayState.NO_RECORD)
+                else:
+                    status = HabitDayState.DONE if key in quantities else HabitDayState.NO_RECORD
+                states.append(HabitSummaryDay(day=day, status=status))
+            result.append(HabitSummaryItem(
+                habit_id=habit.id, name=habit.name, kind=habit.kind, days=states,
+                done=sum(row.status == HabitDayState.DONE for row in states),
+                not_done=sum(row.status == HabitDayState.NOT_DONE for row in states),
+                no_record=sum(row.status == HabitDayState.NO_RECORD for row in states),
+            ))
+        return HabitSummary(start=first, end=last, habits=result)
