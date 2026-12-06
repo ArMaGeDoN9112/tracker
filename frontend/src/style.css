@@ -694,3 +694,11 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-summary-counts,.habit-summary-days { font-size:.875rem; }
 .habit-summary-days>li { display:flex; flex-wrap:wrap; gap:4px; padding:4px 6px; border:1px solid var(--border); border-radius:6px; }
 .habit-summary-symbol { font-weight:700; }
+
+.reading-log { margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.reading-log h2 { margin:0; font-size:1.125rem; }
+.reading-log form { max-width:32rem; }
+.reading-log select { min-width:0; max-width:100%; }
+.reading-log button { min-height:44px; }
+.reading-totals ul { padding-inline-start:20px; }
+.reading-totals summary { cursor:pointer; padding:12px 0; }

@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test, type Page } from '@playwright/test'
+
+async function openBooks(page: Page) {
+  await page.goto('/?section=books')
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Записать чтение' })).toBeVisible()
+}
+
+async function newBook(page: Page) {
+  const title = `Книга ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(title)
+  await page.getByLabel('Автор', { exact: true }).fill('Тестовый автор')
+  await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Мои книги' }).getByText(title, { exact: true })).toBeVisible()
+  return `${title} · Тестовый автор`
+}
+
+const pages = (page: Page) => page.getByLabel('Прочитано страниц')
+const bookPicker = (page: Page) => page.getByLabel('Книга', { exact: true })
+const totals = (page: Page) => page.getByRole('list', { name: 'Страницы по книгам' })
+const save = (page: Page) => page.getByRole('button', { name: 'Записать страницы', exact: true })
+
+test('records whole pages across books, adds them up, and keeps Moscow days separate', async ({ page }) => {
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  await bookPicker(page).selectOption({ label: first })
+  await pages(page).fill('1.5')
+  await save(page).click()
+  await expect(page.getByText('Введите положительное целое число страниц', { exact: false })).toBeVisible()
+
+  const initialTotal = await page.evaluate(async () => (await (await fetch('/api/reading')).json()).total_pages as number)
+  for (const [label, amount, cumulative] of [[first, '12', 12], [first, '5', 17], [second, '7', 24]] as const) {
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(amount)
+    await save(page).click()
+    await expect(page.getByText(`За день: ${initialTotal + cumulative} стр.`, { exact: true })).toBeVisible()
+  }
+  await expect(totals(page).getByText(`${first}: 17 стр.`, { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${second}: 7 стр.`, { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Вчера', exact: true }).click()
+  await expect(totals(page).getByText(first, { exact: false })).toHaveCount(0)
+  await bookPicker(page).selectOption({ label: first })
+  await pages(page).fill('3')
+  await save(page).click()
+  await expect(totals(page).getByText(`${first}: 3 стр.`, { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click()
+  await expect(totals(page).getByText(`${first}: 17 стр.`, { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(totals(page).getByText(`${second}: 7 стр.`, { exact: true })).toBeVisible()
+  await page.locator('.reading-totals summary').click()
+  const records = page.getByRole('list', { name: 'Записи чтения' })
+  await expect(records.getByText(`${first}: 12 стр.`, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('retries the same reading entry after a lost response and keeps its date fixed', async ({ page }) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  await bookPicker(page).selectOption({ label: book })
+  const writes: string[] = []
+  await page.route('**/api/reading', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    writes.push(route.request().postData() ?? '')
+    if (writes.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  await pages(page).fill('9')
+  await save(page).click()
+  await expect(page.getByText('Не удалось подтвердить запись страниц.', { exact: false })).toBeVisible()
+  await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeDisabled()
+  await expect(pages(page)).toBeDisabled()
+  await page.getByRole('button', { name: 'Повторить запись страниц' }).click()
+  await expect(totals(page).getByText(`${book}: 9 стр.`, { exact: true })).toBeVisible()
+  expect(writes).toEqual([writes[0], writes[0]])
+  await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeEnabled()
+})

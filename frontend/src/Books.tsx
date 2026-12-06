@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { ReadingLog } from './ReadingLog'
 
 const statuses = {
   want_to_read: 'Хочу прочитать',
@@ -102,51 +103,52 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
     }
   }
 
-  if (!active) return null
-
-  return <div className="book-layout">
-    <section aria-labelledby="book-create-heading">
-      <h2 id="book-create-heading">Новая книга</h2>
-      <form aria-busy={saving} onSubmit={create}>
-        <fieldset disabled={saving || pending !== null}>
-          <label htmlFor="book-title">Название</label>
-          <input id="book-title" required maxLength={200} value={draft.title}
-            onChange={event => setDraft({ ...draft, title: event.target.value })} />
-          <label htmlFor="book-author">Автор</label>
-          <input id="book-author" required maxLength={200} value={draft.author}
-            onChange={event => setDraft({ ...draft, author: event.target.value })} />
-          <label htmlFor="book-status">Статус</label>
-          <select id="book-status" value={draft.status}
-            onChange={event => setDraft({ ...draft, status: event.currentTarget.value as BookStatus })}>
-            {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
-          </select>
-          <label htmlFor="book-pages">Страниц в книге (необязательно)</label>
-          <input id="book-pages" inputMode="numeric" maxLength={10} value={draft.pages}
-            onChange={event => setDraft({ ...draft, pages: event.target.value })} />
-        </fieldset>
-        <button type="submit" className="primary-action" disabled={saving}>
-          {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение книги' : 'Добавить книгу'}
-        </button>
-        {message && <p role="status">{message}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-      </form>
-    </section>
-    <section aria-labelledby="book-catalog-heading">
-      <h2 id="book-catalog-heading">Мои книги</h2>
-      {catalog.state === 'loading' && <p role="status">Загружаем книги…</p>}
-      {catalog.state === 'error' && <>
-        <p role="alert" className="error">Не удалось загрузить список книг.</p>
-        <button type="button" onClick={refresh}>Повторить загрузку книг</button>
-      </>}
-      {catalog.state === 'ready' && (catalog.books.length === 0
-        ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
-        : <ul className="book-list" aria-label="Список книг">
-          {catalog.books.map(book => <li key={book.id}>
-            <strong>{book.title}</strong>
-            <span>{book.author}</span>
-            <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
-          </li>)}
-        </ul>)}
-    </section>
-  </div>
+  return <>
+    <ReadingLog active={active} books={catalog.state === 'ready' ? catalog.books : null} csrfToken={csrfToken} />
+    {active && <div className="book-layout">
+      <section aria-labelledby="book-create-heading">
+        <h2 id="book-create-heading">Новая книга</h2>
+        <form aria-busy={saving} onSubmit={create}>
+          <fieldset disabled={saving || pending !== null}>
+            <label htmlFor="book-title">Название</label>
+            <input id="book-title" required maxLength={200} value={draft.title}
+              onChange={event => setDraft({ ...draft, title: event.target.value })} />
+            <label htmlFor="book-author">Автор</label>
+            <input id="book-author" required maxLength={200} value={draft.author}
+              onChange={event => setDraft({ ...draft, author: event.target.value })} />
+            <label htmlFor="book-status">Статус</label>
+            <select id="book-status" value={draft.status}
+              onChange={event => setDraft({ ...draft, status: event.currentTarget.value as BookStatus })}>
+              {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+            </select>
+            <label htmlFor="book-pages">Страниц в книге (необязательно)</label>
+            <input id="book-pages" inputMode="numeric" maxLength={10} value={draft.pages}
+              onChange={event => setDraft({ ...draft, pages: event.target.value })} />
+          </fieldset>
+          <button type="submit" className="primary-action" disabled={saving}>
+            {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение книги' : 'Добавить книгу'}
+          </button>
+          {message && <p role="status">{message}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+        </form>
+      </section>
+      <section aria-labelledby="book-catalog-heading">
+        <h2 id="book-catalog-heading">Мои книги</h2>
+        {catalog.state === 'loading' && <p role="status">Загружаем книги…</p>}
+        {catalog.state === 'error' && <>
+          <p role="alert" className="error">Не удалось загрузить список книг.</p>
+          <button type="button" onClick={refresh}>Повторить загрузку книг</button>
+        </>}
+        {catalog.state === 'ready' && (catalog.books.length === 0
+          ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
+          : <ul className="book-list" aria-label="Список книг">
+            {catalog.books.map(book => <li key={book.id}>
+              <strong>{book.title}</strong>
+              <span>{book.author}</span>
+              <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
+            </li>)}
+          </ul>)}
+      </section>
+    </div>}
+  </>
 }

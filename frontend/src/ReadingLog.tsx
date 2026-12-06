@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { privateFetch } from './access'
+
+type BookChoice = { id: string; title: string; author: string }
+type ReadingEntry = { id: string; book_id: string; pages: number }
+type ReadingDay = { day: string; entries: ReadingEntry[]; totals: { book_id: string; pages: number }[]; total_pages: number }
+type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: ReadingDay }
+type ReadingWrite = { operation_id: string; book_id: string; pages: number; day: string }
+
+const format = (pages: number) => pages.toLocaleString('ru-RU')
+
+export function ReadingLog({ active, books, csrfToken }: {
+  active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>
+}) {
+  const [day, setDay] = useState<LoadState>({ state: 'loading' })
+  const [selected, setSelected] = useState<string | null>(null)
+  const [today, setToday] = useState('')
+  const [generation, setGeneration] = useState(0)
+  const [bookId, setBookId] = useState('')
+  const [pages, setPages] = useState('')
+  const [pending, setPending] = useState<ReadingWrite | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const busy = useRef(false)
+  const locked = saving || pending !== null
+
+  useEffect(() => {
+    if (!active) return
+    const controller = new AbortController()
+    setDay({ state: 'loading' })
+    async function read() {
+      try {
+        const query = selected ? `?day=${encodeURIComponent(selected)}` : ''
+        const response = await privateFetch(`/api/reading${query}`, { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const data: ReadingDay = await response.json()
+        if (!controller.signal.aborted) {
+          if (!selected) setToday(data.day)
+          setDay({ state: 'ready', data })
+        }
+      } catch {
+        if (!controller.signal.aborted) setDay({ state: 'error' })
+      }
+    }
+    void read()
+    return () => controller.abort()
+  }, [active, selected, generation])
+
+  function refresh() {
+    setDay({ state: 'loading' })
+    setGeneration(current => current + 1)
+  }
+
+  function selectDay(value: string | null) {
+    if (locked || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || value > today))) return
+    setSelected(value === today ? null : value)
+    setMessage('')
+    setError('')
+    refresh()
+  }
+
+  const chosen = books?.some(book => book.id === bookId) ? bookId : books?.length === 1 ? books[0].id : ''
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current) return
+    setError('')
+    setMessage('')
+    const value = Number(pages.trim())
+    let input = pending
+    if (!input) {
+      if (day.state !== 'ready' || !chosen) return
+      if (!/^\d+$/.test(pages.trim()) || value < 1 || value > 2147483647) {
+        setError('Введите положительное целое число страниц (не больше 2 147 483 647).')
+        return
+      }
+      input = { operation_id: crypto.randomUUID(), book_id: chosen, day: day.data.day, pages: value }
+    }
+    busy.current = true
+    setSaving(true)
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch('/api/reading', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(input),
+      })
+      if (response.ok) {
+        setPending(null)
+        setBookId(input.book_id)
+        setPages('')
+        setMessage('Страницы записаны.')
+        refresh()
+        return
+      }
+      if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
+        const details: { message?: string } | null = await response.json().catch(() => null)
+        if ([404, 409, 422].includes(response.status)) setPending(null)
+        setError(details?.message ?? 'Не удалось сохранить страницы.')
+        return
+      }
+      if (response.status !== 401) throw new Error()
+    } catch {
+      if (sent) setPending(input)
+      setError(sent ? 'Не удалось подтвердить запись страниц. Повторите тот же запрос, чтобы не создать дубликат.'
+        : 'Не удалось подключиться. Попробуйте ещё раз.')
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  if (!active) return null
+  const titles = new Map(books?.map(book => [book.id, `${book.title} · ${book.author}`]))
+  const label = (id: string) => titles.get(id) ?? 'Книга из каталога'
+
+  return <section className="reading-log" aria-labelledby="reading-heading">
+    <h2 id="reading-heading">Записать чтение</h2>
+    {today && <div className="habit-day" role="group" aria-label="День чтения">
+      <label htmlFor="reading-day">День чтения по Москве</label>
+      <input id="reading-day" type="date" min="0001-01-01" max={today} value={selected ?? today} disabled={locked}
+        onChange={event => {
+          if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value)
+        }} />
+      <button type="button" disabled={locked} onClick={() => selectDay(null)}>Сегодня</button>
+      <button type="button" disabled={locked} onClick={() => {
+        const yesterday = new Date(`${today}T12:00:00Z`)
+        yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+        selectDay(yesterday.toISOString().slice(0, 10))
+      }}>Вчера</button>
+    </div>}
+    {day.state === 'loading' && <p role="status">Загружаем записи чтения…</p>}
+    {day.state === 'error' && <>
+      <p className="error" role="alert">Не удалось загрузить записи чтения.</p>
+      <button type="button" onClick={refresh}>Повторить загрузку чтения</button>
+    </>}
+    {books?.length === 0 && <p className="muted">Чтобы записать чтение, сначала добавьте книгу ниже.</p>}
+    {((books && books.length > 0) || pending) && <form aria-busy={saving} onSubmit={save}>
+      <fieldset disabled={locked || day.state !== 'ready'}>
+        <label htmlFor="reading-book">Книга</label>
+        <select id="reading-book" required value={pending?.book_id ?? chosen} onChange={event => setBookId(event.target.value)}>
+          <option value="">Выберите книгу</option>
+          {!books && pending && <option value={pending.book_id}>Выбранная книга</option>}
+          {books?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+        </select>
+        <label htmlFor="reading-pages">Прочитано страниц</label>
+        <input id="reading-pages" required inputMode="numeric" maxLength={10} value={pages}
+          onChange={event => setPages(event.target.value)} />
+      </fieldset>
+      <button type="submit" className="primary-action" disabled={saving || (!pending && day.state !== 'ready')}>
+        {saving ? 'Сохраняем…' : pending ? 'Повторить запись страниц' : 'Записать страницы'}
+      </button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
+      <p aria-live="polite">{day.data.entries.length ? `За день: ${format(day.data.total_pages)} стр.` : 'За этот день записей чтения нет.'}</p>
+      {day.data.totals.length > 0 && <ul aria-label="Страницы по книгам">
+        {day.data.totals.map(total => <li key={total.book_id}>{label(total.book_id)}: {format(total.pages)} стр.</li>)}
+      </ul>}
+      {day.data.entries.length > 0 && <details>
+        <summary>Отдельные записи ({day.data.entries.length})</summary>
+        <ul aria-label="Записи чтения">{day.data.entries.map(entry =>
+          <li key={entry.id}>{label(entry.book_id)}: {format(entry.pages)} стр.</li>)}</ul>
+      </details>}
+    </div>}
+  </section>
+}
