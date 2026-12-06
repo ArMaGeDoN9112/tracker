@@ -193,3 +193,14 @@ def admin_use_cases(database: Path) -> Generator["AdminUseCases"]:
         )
     finally:
         engine.dispose()
+
+
+def register_books_http(app: FastAPI, engine: Engine) -> None:
+    from diary.application.books import CreateBook, ListBooks
+    from diary.infrastructure.books import book_uow
+    from diary.interfaces.http.books import register_books
+
+    register_books(
+        app, CreateBook(lambda: book_uow(engine, write=True), now_ms, lambda: str(uuid4())),
+        ListBooks(lambda: book_uow(engine)), now_ms,
+    )

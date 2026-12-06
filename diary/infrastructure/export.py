@@ -14,6 +14,7 @@ from diary.domain.basal import TemporaryBasalPeriod
 from diary.domain.entries import EntryRecord
 from diary.domain.nutrition import MealRecord
 from diary.domain.water import WaterRecord
+from diary.infrastructure.books import SqliteBooks
 from diary.infrastructure.diary import schedules, temporary_basals
 from diary.infrastructure.habits import SqliteHabits
 from diary.infrastructure.nutrition import SqliteProducts, meal_lines
@@ -41,6 +42,7 @@ class SqliteExport:
             temporary=[TemporaryBasalPeriod(**row, effective_ends_at=active.get(row["id"], row["ends_at"]))
                        for row in self.connection.execute(select(temporary_basal).order_by(
                            temporary_basal.c.starts_at, temporary_basal.c.created_at, temporary_basal.c.id)).mappings()],
+            books=SqliteBooks(self.connection).all(),
             habits=habits.all(),
             habit_marks=habits.marks(),
             habit_quantities=habits.quantities(include_deleted=True),

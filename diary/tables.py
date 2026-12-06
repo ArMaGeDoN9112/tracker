@@ -125,3 +125,8 @@ habit_quantity = table(
     "habit_quantity", column("id", Text), column("habit_id", Text), column("day", Text),
     column("amount", Integer), column("unit", Text), column("created_at", BigInteger), column("revision", BigInteger), column("deleted_at", BigInteger),
 )
+
+book = table(
+    "book", column("id", Text), column("title", Text), column("author", Text),
+    column("total_pages", Integer), column("status", Text), column("created_at", BigInteger),
+)

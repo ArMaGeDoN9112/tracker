@@ -13,6 +13,7 @@ from diary.interfaces.http.outputs import timestamp
 from diary.interfaces.http.meals import MealLineOutput, MealOutput, meal_output
 from diary.interfaces.http.products import ProductOutput, product_output
 from diary.application.water import WaterSettingsInput, WaterSettingsOutput
+from diary.interfaces.http.books import BookOutput, book_output
 from diary.interfaces.http.habits import (
     HabitMarkOutput, HabitOutput, HabitQuantityFactsOutput, habit_mark_output, habit_output, habit_quantity_output,
 )
@@ -97,6 +98,12 @@ class ExportWater(WaterOutput):
     deleted_at: Timestamp | None
 
 
+class ExportBook(BookOutput):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    created_at: Timestamp
+
+
 class ExportHabit(HabitOutput):
     model_config = ConfigDict(extra="forbid")
     id: Identifier
@@ -150,7 +157,7 @@ class ExportTemporary(BaseModel):
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[9] = 9
+    schema_version: Literal[10] = 10
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -162,6 +169,7 @@ class FullExport(BaseModel):
     products: list[ExportProduct]
     meals: list[ExportMeal]
     water: list[ExportWater]
+    books: list[ExportBook]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
     habit_quantities: list[ExportHabitQuantity]
@@ -175,6 +183,7 @@ def full_export(data: ExportData) -> FullExport:
         account=ExportAccount(id=data.account.id, login=data.account.login, created_at=timestamp(data.account.created_at)),
         products=[ExportProduct.model_validate(product_output(result).model_dump()) for result in data.products],
         meals=[ExportMeal.model_validate(meal_output(result.record, result.lines).model_dump()) for result in data.meals],
+        books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_marks=[ExportHabitMark.model_validate(habit_mark_output(mark).model_dump()) for mark in data.habit_marks],
         habit_quantities=[ExportHabitQuantity.model_validate(

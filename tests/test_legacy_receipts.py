@@ -53,6 +53,8 @@ def test_saved_receipts_replay_after_migration_and_restart_without_writes(diary,
                 changed['volume_ml'] += 1
             elif 'glucose' in changed:
                 changed['glucose'] = '8.0'
+            elif 'title' in changed:
+                changed['title'] = 'Другая книга'
             elif 'name' in changed:
                 changed['name'] = 'Другой продукт'
             elif 'lines' in changed:

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from diary.bootstrap import (
     database_engine, check_access_database, register_access_http,
     register_diary_http, register_water_http, register_nutrition_http,
-    register_habits_http, register_reads_http, register_export_http, register_backup_status_http,
+    register_books_http, register_habits_http, register_reads_http, register_export_http, register_backup_status_http,
 )
 from diary.interfaces.http.errors import failure, register_application_errors
 from diary.interfaces.http.access import validate_origin
@@ -40,6 +40,13 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         location = error.errors()[0]["loc"]
         field = str(location[-1]) if location and location[-1] != "body" else None
         message = "Проверьте введённые данные."
+        if request.url.path == "/api/books":
+            message = {
+                "title": "Название книги: от 1 до 200 символов.",
+                "author": "Автор: от 1 до 200 символов.",
+                "status": "Выберите статус книги.",
+                "total_pages": "Введите положительное целое число страниц.",
+            }.get(field or "", message)
         if request.url.path == "/api/habits":
             message = {
                 "name": "Название привычки: от 1 до 120 символов.",
@@ -129,6 +136,7 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
     register_reads_http(app, engine)
     register_water_http(app, engine)
     register_habits_http(app, engine)
+    register_books_http(app, engine)
     register_export_http(app, engine)
     register_backup_status_http(app, database)
     return app

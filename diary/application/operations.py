@@ -10,6 +10,7 @@ from diary.application.errors import OperationConflict
 
 
 class OperationAction(StrEnum):
+    CREATE_BOOK = "create_book"
     CREATE_HABIT = "create_habit"
     SET_HABIT_MARK = "set_habit_mark"
     ADD_HABIT_QUANTITY = "add_habit_quantity"

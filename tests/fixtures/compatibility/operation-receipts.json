@@ -767,5 +767,34 @@
       "revision": 3,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/books",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-00000000001a",
+      "title": "Вымышленная книга",
+      "author": "Тестовый автор",
+      "status": "finished",
+      "total_pages": null
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-00000000001a",
+      "action": "create_book",
+      "request_hash": "c6e09449bc6ee2e8ea8bca743e14e1230d4e836ac3b2638e401a3cfc8810ac92",
+      "result_id": "ff0ec970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-00000000001a",
+      "action": "create_book",
+      "request_hash": "c6e09449bc6ee2e8ea8bca743e14e1230d4e836ac3b2638e401a3cfc8810ac92",
+      "result_id": "ff0ec970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]
