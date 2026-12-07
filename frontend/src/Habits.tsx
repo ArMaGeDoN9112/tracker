@@ -165,7 +165,6 @@ export function Habits({ csrfToken, openBooks }: {
           {list.habits.map(habit => {
             const entry = stateById.get(habit.id)
             if (entry?.status === 'archived' && !showArchived) return null
-            const selectedActive = lifecycle.fresh && entry?.status === 'active'
             const inactive = entry?.status === 'paused' || entry?.status === 'archived'
             const createdDay = localMinute(habit.created_at).slice(0, 10)
             const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day
@@ -186,11 +185,11 @@ export function Habits({ csrfToken, openBooks }: {
                   {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
                 </p>
                 <div className="habit-mark-actions" role="group" aria-label={`Отметка: ${habit.name}`}>
-                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
+                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
                     onClick={() => mark(habit.id, 'done')}>Выполнено</button>
-                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
+                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
                     onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
-                  {status && <button type="button" disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
+                  {status && <button type="button" disabled={savingMark || pendingMark !== null || lifecycleLocked}
                     onClick={() => mark(habit.id, null)}>Снять отметку</button>}
                 </div>
               </>)}
@@ -224,15 +223,12 @@ export function Habits({ csrfToken, openBooks }: {
                         </div>}
                   </li>)}</ul>
                 </details>}
-                {!inactive && <form className="habit-quantity-entry" onSubmit={event => {
-                  event.preventDefault()
-                  if (selectedActive) quantity.add(habit.id)
-                }}>
+                {!inactive && <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.add(habit.id) }}>
                   <label htmlFor={`amount-${habit.id}`}>Количество ({habit.unit})</label>
                   <input id={`amount-${habit.id}`} type="text" inputMode="decimal" required maxLength={32}
-                    disabled={quantitiesLocked || !selectedActive}
+                    disabled={quantitiesLocked}
                     value={quantity.amount(habit.id)} onChange={event => quantity.change(habit.id, event.target.value)} />
-                  <button type="submit" disabled={quantitiesLocked || !selectedActive}>Записать количество</button>
+                  <button type="submit" disabled={quantitiesLocked}>Записать количество</button>
                 </form>}
               </>)}
               {quantity.error?.habitId === habit.id && <p className="error" role="alert">{quantity.error.text}</p>}
