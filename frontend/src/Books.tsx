@@ -14,6 +14,7 @@ const statuses = {
 
 type BookStatus = keyof typeof statuses
 type BookStatusFilter = BookStatus | 'all'
+type BookSort = 'catalog' | 'recent'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
 type BookFields = Omit<BookDraft, 'pages'> & { total_pages: number | null }
 type Book = BookFields & { id: string; created_at: string; revision: number }
@@ -46,6 +47,7 @@ export function Books({ active, csrfToken, trackingDate }: {
 }) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
+  const [sort, setSort] = useState<BookSort>('catalog')
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
@@ -64,12 +66,18 @@ export function Books({ active, csrfToken, trackingDate }: {
   const busy = useRef(false)
   const books = catalog.state === 'ready' ? catalog.books : null
   const query = searchKey(search)
-  const visibleBooks = books?.filter(book => book.id === editDraft?.bookId || (
+  const matchingBooks = books?.filter(book => book.id === editDraft?.bookId || (
     (statusFilter === 'all' || book.status === statusFilter)
     && (!query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query))
   ))
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
+  const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort((first, second) => {
+    // ISO dates sort lexically. An empty date comes last; stable ties retain catalogue order.
+    const a = byBook.get(first.id)?.last_read_day ?? ''
+    const b = byBook.get(second.id)?.last_read_day ?? ''
+    return a === b ? 0 : a > b ? -1 : 1
+  }) : matchingBooks
 
   useEffect(() => {
     if (!active) return
@@ -269,6 +277,13 @@ export function Books({ active, csrfToken, trackingDate }: {
             <option value="all">Все книги</option>
             {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
           </select>
+          <label htmlFor="book-sort">Порядок книг</label>
+          <select id="book-sort" value={sort} disabled={editDraft !== null}
+            onChange={event => setSort(event.currentTarget.value === 'recent' ? 'recent' : 'catalog')}>
+            <option value="catalog">Как в каталоге</option>
+            <option value="recent">Недавно читали</option>
+          </select>
+          {sort === 'recent' && !byBook && <p className="muted">Пока показан порядок каталога без статистики чтения.</p>}
         </div>}
         {books && visibleBooks && (books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>

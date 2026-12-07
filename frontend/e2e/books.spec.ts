@@ -282,3 +282,57 @@ test('searches titles and authors in Cyrillic and combines search with the catal
   expect(bookRequests).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('sorts the catalog by latest reading day with stable ties and leaves the journal order alone', async ({ page }) => {
+  const author = 'Автор порядка'
+  const books = [
+    { id: 'tie-a', title: 'Порядок: первая на общей дате', status: 'reading' },
+    { id: 'unread', title: 'Порядок: без чтения', status: 'finished' },
+    { id: 'newest', title: 'Порядок: последняя дата', status: 'reading' },
+    { id: 'tie-b', title: 'Порядок: вторая на общей дате', status: 'paused' },
+  ].map(book => ({ ...book, author, total_pages: null, created_at: '2026-01-03T00:00:00.000Z', revision: 1 }))
+  await page.route('**/api/books', route => route.fulfill({ json: books }))
+  let attempts = 0
+  await page.route('**/api/reading/book-stats', async route => {
+    if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ json: [
+      { book_id: 'tie-b', pages: 9, last_read_day: '2026-05-04' },
+      { book_id: 'newest', pages: 2, last_read_day: '2026-06-01' },
+      { book_id: 'tie-a', pages: 11, last_read_day: '2026-05-04' },
+    ] })
+  })
+
+  await page.goto('/?section=books')
+  await login(page)
+  const view = catalog(page)
+  const titles = view.getByRole('list', { name: 'Список книг' }).locator('li > strong')
+  const sorter = view.getByLabel('Порядок книг')
+  const picker = page.getByLabel('Книга', { exact: true })
+  const original = books.map(book => book.title)
+  const readingFirst = [books[2].title, books[0].title, books[3].title, books[1].title]
+  await expect(titles).toHaveText(original)
+  await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
+  await picker.selectOption('unread')
+  const pickerOrder = await picker.locator('option').allTextContents()
+
+  await sorter.selectOption('recent')
+  await expect(titles).toHaveText(original)
+  await expect(view.getByText('Пока показан порядок каталога без статистики чтения.')).toBeVisible()
+  await view.getByRole('button', { name: 'Повторить загрузку статистики' }).click()
+  await expect(titles).toHaveText(readingFirst)
+  await expect(sorter).toHaveValue('recent')
+  await expect(picker).toHaveValue('unread')
+  expect(await picker.locator('option').allTextContents()).toEqual(pickerOrder)
+
+  const filter = view.getByLabel('Фильтр по статусу')
+  await filter.selectOption('reading')
+  await expect(titles).toHaveText(readingFirst.slice(0, 2))
+  await view.getByRole('searchbox').fill('общей')
+  await expect(titles).toHaveText([books[0].title])
+  await view.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
+  await filter.selectOption('all')
+  await expect(titles).toHaveText(readingFirst)
+  await sorter.selectOption('catalog')
+  await expect(titles).toHaveText(original)
+  await expect(picker).toHaveValue('unread')
+})
