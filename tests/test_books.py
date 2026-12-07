@@ -131,3 +131,58 @@ def test_existing_book_gets_first_revision_on_schema_upgrade(tmp_path):
             assert (row["id"], row["status"], row["total_pages"], row["revision"]) == (identifier, "reading", 128, 1)
     finally:
         engine.dispose()
+
+
+def test_edit_book_metadata_replays_without_changing_status_or_reading(diary):
+    client, _ = diary
+    book_id = client.post(BOOKS, json=book(total_pages=200)).json()["result_id"]
+    path = f"{BOOKS}/{book_id}/metadata"
+    day = client.get("/api/reading").json()["day"]
+    assert client.post("/api/reading", json={
+        "operation_id": str(uuid4()), "book_id": book_id, "day": day, "pages": 6,
+    }).status_code == 200
+    entries = client.get("/api/reading").json()
+    original = client.get(BOOKS).json()[0]
+    edit = {"operation_id": str(uuid4()), "expected_revision": 1,
+            "title": "  Остров исправлен  ", "author": "  Другой автор  ", "total_pages": None}
+
+    saved = client.put(path, json=edit)
+    assert saved.status_code == 200, saved.json()
+    assert saved.json()["action"] == "edit_book_metadata"
+    assert saved.json()["result_id"] == book_id
+    assert saved.json()["revision"] == 2
+    assert not saved.json()["replayed"]
+    normalized = {"title": "Остров исправлен", "author": "Другой автор", "total_pages": None}
+    conflict = client.put(f"{BOOKS}/{book_id}/status", json={
+        "operation_id": str(uuid4()), "expected_revision": 1, "status": "paused",
+    })
+    assert conflict.status_code == 409 and conflict.json()["code"] == "revision_conflict"
+    assert client.put(f"{BOOKS}/{book_id}/status", json={
+        "operation_id": str(uuid4()), "expected_revision": 2, "status": "paused",
+    }).status_code == 200
+    assert client.put(path, json=edit | normalized).json()["replayed"] is True
+    assert client.put(path, json=edit | {"author": "Третий автор"}).json()["code"] == "operation_conflict"
+    assert client.put(path, json=edit | {"operation_id": str(uuid4())}).json()["code"] == "revision_conflict"
+
+    assert client.get(BOOKS).json() == [original | normalized | {"status": "paused", "revision": 3}]
+    assert client.get("/api/reading").json() == entries
+    export = client.get("/api/export").json()
+    assert export["books"] == [{k: v for k, v in (original | normalized | {"status": "paused"}).items()
+                                if k != "revision"}]
+
+
+def test_book_metadata_input_rejects_non_metadata_and_requires_auth(diary):
+    client, _ = diary
+    book_id = client.post(BOOKS, json=book()).json()["result_id"]
+    path = f"{BOOKS}/{book_id}/metadata"
+    payload = {"operation_id": str(uuid4()), "title": "Новая", "author": "Автор",
+               "total_pages": 50, "expected_revision": 1}
+    for change in ({"title": " "}, {"total_pages": "50"}, {"total_pages": 0}, {"status": "paused"}):
+        assert client.put(path, json=payload | change).status_code == 422
+    assert client.put(path, json={k: v for k, v in payload.items() if k != "total_pages"}).status_code == 422
+    assert client.put(f"{BOOKS}/{uuid4()}/metadata", json=payload).status_code == 404
+    assert client.get(BOOKS).json()[0]["revision"] == 1
+    del client.headers["X-CSRF-Token"]
+    assert client.put(path, json=payload).status_code == 403
+    client.cookies.clear()
+    assert client.put(path, json=payload).status_code == 401

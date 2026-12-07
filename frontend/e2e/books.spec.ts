@@ -90,3 +90,67 @@ test('loads a private direct link and retries unconfirmed creation without dupli
   await expect(catalog(page).getByText(name, { exact: true })).toHaveCount(1)
   expect(attempts).toEqual([attempts[0], attempts[0]])
 })
+
+test('edits book details after an interrupted response and preserves recorded pages', async ({ page }) => {
+  await page.goto('/?section=books')
+  await login(page)
+  const name = `Карточка ${randomUUID().slice(0, 8)}`
+  const changed = `${name} (исправлено)`
+  await title(page).fill(name)
+  await page.getByLabel('Автор', { exact: true }).fill('Старое имя')
+  await page.getByLabel('Статус', { exact: true }).selectOption('reading')
+  await page.getByLabel('Страниц в книге (необязательно)').fill('200')
+  await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+  const card = catalog(page).getByRole('listitem').filter({ hasText: name })
+  await expect(card).toBeVisible()
+
+  const recorded = await page.evaluate(async title => {
+    const { csrf_token } = await (await fetch('/api/auth/csrf')).json()
+    const { day } = await (await fetch('/api/reading')).json()
+    const books: { id: string; title: string }[] = await (await fetch('/api/books')).json()
+    const book = books.find(book => book.title === title)
+    if (!book) return 404
+    const response = await fetch('/api/reading', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token },
+      body: JSON.stringify({ operation_id: crypto.randomUUID(), book_id: book.id, day, pages: 9 }),
+    })
+    return response.status
+  }, name)
+  expect(recorded).toBe(200)
+
+  const attempts: unknown[] = []
+  await page.route(/\/api\/books\/[^/]+\/metadata$/, async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  await card.getByRole('button', { name: `Изменить карточку: ${name}` }).click()
+  await expect(card.getByLabel('Название книги')).toHaveValue(name)
+  await card.getByLabel('Название книги').fill(changed)
+  await card.getByLabel('Автор книги').fill('Новое имя')
+  await card.getByLabel('Объём книги (необязательно)').fill('0')
+  await card.getByRole('button', { name: 'Сохранить карточку' }).click()
+  await expect(catalog(page).getByRole('alert')).toContainText('Введите целое число страниц')
+  expect(attempts).toHaveLength(0)
+  await card.getByLabel('Объём книги (необязательно)').fill('')
+  await card.getByRole('button', { name: 'Сохранить карточку' }).click()
+  const retry = card.getByRole('button', { name: 'Повторить правку книги' })
+  await expect(retry).toBeVisible()
+  await expect(card.getByLabel('Название книги')).toBeDisabled()
+  await retry.click()
+  await expect(catalog(page).getByText('Карточка книги сохранена.', { exact: true })).toBeVisible()
+  expect(attempts).toEqual([attempts[0], attempts[0]])
+  await page.reload()
+  const updated = catalog(page).getByRole('listitem').filter({ hasText: changed })
+  await expect(updated.getByText('Новое имя')).toBeVisible()
+  await expect(updated.getByText('Читаю', { exact: true })).toBeVisible()
+  expect(await page.evaluate(async title => {
+    const books: { id: string; title: string }[] = await (await fetch('/api/books')).json()
+    const log: { totals: { book_id: string; pages: number }[] } = await (await fetch('/api/reading')).json()
+    return log.totals.find(t => t.book_id === books.find(b => b.title === title)?.id)?.pages
+  }, changed)).toBe(9)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

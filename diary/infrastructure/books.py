@@ -33,6 +33,11 @@ class SqliteBooks:
             status=record.status.value, revision=record.revision,
         ))
 
+    def update_metadata(self, record: BookRecord) -> None:
+        self.connection.execute(update(book).where(book.c.id == record.id).values(
+            title=record.title, author=record.author, total_pages=record.total_pages, revision=record.revision,
+        ))
+
 
 class SqliteBookUow:
     def __init__(self, connection: Connection) -> None:

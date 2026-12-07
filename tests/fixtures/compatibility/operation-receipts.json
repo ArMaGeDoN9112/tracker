@@ -960,5 +960,34 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/books/abc5c970-adc5-457c-94cc-5ecf1b1b85af/metadata",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000021",
+      "title": "Исправленный остров",
+      "author": "Пример автора",
+      "total_pages": null,
+      "expected_revision": 2
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000021",
+      "action": "edit_book_metadata",
+      "request_hash": "3fcb9bf181fcbe58792d97635dcb2f5ffad015a2e1b10cd0f3bc53ceb962598e",
+      "result_id": "abc5c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 3,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000021",
+      "action": "edit_book_metadata",
+      "request_hash": "3fcb9bf181fcbe58792d97635dcb2f5ffad015a2e1b10cd0f3bc53ceb962598e",
+      "result_id": "abc5c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 3,
+      "completed_at": 1792400000000
+    }
   }
 ]

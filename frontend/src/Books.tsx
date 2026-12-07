@@ -14,11 +14,25 @@ type BookDraft = { title: string; author: string; status: BookStatus; pages: str
 type BookFields = Omit<BookDraft, 'pages'> & { total_pages: number | null }
 type Book = BookFields & { id: string; created_at: string; revision: number }
 type BookRequest = BookFields & { operation_id: string }
-type StatusDraft = { bookId: string; status: BookStatus; expected_revision: number }
-type StatusWrite = StatusDraft & { operation_id: string }
+type BookMetadata = Omit<BookFields, 'status'>
+type EditTarget = { bookId: string; expected_revision: number }
+type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | { kind: 'metadata'; title: string; author: string; pages: string })
+type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
+
+function bookMetadata(draft: Pick<BookDraft, 'title' | 'author' | 'pages'>): BookMetadata | string {
+  const title = draft.title.trim()
+  const author = draft.author.trim()
+  const pages = draft.pages.trim()
+  const total_pages = pages === '' ? null : Number(pages)
+  if (!title || !author) return !title ? 'Введите название книги.' : 'Укажите автора.'
+  if (total_pages !== null && (!/^\d+$/.test(pages) || total_pages < 1 || total_pages > 2147483647)) {
+    return 'Введите целое число страниц от 1 до 2 147 483 647 или оставьте поле пустым.'
+  }
+  return { title, author, total_pages }
+}
 
 export function Books({ active, csrfToken }: { active: boolean; csrfToken: () => Promise<string> }) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
@@ -26,11 +40,11 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [draft, setDraft] = useState<BookDraft>(empty)
   const [pending, setPending] = useState<BookRequest | null>(null)
   const [saving, setSaving] = useState(false)
-  const [statusDraft, setStatusDraft] = useState<StatusDraft | null>(null)
-  const [statusPending, setStatusPending] = useState<StatusWrite | null>(null)
-  const [savingStatus, setSavingStatus] = useState(false)
-  const [statusMessage, setStatusMessage] = useState('')
-  const [statusError, setStatusError] = useState('')
+  const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
+  const [editPending, setEditPending] = useState<EditWrite | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editMessage, setEditMessage] = useState('')
+  const [editError, setEditError] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -57,24 +71,17 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy.current || statusPending) return
+    if (busy.current || editPending) return
     setMessage('')
     setError('')
-    const title = draft.title.trim()
-    const author = draft.author.trim()
-    const pages = draft.pages.trim()
-    const total_pages = pages === '' ? null : Number(pages)
-    if (!pending) {
-      if (!title || !author) {
-        setError(!title ? 'Введите название книги.' : 'Укажите автора.')
-        return
-      }
-      if (total_pages !== null && (!/^\d+$/.test(pages) || total_pages < 1 || total_pages > 2147483647)) {
-        setError('Введите целое число страниц от 1 до 2 147 483 647 или оставьте поле пустым.')
-        return
-      }
+    const metadata = bookMetadata(draft)
+    if (!pending && typeof metadata === 'string') {
+      setError(metadata)
+      return
     }
-    const input = pending ?? { title, author, total_pages, status: draft.status, operation_id: crypto.randomUUID() }
+    const input = pending ?? (typeof metadata === 'string' ? null
+      : { ...metadata, status: draft.status, operation_id: crypto.randomUUID() })
+    if (!input) return
     busy.current = true
     setSaving(true)
     let sent = false
@@ -110,50 +117,72 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
     }
   }
 
-  function openStatus(book: Book) {
-    if (busy.current || statusPending || pending) return
-    setStatusDraft({ bookId: book.id, status: book.status, expected_revision: book.revision })
-    setStatusMessage('')
-    setStatusError('')
+  function openEdit(book: Book, kind: EditDraft['kind']) {
+    if (busy.current || editPending || pending) return
+    const target = { bookId: book.id, expected_revision: book.revision }
+    setEditDraft(kind === 'status' ? { ...target, kind, status: book.status }
+      : { ...target, kind, title: book.title, author: book.author, pages: String(book.total_pages ?? '') })
+    setEditMessage('')
+    setEditError('')
   }
 
-  async function saveStatus(event: FormEvent<HTMLFormElement>) {
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy.current || pending || !statusDraft) return
-    const input = statusPending ?? { ...statusDraft, operation_id: crypto.randomUUID() }
-    const { bookId, ...body } = input
+    if (busy.current || pending || !editDraft) return
+    let input = editPending
+    if (!input) {
+      const { bookId, expected_revision, kind } = editDraft
+      const target = { bookId, expected_revision, operation_id: crypto.randomUUID() }
+      if (kind === 'status') input = { ...target, kind, status: editDraft.status }
+      else {
+        const metadata = bookMetadata(editDraft)
+        if (typeof metadata === 'string') {
+          setEditError(metadata)
+          return
+        }
+        input = { ...target, kind, ...metadata }
+      }
+    }
+    const { bookId, kind, ...body } = input
     busy.current = true
-    setSavingStatus(true)
-    setStatusMessage('')
-    setStatusError('')
+    setSavingEdit(true)
+    setEditMessage('')
+    setEditError('')
     let sent = false
     try {
       const csrf = await csrfToken()
       sent = true
-      const response = await privateFetch(`/api/books/${encodeURIComponent(bookId)}/status`, {
+      const response = await privateFetch(`/api/books/${encodeURIComponent(bookId)}/${kind}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
         body: JSON.stringify(body),
       })
-      if (response.ok || response.status === 409 || response.status === 404 || response.status === 422) {
-        setStatusPending(null)
-        setStatusDraft(null)
-        if (response.ok) setStatusMessage('Статус книги сохранён.')
+      if (response.ok || [400, 403, 404, 409, 413, 422].includes(response.status)) {
+        setEditPending(null)
+        const refreshCatalog = response.ok || response.status === 409 || response.status === 404
+        if (refreshCatalog) {
+          setEditDraft(null)
+          refresh()
+        }
+        if (response.ok) setEditMessage(kind === 'status' ? 'Статус книги сохранён.' : 'Карточка книги сохранена.')
         else {
           const details: { message?: string } | null = await response.json().catch(() => null)
-          setStatusError(details?.message ?? 'Не удалось сохранить статус книги.')
+          setEditError(details?.message ?? (kind === 'status' ? 'Не удалось сохранить статус книги.' : 'Не удалось сохранить карточку книги.'))
         }
-        refresh()
         return
       }
-      throw new Error()
+      if (response.status !== 401) throw new Error()
+      setEditPending(null)
+      setEditDraft(null)
     } catch {
-      if (sent) setStatusPending(input)
-      setStatusError(sent || statusPending ? 'Не удалось подтвердить смену статуса книги. Повторите сохранение.'
+      if (sent) setEditPending(input)
+      setEditError(sent || editPending
+        ? (kind === 'status' ? 'Не удалось подтвердить смену статуса книги. Повторите сохранение.'
+          : 'Не удалось подтвердить правку книги. Повторите то же сохранение.')
         : 'Не удалось подключиться. Попробуйте ещё раз.')
     } finally {
       busy.current = false
-      setSavingStatus(false)
+      setSavingEdit(false)
     }
   }
 
@@ -163,7 +192,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
       <section aria-labelledby="book-create-heading">
         <h2 id="book-create-heading">Новая книга</h2>
         <form aria-busy={saving} onSubmit={create}>
-          <fieldset disabled={saving || pending !== null || savingStatus || statusPending !== null}>
+          <fieldset disabled={saving || pending !== null || savingEdit || editPending !== null}>
             <label htmlFor="book-title">Название</label>
             <input id="book-title" required maxLength={200} value={draft.title}
               onChange={event => setDraft({ ...draft, title: event.target.value })} />
@@ -179,7 +208,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
             <input id="book-pages" inputMode="numeric" maxLength={10} value={draft.pages}
               onChange={event => setDraft({ ...draft, pages: event.target.value })} />
           </fieldset>
-          <button type="submit" className="primary-action" disabled={saving || savingStatus || statusPending !== null}>
+          <button type="submit" className="primary-action" disabled={saving || savingEdit || editPending !== null}>
             {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение книги' : 'Добавить книгу'}
           </button>
           {message && <p role="status">{message}</p>}
@@ -188,8 +217,8 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
       </section>
       <section aria-labelledby="book-catalog-heading">
         <h2 id="book-catalog-heading">Мои книги</h2>
-        {statusMessage && <p role="status">{statusMessage}</p>}
-        {statusError && <p className="error" role="alert">{statusError}</p>}
+        {editMessage && <p role="status">{editMessage}</p>}
+        {editError && <p className="error" role="alert">{editError}</p>}
         {catalog.state === 'loading' && <p role="status">Загружаем книги…</p>}
         {catalog.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить список книг.</p>
@@ -202,24 +231,45 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
               <strong>{book.title}</strong>
               <span>{book.author}</span>
               <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
-              {statusDraft?.bookId === book.id
-                ? <form className="book-status-form" onSubmit={saveStatus} aria-busy={savingStatus}>
-                  <label htmlFor="edit-book-status">Новый статус</label>
-                  <select id="edit-book-status" disabled={savingStatus || statusPending !== null} value={statusDraft.status}
-                    onChange={event => setStatusDraft({ ...statusDraft, status: event.currentTarget.value as BookStatus })}>
-                    {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
-                  </select>
+              {editDraft?.bookId === book.id
+                ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
+                  <fieldset disabled={savingEdit || editPending !== null}>
+                    {editDraft.kind === 'status' ? <>
+                      <label htmlFor="edit-book-status">Новый статус</label>
+                      <select id="edit-book-status" value={editDraft.status}
+                        onChange={event => setEditDraft({ ...editDraft, status: event.currentTarget.value as BookStatus })}>
+                        {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+                      </select>
+                    </> : <>
+                      <label htmlFor="edit-book-title">Название книги</label>
+                      <input id="edit-book-title" required maxLength={200} value={editDraft.title}
+                        onChange={event => setEditDraft({ ...editDraft, title: event.target.value })} />
+                      <label htmlFor="edit-book-author">Автор книги</label>
+                      <input id="edit-book-author" required maxLength={200} value={editDraft.author}
+                        onChange={event => setEditDraft({ ...editDraft, author: event.target.value })} />
+                      <label htmlFor="edit-book-pages">Объём книги (необязательно)</label>
+                      <input id="edit-book-pages" inputMode="numeric" maxLength={10} value={editDraft.pages}
+                        onChange={event => setEditDraft({ ...editDraft, pages: event.target.value })} />
+                    </>}
+                  </fieldset>
                   <div className="habit-mark-actions">
-                    <button type="submit" disabled={saving || savingStatus || pending !== null || (!statusPending && statusDraft.status === book.status)}>
-                      {statusPending ? 'Повторить смену статуса' : 'Сохранить статус'}
+                    <button type="submit" disabled={saving || savingEdit || pending !== null
+                      || (!editPending && editDraft.kind === 'status' && editDraft.status === book.status)}>
+                      {editDraft.kind === 'status' ? (editPending ? 'Повторить смену статуса' : 'Сохранить статус')
+                        : (editPending ? 'Повторить правку книги' : 'Сохранить карточку')}
                     </button>
-                    <button type="button" disabled={savingStatus || statusPending !== null}
-                      onClick={() => { setStatusDraft(null); setStatusError('') }}>Отмена</button>
+                    <button type="button" disabled={savingEdit || editPending !== null}
+                      onClick={() => { setEditDraft(null); setEditError('') }}>Отмена</button>
                   </div>
                 </form>
-                : <button type="button" className="book-status-edit" aria-label={`Изменить статус: ${book.title}`}
-                  disabled={saving || savingStatus || pending !== null || statusPending !== null}
-                  onClick={() => openStatus(book)}>Изменить статус</button>}
+                : <div className="habit-mark-actions">
+                  <button type="button" className="book-status-edit" aria-label={`Изменить статус: ${book.title}`}
+                    disabled={saving || savingEdit || pending !== null || editPending !== null}
+                    onClick={() => openEdit(book, 'status')}>Изменить статус</button>
+                  <button type="button" className="book-status-edit" aria-label={`Изменить карточку: ${book.title}`}
+                    disabled={saving || savingEdit || pending !== null || editPending !== null}
+                    onClick={() => openEdit(book, 'metadata')}>Изменить карточку</button>
+                </div>}
             </li>)}
           </ul>)}
       </section>

@@ -15,11 +15,14 @@ BookText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 PageCount = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
 
 
-class BookDefinition(BaseModel):
+class BookMetadata(BaseModel):
     title: BookText
     author: BookText
-    status: BookStatus
     total_pages: PageCount | None = None
+
+
+class BookDefinition(BookMetadata):
+    status: BookStatus
 
 
 class BookRecord(BookDefinition):
