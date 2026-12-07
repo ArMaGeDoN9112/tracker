@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
+import { localMinute } from './time'
 
 export type MarkStatus = 'done' | 'not_done'
 type Mark = { habit_id: string; status: MarkStatus; revision: number }
@@ -10,11 +11,12 @@ type MarkWrite = {
   body: { operation_id: string; day: string; status: MarkStatus | null; expected_revision: number }
 }
 
-export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>) {
+export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>,
+  selected: string | null, onSelect: (day: string | null) => void) {
   const [marks, setMarks] = useState<MarksState>({ state: 'loading' })
   const [generation, setGeneration] = useState(0)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [today, setToday] = useState('')
+  const [serverToday, setServerToday] = useState('')
+  const today = selected ? localMinute(new Date().toISOString()).slice(0, 10) : serverToday
   const [pending, setPending] = useState<MarkWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -30,7 +32,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
         if (!response.ok) throw new Error()
         const data: MarksDay = await response.json()
         if (!controller.signal.aborted) {
-          if (!selected) setToday(data.day)
+          if (!selected) setServerToday(data.day)
           setMarks({ state: 'ready', data })
         }
       } catch {
@@ -49,7 +51,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
   function selectDay(day: string | null) {
     if (pending || busy.current) return
     if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < '0001-01-01')) return
-    setSelected(day === today ? null : day)
+    onSelect(day === today ? null : day)
     setError('')
     refresh()
   }

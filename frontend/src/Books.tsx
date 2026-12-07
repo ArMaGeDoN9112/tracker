@@ -39,7 +39,10 @@ function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
   return { title, author, total_pages }
 }
 
-export function Books({ active, csrfToken }: { active: boolean; csrfToken: () => Promise<string> }) {
+export function Books({ active, csrfToken, selected, onSelect }: {
+  active: boolean; csrfToken: () => Promise<string>
+  selected: string | null; onSelect: (day: string | null) => void
+}) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
@@ -214,7 +217,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} onEntriesChanged={() => {
+    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} selectedDay={selected} onSelect={onSelect} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />

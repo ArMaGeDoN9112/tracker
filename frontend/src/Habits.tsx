@@ -16,7 +16,8 @@ type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; h
 
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
-export function Habits({ csrfToken, openBooks }: {
+export function Habits({ csrfToken, openBooks, selected, onSelect }: {
+  selected: string | null; onSelect: (day: string | null) => void
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
@@ -34,7 +35,7 @@ export function Habits({ csrfToken, openBooks }: {
   const hasHabits = list.state === 'ready' && list.habits.length > 0
   const hasQuantityHabits = list.state === 'ready' && list.habits.some(habit => habit.kind === 'quantity')
   const { marks, generation: markGeneration, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
-    error: markError, mark, retry: retryMark } = useHabitMarks(true, csrfToken)
+    error: markError, mark, retry: retryMark } = useHabitMarks(true, csrfToken, selected, onSelect)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
   const lifecycle = useHabitLifecycle(hasHabits ? selectedDay : '', version, csrfToken)
   const lifecycleLocked = lifecycle.saving || lifecycle.pending !== null

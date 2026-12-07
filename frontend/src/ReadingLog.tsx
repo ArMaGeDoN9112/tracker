@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
+import { localMinute } from './time'
 
 type BookChoice = { id: string; title: string; author: string }
 type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
@@ -25,13 +26,14 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: {
+export function ReadingLog({ active, books, csrfToken, onEntriesChanged, selectedDay, onSelect, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
+  selectedDay: string | null; onSelect: (day: string | null) => void
   ref: Ref<ReadingLogHandle>
 }) {
-  const [day, setDay] = useState<LoadState>({ state: 'loading' })
-  const [selected, setSelected] = useState<string | null>(null)
-  const [today, setToday] = useState('')
+  const [loaded, setLoaded] = useState<{ selected: string | null; day: LoadState } | null>(null)
+  const [writeSelection, setWriteSelection] = useState<string | null>(null)
+  const [serverToday, setServerToday] = useState('')
   const [generation, setGeneration] = useState(0)
   const [bookId, setBookId] = useState('')
   const [pages, setPages] = useState('')
@@ -44,6 +46,16 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: 
   const busy = useRef(false)
   const pagesInput = useRef<HTMLInputElement>(null)
   const locked = saving || pending !== null
+  // Navigation can change the shared selection while a hidden journal write is pending.
+  const selected = locked ? writeSelection : selectedDay
+  const today = selected ? localMinute(new Date().toISOString()).slice(0, 10) : serverToday
+  const day: LoadState = loaded && loaded.selected === selected ? loaded.day : { state: 'loading' }
+  const [previousSelection, setPreviousSelection] = useState(selected)
+  if (previousSelection !== selected) {
+    setPreviousSelection(selected)
+    setEdit(null)
+    setDeletion(null)
+  }
 
   useImperativeHandle(ref, () => ({
     chooseBook(id) {
@@ -61,7 +73,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: 
   useEffect(() => {
     if (!active) return
     const controller = new AbortController()
-    setDay({ state: 'loading' })
+    setLoaded(null)
     async function read() {
       try {
         const query = selected ? `?day=${encodeURIComponent(selected)}` : ''
@@ -69,11 +81,11 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: 
         if (!response.ok) throw new Error()
         const data: ReadingDay = await response.json()
         if (!controller.signal.aborted) {
-          if (!selected) setToday(data.day)
-          setDay({ state: 'ready', data })
+          if (!selected) setServerToday(data.day)
+          setLoaded({ selected, day: { state: 'ready', data } })
         }
       } catch {
-        if (!controller.signal.aborted) setDay({ state: 'error' })
+        if (!controller.signal.aborted) setLoaded({ selected, day: { state: 'error' } })
       }
     }
     void read()
@@ -81,15 +93,15 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: 
   }, [active, selected, generation])
 
   function refresh() {
-    setDay({ state: 'loading' })
+    setLoaded(null)
     setGeneration(current => current + 1)
   }
 
   function selectDay(value: string | null) {
-    if (locked || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || value > today))) return
+    if (locked || busy.current || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '0001-01-01' || value > today))) return
     setEdit(null)
     setDeletion(null)
-    setSelected(value === today ? null : value)
+    onSelect(value === today ? null : value)
     setMessage('')
     setError('')
     refresh()
@@ -130,6 +142,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: 
     setError('')
     setMessage('')
     busy.current = true
+    if (!pending) setWriteSelection(selected)
     setSaving(true)
     let sent = false
     try {
