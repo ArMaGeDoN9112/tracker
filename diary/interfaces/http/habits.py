@@ -8,8 +8,8 @@ from pydantic import BaseModel
 
 from diary.application.habit_lifecycle import HabitLifecycles, HabitTransitionInput, ListHabitLifecycles, ScheduleHabitLifecycle
 from diary.application.habits import (
-    AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitQuantity, EditHabitQuantityInput,
-    GetHabitSummary, HabitInput, HabitMarkInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
+    AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitMetadata, EditHabitQuantity, EditHabitQuantityInput,
+    GetHabitSummary, HabitInput, HabitMarkInput, HabitMetadataInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
     ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
 )
 from diary.application.operations import RevisionInput
@@ -23,8 +23,12 @@ class HabitOutput(HabitDefinition):
     created_at: str
 
 
+class HabitCatalogOutput(HabitOutput):
+    revision: int
+
+
 def habit_output(record: HabitRecord) -> HabitOutput:
-    return HabitOutput(**record.model_dump(exclude={"created_at"}), created_at=timestamp(record.created_at))
+    return HabitOutput(**record.model_dump(exclude={"created_at", "revision"}), created_at=timestamp(record.created_at))
 
 
 class HabitMarkOutput(BaseModel):
@@ -78,6 +82,7 @@ def habit_quantity_output(record: HabitQuantity) -> HabitQuantityOutput:
 @dataclass
 class HabitUseCases:
     create: CreateHabit
+    edit_metadata: EditHabitMetadata
     habits: ListHabits
     marks: ListHabitMarks
     set_mark: SetHabitMark
@@ -91,13 +96,19 @@ class HabitUseCases:
 
 
 def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], int]) -> None:
-    @app.get("/api/habits", response_model=list[HabitOutput])
-    def read_habits() -> list[HabitOutput]:
-        return [habit_output(record) for record in use_cases.habits.execute()]
+    @app.get("/api/habits", response_model=list[HabitCatalogOutput])
+    def read_habits() -> list[HabitCatalogOutput]:
+        return [HabitCatalogOutput(**habit_output(record).model_dump(), revision=record.revision)
+                for record in use_cases.habits.execute()]
 
     @app.post("/api/habits", response_model=ReceiptOutput)
     def create_habit(payload: HabitInput) -> ReceiptOutput:
         result = use_cases.create.execute(payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.put("/api/habits/{habit_id}/metadata", response_model=ReceiptOutput)
+    def edit_metadata(habit_id: UUID, payload: HabitMetadataInput) -> ReceiptOutput:
+        result = use_cases.edit_metadata.execute(habit_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())
 
     @app.get("/api/habits/marks", response_model=HabitMarksDayOutput)

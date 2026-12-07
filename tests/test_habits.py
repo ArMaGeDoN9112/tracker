@@ -36,7 +36,10 @@ def test_create_list_and_export_habits(diary):
     assert indexed[ids[0]]["name"] == "Прогулка"
     assert indexed[ids[0]]["unit"] is None
     assert indexed[ids[1]]["unit"] == "страницы"
-    assert client.get("/api/export").json()["habits"] == habits.json()
+    assert all(item["revision"] == 1 for item in habits.json())
+    assert client.get("/api/export").json()["habits"] == [
+        {key: value for key, value in item.items() if key != "revision"} for item in habits.json()
+    ]
 
 
 @pytest.mark.parametrize("changes", [
@@ -354,3 +357,87 @@ def test_summary_counts_only_eligible_moscow_days_and_distinguishes_missing(mark
         assert client.get("/api/habits/summary?" + query).status_code == 422
     client.cookies.clear()
     assert client.get("/api/habits/summary").status_code == 401
+
+
+@pytest.mark.parametrize("kind", ["check", "quantity"])
+def test_habit_metadata_edit_preserves_history_and_replays(diary, kind):
+    client, _ = diary
+    created = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "kind": kind, "name": "Шаги", "description": "Старая подпись",
+        "unit": "шаги" if kind == "quantity" else None,
+    })
+    assert created.status_code == 200, created.text
+    identifier = created.json()["result_id"]
+    day = client.get("/api/habits/marks").json()["day"]
+    values = {"amount": "14.50"} if kind == "quantity" else {"status": "done", "expected_revision": 0}
+    history = "/api/habits/quantities" if kind == "quantity" else "/api/habits/marks"
+    assert client.post(f"/api/habits/{identifier}/{history.rsplit('/',1)[1]}", json={
+        "operation_id": str(uuid4()), "day": day, **values,
+    }).status_code == 200
+    before = client.get(history).json()
+    original = client.get("/api/habits").json()[0]
+    endpoint = f"/api/habits/{identifier}/metadata"
+    edit = {"operation_id": str(uuid4()), "expected_revision": 1, "name": "  Пешая прогулка  ", "description": "  Новый текст  "}
+    for extra in ({"unit": "км"}, {"kind": "check"}, {"name": " "}, {"expected_revision": "1"}):
+        assert client.put(endpoint, json=edit | extra).status_code == 422
+    assert client.put(f"/api/habits/{uuid4()}/metadata", json=edit).status_code == 404
+    first = client.put(endpoint, json=edit)
+    assert first.status_code == 200, first.text
+    result = first.json()
+    assert (result["action"], result["result_id"], result["revision"]) == ("edit_habit_metadata", identifier, 2)
+    assert client.get("/api/habits").json() == [
+        original | {"name": "Пешая прогулка", "description": "Новый текст", "revision": 2}
+    ]
+    stale = client.put(endpoint, json=edit | {"operation_id": str(uuid4())})
+    assert stale.status_code == 409 and stale.json()["code"] == "revision_conflict"
+    assert client.put(endpoint, json=edit | {"description": ""}).json()["code"] == "operation_conflict"
+    second = client.put(endpoint, json=edit | {
+        "operation_id": str(uuid4()), "expected_revision": 2, "description": "",
+    })
+    assert second.json()["revision"] == 3
+    assert client.put(endpoint, json=edit | {"name": "Пешая прогулка"}).json() == result | {"replayed": True}
+    assert client.get(history).json() == before
+    assert client.get("/api/habits/summary").json()["habits"][0]["name"] == "Пешая прогулка"
+    export = client.get("/api/export").json()
+    assert export["habits"] == [
+        {key: value for key, value in original.items() if key != "revision"}
+        | {"name": "Пешая прогулка", "description": ""}
+    ]
+
+
+def test_existing_habit_gets_first_revision_on_migration(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import insert, select
+
+    from diary.infrastructure.database import database_engine, migrate
+    from diary.tables import habit, habit_quantity
+
+    database = tmp_path / "existing-habit.sqlite3"
+    engine = database_engine(database)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
+    identifier, entry_id = str(uuid4()), str(uuid4())
+    try:
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "025_habit_lifecycle")
+            connection.execute(insert(habit).values(
+                id=identifier, name="Старая привычка", kind="quantity", unit="мин",
+                description="Описание", created_at=1792400000000,
+            ))
+            connection.execute(insert(habit_quantity).values(
+                id=entry_id, habit_id=identifier, day="2026-10-19", amount=1700,
+                unit="мин", created_at=1792400000000, revision=2,
+            ))
+        migrate(database)
+        migrate(database)
+        with engine.connect() as connection:
+            row = connection.execute(select(habit)).mappings().one()
+            entry = connection.execute(select(habit_quantity)).mappings().one()
+            assert (row["id"], row["unit"], row["description"], row["revision"]) == (identifier, "мин", "Описание", 1)
+            assert (entry["id"], entry["habit_id"], entry["amount"], entry["revision"]) == (entry_id, identifier, 1700, 2)
+    finally:
+        engine.dispose()

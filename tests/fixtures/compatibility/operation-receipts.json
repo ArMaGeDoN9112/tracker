@@ -989,5 +989,33 @@
       "revision": 3,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/habits/abc4c970-adc5-457c-94cc-5ecf1b1b85af/metadata",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000022",
+      "name": "Прогулка пешком",
+      "description": "Тестовая привычка",
+      "expected_revision": 1
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000022",
+      "action": "edit_habit_metadata",
+      "request_hash": "f20fa453c9c303f47090533e17db4dac0950aabb7375d7570320988d34005e69",
+      "result_id": "abc4c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000022",
+      "action": "edit_habit_metadata",
+      "request_hash": "f20fa453c9c303f47090533e17db4dac0950aabb7375d7570320988d34005e69",
+      "result_id": "abc4c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": 1792400000000
+    }
   }
 ]

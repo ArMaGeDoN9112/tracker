@@ -14,7 +14,7 @@ from diary.application.operations import (
     OperationAction, OperationInput, ReceiptResult, ReceiptStore, RevisionInput, replay_receipt, save_receipt,
 )
 from diary.domain.habits import (
-    HabitDefinition, HabitKind, HabitLifecycleStatus, HabitMark, HabitMarkStatus, HabitQuantity,
+    HabitDefinition, HabitDescription, HabitKind, HabitLifecycleStatus, HabitMark, HabitMarkStatus, HabitMetadata, HabitQuantity,
     HabitRecord, HabitTransition, HabitUnit,
 )
 from diary.domain.precision import hundredths, rate_string
@@ -23,6 +23,10 @@ from diary.domain.time import EPOCH, MOSCOW
 
 class HabitInput(HabitDefinition, OperationInput):
     kind: HabitKind = Field(strict=False)
+
+
+class HabitMetadataInput(HabitMetadata, RevisionInput):
+    description: HabitDescription
 
 
 class HabitStore(Protocol):
@@ -41,6 +45,7 @@ class HabitStore(Protocol):
     def mark_days(self, start: date, end: date) -> list[MarkedHabitDay]: ...
     def quantity_days(self, start: date, end: date) -> list[HabitDay]: ...
     def add(self, record: HabitRecord) -> None: ...
+    def update_metadata(self, record: HabitRecord) -> None: ...
 
 
 class HabitUow(Protocol):
@@ -79,6 +84,36 @@ class CreateHabit:
             record = HabitRecord.model_validate(normalized | {"id": self.new_id(), "created_at": now})
             uow.habits.add(record)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, record.id, 1, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class EditHabitMetadata:
+    uow: HabitUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, habit_id: UUID, payload: HabitMetadataInput) -> ReceiptResult:
+        identifier = str(habit_id)
+        action = OperationAction.EDIT_HABIT_METADATA
+        normalized: dict[str, object] = {
+            "habit_id": identifier, **payload.model_dump(mode="json", exclude={"operation_id"}),
+        }
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            record = uow.habits.get(identifier)
+            if record is None:
+                raise NotFound("Привычка не найдена.")
+            if record.revision != payload.expected_revision:
+                raise RevisionConflict("Карточка привычки уже изменилась. Обновите список и попробуйте ещё раз.")
+            revised = record.model_copy(update={
+                "name": payload.name, "description": payload.description, "revision": record.revision + 1,
+            })
+            uow.habits.update_metadata(revised)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
+                                   revised.id, revised.revision, self.clock())
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)
 

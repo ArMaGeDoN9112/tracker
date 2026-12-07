@@ -29,6 +29,11 @@ class SqliteHabits:
         row = self.connection.execute(select(habit).where(habit.c.id == habit_id)).mappings().one_or_none()
         return HabitRecord.model_validate(row) if row is not None else None
 
+    def update_metadata(self, record: HabitRecord) -> None:
+        self.connection.execute(update(habit).where(habit.c.id == record.id).values(
+            name=record.name, description=record.description, revision=record.revision,
+        ))
+
     def latest_transition(self, habit_id: str, day: date | None = None) -> HabitTransition | None:
         query = select(habit_transition).where(habit_transition.c.habit_id == habit_id)
         if day is not None:

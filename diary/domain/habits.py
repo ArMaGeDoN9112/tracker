@@ -15,11 +15,14 @@ HabitUnit = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 HabitDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
-class HabitDefinition(BaseModel):
+class HabitMetadata(BaseModel):
     name: HabitName
+    description: HabitDescription = ""
+
+
+class HabitDefinition(HabitMetadata):
     kind: HabitKind
     unit: HabitUnit | None = None
-    description: HabitDescription = ""
 
     @model_validator(mode="after")
     def unit_matches_kind(self) -> Self:
@@ -31,6 +34,7 @@ class HabitDefinition(BaseModel):
 class HabitRecord(HabitDefinition):
     id: str
     created_at: int
+    revision: int = Field(default=1, ge=1)
 
 
 class HabitLifecycleStatus(StrEnum):

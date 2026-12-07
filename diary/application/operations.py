@@ -18,6 +18,7 @@ class OperationAction(StrEnum):
     EDIT_BOOK_METADATA = "edit_book_metadata"
     SET_BOOK_STATUS = "set_book_status"
     CREATE_HABIT = "create_habit"
+    EDIT_HABIT_METADATA = "edit_habit_metadata"
     PLAN_HABIT_TRANSITION = "plan_habit_transition"
     SET_HABIT_MARK = "set_habit_mark"
     ADD_HABIT_QUANTITY = "add_habit_quantity"

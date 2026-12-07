@@ -93,6 +93,10 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         "operation_id": str(uuid4()), "day": marks_day, "amount": "12",
     })
     assert saved_quantity.status_code == 200
+    habit_metadata_path = f"/api/habits/{quantity_habit}/metadata"
+    habit_metadata = {"operation_id": str(uuid4()), "expected_revision": 1,
+                      "name": "Чтение утром", "description": "Сохранённая подпись"}
+    assert client.put(habit_metadata_path, json=habit_metadata).status_code == 200
     quantity_id = saved_quantity.json()["result_id"]
     assert client.put(f"/api/habits/{quantity_habit}/quantities/{quantity_id}", json={
         "operation_id": str(uuid4()), "expected_revision": 1, "amount": "14",
@@ -142,6 +146,13 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert replay.status_code == 200
         assert replay.json()["replayed"] is True
         assert restored.put(lifecycle_path, json=lifecycle).json()["replayed"] is True
+        assert restored.get("/api/habits").json() == [
+            item | {"revision": 2 if item["id"] == quantity_habit else 1} for item in expected["habits"]
+        ]
+        assert restored.put(habit_metadata_path, json=habit_metadata).json()["replayed"] is True
+        assert restored.put(habit_metadata_path, json=habit_metadata | {
+            "operation_id": str(uuid4()),
+        }).json()["code"] == "revision_conflict"
         assert restored.get("/api/books").json() == [item | {"revision": 2} for item in expected["books"]]
         assert restored.put(book_status_url, json=book_status).json()["replayed"] is True
         assert restored.post("/api/books", json=book).json()["replayed"] is True
@@ -163,7 +174,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "025_habit_lifecycle"
+    assert manifest["schema_version"] == "026_habit_revision"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

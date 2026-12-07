@@ -113,7 +113,7 @@ water_settings = table(
 
 habit = table(
     "habit", column("id", Text), column("name", Text), column("kind", Text),
-    column("unit", Text), column("description", Text), column("created_at", BigInteger),
+    column("unit", Text), column("description", Text), column("created_at", BigInteger), column("revision", BigInteger),
 )
 
 habit_transition = table(
