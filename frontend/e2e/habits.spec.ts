@@ -395,6 +395,35 @@ test('shows exact quantity totals in the period and does not substitute zero aft
   await expect(row.getByText('Выполнено: 0', { exact: true })).toBeVisible()
 })
 
+test('keeps habit summary counts and daily input with a previous API response', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addQuantityHabit(page)
+  const name = await habit.locator('strong').innerText()
+  const day = page.getByRole('list', { name: 'Список привычек на день' }).getByRole('listitem').filter({ hasText: name })
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const row = summary.getByRole('list', { name: 'Итоги по привычкам' }).getByRole('listitem').filter({ hasText: name })
+
+  await page.route('**/api/habits/summary?*', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    for (const item of json.habits) delete item.quantity_totals
+    await route.fulfill({ response, json })
+  })
+
+  await summary.getByRole('button', { name: 'Сводка привычек' }).click()
+  await expect(row.getByText('Выполнено: 0', { exact: true })).toBeVisible()
+  await expect(row.getByText('Нет записи: 1', { exact: true })).toBeVisible()
+  await row.getByText('По дням', { exact: true }).click()
+  await expect(row.getByRole('button', { name: /^Открыть день привычки/ })).toBeEnabled()
+  await expect(row.getByText(/^За период/)).toHaveCount(0)
+
+  await day.getByLabel('Количество (страниц)', { exact: true }).fill('1,25')
+  await day.getByRole('button', { name: 'Записать количество' }).click()
+  await expect(row.getByText('Выполнено: 1', { exact: true })).toBeVisible()
+  await expect(row.getByText('Нет записи: 0', { exact: true })).toBeVisible()
+  await expect(row.getByText(/^За период/)).toHaveCount(0)
+})
+
 test('opens a Moscow day from the habit summary without writing or dropping a pending mark', async ({ page }, testInfo) => {
   await openHabits(page)
   const habit = await addCheck(page)
