@@ -709,6 +709,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-habit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .reading-habit-actions button,.reading-period button { min-height:44px; }
 .reading-period { margin-top:8px; }
+.reading-period .habit-summary-days>li { align-items:center; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
 .reading-habit .panel-link { display:inline-flex; align-items:center; min-height:44px; margin:0; }
 

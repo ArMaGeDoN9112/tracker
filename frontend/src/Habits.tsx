@@ -115,6 +115,15 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     }
   }
 
+  function openReadingDay(day: string) {
+    if (dayLocked || !today || day > today) return false
+    if (day !== selectedDay) {
+      quantity.cancelEdit()
+      selectDay(day)
+    }
+    return true
+  }
+
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
       <h2 id="habit-list-heading">Мои привычки</h2>
@@ -133,7 +142,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
       </div>}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
-        csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks} />}
+        csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
+        dayLocked={dayLocked || !today} openDay={openReadingDay} />}
       {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`} />}
       {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
       {marks.state === 'error' && <>

@@ -11,7 +11,9 @@ type Result = { key: string; data: ReadingPeriod } | { key: string; data: null }
 const formatDate = (date: string) => date.split('-').reverse().join('.')
 const pages = (total: number) => total.toLocaleString('ru-RU')
 
-export function ReadingSummary({ day, version }: { day: string; version: string }) {
+export function ReadingSummary({ day, version, dayLocked, openDay }: {
+  day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
+}) {
   const [open, setOpen] = useState(false)
   const [duration, setDuration] = useState(7)
   const [attempt, setAttempt] = useState(0)
@@ -69,7 +71,10 @@ export function ReadingSummary({ day, version }: { day: string; version: string 
             <summary>Чтение по дням</summary>
             <ul className="habit-summary-days" aria-label="Дни чтения">
               {current.data.days.map(entry => <li key={entry.day} data-state={entry.status}>
-                <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
+                <button type="button" disabled={dayLocked} aria-label={`Открыть день чтения ${formatDate(entry.day)}`}
+                  onClick={() => { if (openDay(entry.day)) setOpen(false) }}>
+                  <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
+                </button>
                 <span>{entry.status === 'done' ? `${pages(entry.pages)} стр.` : entry.status === 'not_done' ? 'Пропуск' : 'Нет записи'}</span>
               </li>)}
             </ul>

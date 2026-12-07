@@ -337,6 +337,59 @@ test('shows reading for 7 and 30 days and refreshes the summary after changes', 
   await expect(summary.locator(`time[datetime="2001-${month}-02"]`).first()).toBeVisible()
 })
 
+test('opens a Moscow day from the reading summary without writing', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const month = testInfo.project.name === 'phone' ? '08' : '04'
+  const readingDay = `2002-${month}-03`
+  const end = `2002-${month}-06`
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(readingDay)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('16')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 16 стр.`, { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  const summaryToggle = card.getByRole('button', { name: 'Сводка чтения', exact: true })
+  await dayPicker.fill(end)
+  await summaryToggle.click()
+  await card.getByText('Чтение по дням', { exact: true }).click()
+  const dateButton = card.getByRole('button', { name: `Открыть день чтения 03.${month}.2002` })
+
+  // An unconfirmed write stays on its original day and doesn't allow a date jump.
+  await page.route('**/api/reading/skip', async route => {
+    if (route.request().method() === 'POST') await route.abort('failed')
+    else await route.continue()
+  }, { times: 1 })
+  await card.getByRole('button', { name: 'Не читал', exact: true }).click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(dateButton).toBeDisabled()
+  await expect(dayPicker).toHaveValue(end)
+  await card.getByRole('button', { name: 'Повторить отметку чтения' }).click()
+  await expect(card.getByText('Пропуски: 1', { exact: true })).toBeVisible()
+  await card.getByText('Чтение по дням', { exact: true }).click()
+  await expect(dateButton).toBeEnabled()
+
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') {
+      writes.push(request.method() + ' ' + new URL(request.url()).pathname)
+    }
+  })
+  if (testInfo.project.name === 'phone') await dateButton.tap()
+  else { await dateButton.focus(); await dateButton.press('Enter') }
+  await expect(dayPicker).toHaveValue(readingDay)
+  await expect(summaryToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(card.getByRole('heading', { name: 'Чтение' })).toBeFocused()
+  await expect(card.getByRole('status')).toHaveText('Выполнено · 16 стр.')
+  await card.getByRole('link', { name: 'Открыть книги', exact: true }).click()
+  await expect(page.getByLabel('День чтения по Москве', { exact: true })).toHaveValue(readingDay)
+  await expect(totals(page).getByText(`${book}: 16 стр.`, { exact: true })).toBeVisible()
+  expect(writes).toEqual([])
+})
+
 test('changes a book status with safe retry and retains its recorded pages', async ({ page }) => {
   await openBooks(page)
   const book = await newBook(page)

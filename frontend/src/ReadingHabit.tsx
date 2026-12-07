@@ -6,8 +6,9 @@ type ReadingTotal = { day: string; total_pages: number; status: 'done' | 'not_do
 type SkipWrite = { operation_id: string; day: string; skipped: boolean; expected_revision: number }
 type State = { key: string; kind: 'error' } | { key: string; kind: 'ready'; data: ReadingTotal }
 
-export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, openBooks }: {
+export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, openBooks, dayLocked, openDay }: {
   day: string; refreshVersion: number; csrfToken: () => Promise<string>
+  dayLocked: boolean; openDay: (day: string) => boolean
   onLockChange: (locked: boolean) => void; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const [result, setResult] = useState<State | null>(null)
@@ -16,6 +17,7 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<{ day: string; text: string } | null>(null)
   const busy = useRef(false)
+  const heading = useRef<HTMLHeadingElement>(null)
   const key = `${day}/${refreshVersion}/${retry}`
   const current = result?.key === key ? result : null
 
@@ -74,7 +76,7 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
   }
 
   return <section className="reading-habit" aria-labelledby="reading-habit-heading">
-    <h3 id="reading-habit-heading">Чтение</h3>
+    <h3 id="reading-habit-heading" ref={heading} tabIndex={-1}>Чтение</h3>
     {!current && <p role="status">Загружаем итог чтения…</p>}
     {current?.kind === 'error' && <>
       <p className="error" role="alert">Не удалось загрузить итог чтения.</p>
@@ -96,6 +98,10 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
           })}>{current.data.status === 'no_record' ? 'Не читал' : 'Снять отметку чтения'}</button>}
       <a className="panel-link" href="?section=books" onClick={openBooks}>Открыть книги</a>
     </div>
-    <ReadingSummary day={day} version={key} />
+    <ReadingSummary day={day} version={key} dayLocked={dayLocked} openDay={nextDay => {
+      if (!openDay(nextDay)) return false
+      heading.current?.focus()
+      return true
+    }} />
   </section>
 }
