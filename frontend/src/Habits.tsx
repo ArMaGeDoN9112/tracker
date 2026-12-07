@@ -16,6 +16,8 @@ type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; creat
 type HabitCreate = HabitDraft & { operation_id: string }
 type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
 
+const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
+
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
 export function Habits({ csrfToken, openBooks, trackingDate }: {
@@ -25,6 +27,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [metadataResult, setMetadataResult] = useState<'saved' | 'conflict' | 'missing' | null>(null)
+  const [search, setSearch] = useState('')
+  const searchField = useRef<HTMLInputElement>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
   const [readingVersion, setReadingVersion] = useState(0)
@@ -50,6 +54,16 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
   const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
+  const query = searchKey(search)
+  const searchLocked = editingId !== null || quantity.saving || quantity.pending !== null
+  const nonArchived = list.state === 'ready'
+    ? list.habits.filter(habit => stateById.get(habit.id)?.status !== 'archived') : []
+  const matches = (habit: Habit) => !query || searchKey(habit.name).includes(query)
+  const visibleHabits = list.state === 'ready' ? list.habits.filter(habit => {
+    if (habit.id === editingId || habit.id === quantity.pending?.habitId) return true
+    if (stateById.get(habit.id)?.status === 'archived') return showArchived
+    return matches(habit)
+  }) : []
 
   useEffect(() => {
     const controller = new AbortController()
@@ -176,6 +190,17 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </>}
       {lifecycle.error && <p role="alert" className="error">{lifecycle.error}</p>}
       {lifecycle.pending && <button type="button" disabled={lifecycle.saving} onClick={lifecycle.retry}>Повторить изменение состояния</button>}
+      {hasHabits && (nonArchived.length > 0 || search) && <div>
+        <label htmlFor="habit-search">Поиск привычки по названию</label>
+        <input id="habit-search" ref={searchField} type="search" autoComplete="off" value={search}
+          disabled={searchLocked} onChange={event => setSearch(event.currentTarget.value)} />
+        {search && <button type="button" disabled={searchLocked} onClick={() => {
+          setSearch('')
+          searchField.current?.focus()
+        }}>Очистить поиск</button>}
+      </div>}
+      {query && list.state === 'ready' && !nonArchived.some(matches) &&
+        <p role="status" className="muted">Среди привычек вне архива ничего не найдено.</p>}
       {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
       {metadataResult === 'saved' && <p role="status">Карточка привычки сохранена.</p>}
@@ -190,10 +215,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </>}
       {list.state === 'ready' && (list.habits.length === 0
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
-        : <ul className="habit-list" aria-label="Список привычек на день">
-          {list.habits.map(habit => {
+        : visibleHabits.length > 0 && <ul className="habit-list" aria-label="Список привычек на день">
+          {visibleHabits.map(habit => {
             const entry = stateById.get(habit.id)
-            if (entry?.status === 'archived' && !showArchived && editingId !== habit.id) return null
             const inactive = entry?.status === 'paused' || entry?.status === 'archived'
             const createdDay = localMinute(habit.created_at).slice(0, 10)
             const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day

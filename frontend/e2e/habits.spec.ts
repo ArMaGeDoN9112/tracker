@@ -693,3 +693,50 @@ test('older habits list without card revisions still allows daily marks', async 
   await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
   await expect(habit.getByRole('status')).toHaveText('Выполнено')
 })
+
+test('finds habits by part of their name without changing the selected day or reading card', async ({ page }) => {
+  await openHabits(page)
+  const suffix = randomUUID().slice(0, 8)
+  const walk = `Утренняя прогулка ${suffix}`
+  const stretch = `Утренняя разминка ${suffix}`
+  for (const title of [walk, stretch]) {
+    await page.getByLabel('Название', { exact: true }).fill(title)
+    await page.getByRole('button', { name: 'Добавить привычку' }).click()
+    await expect(page.getByText(title, { exact: true })).toBeVisible()
+  }
+  const cards = page.getByRole('list', { name: 'Список привычек на день' })
+  const walking = cards.getByRole('listitem').filter({ hasText: walk })
+  const reading = page.getByRole('region', { name: 'Чтение', exact: true })
+  const readingStatusLine = reading.locator(':scope > [role=status]')
+  const search = page.getByRole('searchbox', { name: 'Поиск привычки по названию' })
+  const date = page.getByLabel('День по Москве:')
+  const day = await date.inputValue()
+  await expect(readingStatusLine).toBeVisible()
+  const readingStatus = await readingStatusLine.innerText()
+
+  await search.fill(`  ГУЛКА ${suffix.toUpperCase()}  `)
+  await expect(walking).toBeVisible()
+  await expect(cards.getByText(stretch, { exact: true })).toHaveCount(0)
+  await expect(date).toHaveValue(day)
+  await expect(readingStatusLine).toHaveText(readingStatus)
+
+  await walking.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(walking.getByRole('status')).toHaveText('Выполнено')
+  const edit = walking.getByRole('button', { name: `Изменить карточку: ${walk}` })
+  await edit.click()
+  await expect(search).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Очистить поиск', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Отменить правку' }).click()
+  await expect(search).toBeEnabled()
+
+  await search.fill(`несовпадающий запрос ${suffix}`)
+  await expect(page.getByText('Среди привычек вне архива ничего не найдено.')).toBeVisible()
+  await expect(walking).toHaveCount(0)
+  await expect(readingStatusLine).toHaveText(readingStatus)
+  await page.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await expect(walking.getByRole('status')).toHaveText('Выполнено')
+  await expect(cards.getByText(stretch, { exact: true })).toBeVisible()
+  await expect(date).toHaveValue(day)
+})
