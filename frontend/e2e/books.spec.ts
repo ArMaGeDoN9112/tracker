@@ -236,3 +236,49 @@ test('distinguishes an empty filter result from an empty catalog', async ({ page
   await expect(view.getByText('Только одна книга', { exact: true })).toBeVisible()
   await expect(view.getByText('Нет книг с таким статусом.', { exact: true })).toHaveCount(0)
 })
+
+test('searches titles and authors in Cyrillic and combines search with the catalog status', async ({ page }) => {
+  await page.goto('/?section=books')
+  await login(page)
+  const unique = randomUUID().slice(0, 8)
+  const forest = `Зелёный лес ${unique}`
+  const river = `Широкая река ${unique}`
+  const author = `Семён Берёзкин ${unique}`
+  const view = catalog(page)
+  const search = view.getByRole('searchbox', { name: 'Поиск по названию или автору' })
+  const filter = view.getByLabel('Фильтр по статусу')
+  const add = page.getByRole('button', { name: 'Добавить книгу', exact: true })
+  for (const [name, status] of [[forest, 'reading'], [river, 'paused']]) {
+    await title(page).fill(name)
+    await page.getByLabel('Автор', { exact: true }).fill(author)
+    await page.getByLabel('Статус', { exact: true }).selectOption(status)
+    await add.click()
+    await expect(view.getByText(name, { exact: true })).toBeVisible()
+  }
+  let bookRequests = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/books') bookRequests++
+  })
+  await search.fill(`  ЗЕЛЁНЫЙ ЛЕС ${unique.toUpperCase()}  `)
+  await expect(view.getByText(forest, { exact: true })).toBeVisible()
+  await expect(view.getByText(river, { exact: true })).toHaveCount(0)
+  await search.fill(`БЕРЁЗКИН ${unique.toUpperCase()}`)
+  await expect(view.getByText(forest, { exact: true })).toBeVisible()
+  await expect(view.getByText(river, { exact: true })).toBeVisible()
+  await filter.selectOption('paused')
+  await expect(view.getByText(forest, { exact: true })).toHaveCount(0)
+  await expect(view.getByText(river, { exact: true })).toBeVisible()
+  await search.fill(`ЗЕЛЁНЫЙ ЛЕС ${unique}`)
+  await expect(view.getByText('Книги не найдены.', { exact: true })).toBeVisible()
+  await expect(view.getByRole('list', { name: 'Список книг' })).toHaveCount(0)
+  await page.getByLabel('Книга', { exact: true }).selectOption({ label: `${forest} · ${author}` })
+  await view.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(filter).toHaveValue('paused')
+  await expect(view.getByText(river, { exact: true })).toBeVisible()
+  await filter.selectOption('all')
+  await expect(view.getByText(forest, { exact: true })).toBeVisible()
+  expect(bookRequests).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

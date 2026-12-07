@@ -23,6 +23,8 @@ type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind:
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
 
+const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
+
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
 function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
@@ -41,6 +43,8 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
+  const [search, setSearch] = useState('')
+  const searchField = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<BookDraft>(empty)
   const [pending, setPending] = useState<BookRequest | null>(null)
   const [saving, setSaving] = useState(false)
@@ -53,9 +57,11 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [error, setError] = useState('')
   const busy = useRef(false)
   const books = catalog.state === 'ready' ? catalog.books : null
-  const visibleBooks = statusFilter === 'all' ? books : books?.filter(
-    book => book.status === statusFilter || book.id === editDraft?.bookId,
-  )
+  const query = searchKey(search)
+  const visibleBooks = books?.filter(book => book.id === editDraft?.bookId || (
+    (statusFilter === 'all' || book.status === statusFilter)
+    && (!query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query))
+  ))
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
 
@@ -232,6 +238,13 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
           <button type="button" onClick={stats.refresh}>Повторить загрузку статистики</button>
         </>}
         {books && books.length > 0 && <div>
+          <label htmlFor="book-search">Поиск по названию или автору</label>
+          <input id="book-search" ref={searchField} type="search" autoComplete="off" value={search}
+            disabled={editDraft !== null} onChange={event => setSearch(event.currentTarget.value)} />
+          {search && <button type="button" disabled={editDraft !== null} onClick={() => {
+            setSearch('')
+            searchField.current?.focus()
+          }}>Очистить поиск</button>}
           <label htmlFor="book-status-filter">Фильтр по статусу</label>
           <select id="book-status-filter" value={statusFilter} disabled={editDraft !== null}
             onChange={event => setStatusFilter(event.currentTarget.value as BookStatusFilter)}>
@@ -242,7 +255,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
         {books && visibleBooks && (books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
           : visibleBooks.length === 0
-            ? <p role="status" className="muted">Нет книг с таким статусом.</p>
+            ? <p role="status" className="muted">{query ? 'Книги не найдены.' : 'Нет книг с таким статусом.'}</p>
             : <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
