@@ -162,7 +162,11 @@ function App() {
       <h1 id="title" ref={heading} tabIndex={-1}>{login ? ({ diary: 'Ввод сахара', charts: 'Аналитика сахара', basal: 'База', nutrition: 'Ввод питания', 'nutrition-summary': 'Аналитика питания', catalog: 'Каталог еды', calendar: 'Календарь', habits: 'Привычки', books: 'Книги', settings: 'Настройки' }[route.section]) : 'Вход в дневник'}</h1>
       {login && <p className="page-description">{{ diary: 'Измерения, подколки и контекст события.', charts: 'От общей картины — к записям выбранного дня.', basal: 'Суточное расписание и временные изменения.', nutrition: 'Приёмы пищи, продукты и вода.', 'nutrition-summary': 'Итоги периода, приёмы пищи и вода.', catalog: 'Ваши продукты, их состав и порции.', calendar: 'Сахар, питание и вода — целостная картина дня.', habits: 'Добавляйте действия, которые хотите отслеживать.', books: 'Сохраняйте книги и их текущий статус.', settings: 'Приватное пространство для ваших данных.' }[route.section]}</p>}
       </div>
-      {login && route.section === 'calendar' && <div className="page-actions"><button className="primary-action" onClick={() => navigate({ ...route, section: 'diary' })}>+ Записать сахар</button><button onClick={() => navigate({ ...route, section: 'nutrition' })}>+ Добавить еду</button></div>}
+      {login && route.section === 'calendar' && <div className="page-actions">
+        <button className="primary-action" onClick={() => navigate({ ...route, section: 'diary' })}>+ Записать сахар</button>
+        <button onClick={() => navigate({ ...route, section: 'nutrition' })}>+ Добавить еду</button>
+        <button type="button" onClick={() => navigate({ ...route, section: 'habits', day: '' })}>К привычкам</button>
+      </div>}
       </div>
       {loading ? <p role="status">Проверяем вход…</p> : login ? <>
         <nav className="main-nav" aria-label="Разделы">
