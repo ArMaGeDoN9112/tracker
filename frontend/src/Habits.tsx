@@ -30,6 +30,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [pending, setPending] = useState<HabitCreate | null>(null)
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
+  const listHeading = useRef<HTMLHeadingElement>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -115,7 +116,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     }
   }
 
-  function openReadingDay(day: string) {
+  function openSummaryDay(day: string) {
     if (dayLocked || !today || day > today) return false
     if (day !== selectedDay) {
       quantity.cancelEdit()
@@ -126,7 +127,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
 
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
-      <h2 id="habit-list-heading">Мои привычки</h2>
+      <h2 id="habit-list-heading" ref={listHeading} tabIndex={-1}>Мои привычки</h2>
       {today && <div className="habit-day" role="group" aria-label="День привычек">
         <label htmlFor="habit-day">День по Москве:</label>
         <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
@@ -143,8 +144,14 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </div>}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
-        dayLocked={dayLocked || !today} openDay={openReadingDay} />}
-      {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`} />}
+        dayLocked={dayLocked || !today} openDay={openSummaryDay} />}
+      {hasHabits && selectedDay && <HabitSummary day={selectedDay}
+        version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
+        dayLocked={dayLocked || !today} openDay={day => {
+          if (!openSummaryDay(day)) return false
+          listHeading.current?.focus()
+          return true
+        }} />}
       {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
       {marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>

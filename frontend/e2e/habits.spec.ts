@@ -315,6 +315,66 @@ test('shows separate habit summary states and refreshes the selected period afte
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('opens a Moscow day from the habit summary without writing or dropping a pending mark', async ({ page }, testInfo) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  const name = await habit.locator('strong').innerText()
+  const daily = page.getByRole('list', { name: 'Список привычек на день' }).getByRole('listitem').filter({ hasText: name })
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const startDay = await dayPicker.inputValue()
+  const previous = new Date(`${startDay}T12:00:00Z`)
+  previous.setUTCDate(previous.getUTCDate() - 1)
+  const historicalDay = previous.toISOString().slice(0, 10)
+  const displayDay = historicalDay.split('-').reverse().join('.')
+  previous.setUTCDate(previous.getUTCDate() - 5)
+  const start = previous.toISOString().slice(0, 10)
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек' })
+  const date = summary.getByRole('button', { name: `Открыть день привычки ${displayDay}` })
+
+  // Seed the summary response only: a just-created habit has no previous-day rows.
+  await page.route('**/api/habits/summary?*', route => route.fulfill({ json: {
+    start, end: startDay, habits: [{
+      habit_id: 'summary-fixture', name, kind: 'check', done: 0, not_done: 0, no_record: 1,
+      days: [{ day: historicalDay, status: 'no_record' }],
+    }],
+  } }))
+  await toggle.click()
+  await summary.getByText('По дням', { exact: true }).click()
+  await expect(date).toBeEnabled()
+  await expect(date.locator('time')).toHaveAttribute('datetime', historicalDay)
+
+  await page.route(/\/api\/habits\/[^/]+\/marks$/, route => route.abort('failed'), { times: 1 })
+  await daily.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  const retry = page.getByRole('button', { name: 'Повторить отметку' })
+  await expect(retry).toBeVisible()
+  await expect(date).toBeDisabled()
+  await expect(dayPicker).toHaveValue(startDay)
+  await retry.click()
+  await expect(daily.getByRole('status')).toHaveText('Выполнено')
+  const details = summary.locator('details')
+  if (await details.getAttribute('open') === null) await summary.getByText('По дням', { exact: true }).click()
+  await expect(date).toBeEnabled()
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
+  })
+  const read = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/habits/marks' && url.searchParams.get('day') === historicalDay
+  })
+  if (testInfo.project.name === 'phone') await date.tap()
+  else await date.press('Enter')
+  await read
+  await expect(dayPicker).toHaveValue(historicalDay)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('heading', { name: 'Мои привычки' })).toBeFocused()
+  await expect(daily.getByText('В этот день привычки ещё не было.', { exact: true })).toBeVisible()
+  expect(writes).toEqual([])
+})
+
 test('schedules and cancels a pause, repeating the exact write if its reply was lost', async ({ page }) => {
   await openHabits(page)
   const name = `Пауза ${randomUUID().slice(0, 8)}`

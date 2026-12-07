@@ -692,7 +692,8 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-summary-list>li { padding:8px 0; border-top:1px solid var(--border); }
 .habit-summary-counts,.habit-summary-days { display:flex; flex-wrap:wrap; gap:8px 12px; }
 .habit-summary-counts,.habit-summary-days { font-size:.875rem; }
-.habit-summary-days>li { display:flex; flex-wrap:wrap; gap:4px; padding:4px 6px; border:1px solid var(--border); border-radius:6px; }
+.habit-summary-days>li { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px 6px; border:1px solid var(--border); border-radius:6px; }
+.habit-summary-days button { min-width:44px; min-height:44px; }
 .habit-summary-symbol { font-weight:700; }
 
 .reading-log { margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
@@ -709,7 +710,6 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-habit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .reading-habit-actions button,.reading-period button { min-height:44px; }
 .reading-period { margin-top:8px; }
-.reading-period .habit-summary-days>li { align-items:center; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
 .reading-habit .panel-link { display:inline-flex; align-items:center; min-height:44px; margin:0; }
 

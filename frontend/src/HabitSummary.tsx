@@ -19,7 +19,9 @@ function displayDate(day: string) {
   return day.split('-').reverse().join('.')
 }
 
-export function HabitSummary({ day, version }: { day: string; version: string }) {
+export function HabitSummary({ day, version, dayLocked, openDay }: {
+  day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
+}) {
   const [open, setOpen] = useState(false)
   const [days, setDays] = useState(7)
   const [attempt, setAttempt] = useState(0)
@@ -80,7 +82,10 @@ export function HabitSummary({ day, version }: { day: string; version: string })
                   <summary>По дням</summary>
                   <ul className="habit-summary-days" aria-label={`Дни: ${item.name}`}>
                     {item.days.map(date => <li key={date.day} data-state={date.status}>
-                      <time dateTime={date.day}>{displayDate(date.day).slice(0, 5)}</time>
+                      <button type="button" disabled={dayLocked} aria-label={`Открыть день привычки ${displayDate(date.day)}`}
+                        onClick={() => { if (openDay(date.day)) setOpen(false) }}>
+                        <time dateTime={date.day}>{displayDate(date.day).slice(0, 5)}</time>
+                      </button>
                       <span className="habit-summary-symbol" aria-hidden="true">{labels[date.status].mark}</span>
                       <span>{labels[date.status].text}</span>
                     </li>)}
