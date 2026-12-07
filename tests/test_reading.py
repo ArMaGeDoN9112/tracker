@@ -254,3 +254,48 @@ def test_reading_summary_validates_range_and_requires_session(diary):
     assert len(early.json()["days"]) == 2
     client.cookies.clear()
     assert client.get(path).status_code == 401
+
+
+def test_book_reading_stats_sum_active_entries_and_use_latest_moscow_day(diary):
+    client, _ = diary
+    path = f"{URL}/book-stats"
+    saved = client.post("/api/books", json={
+        "operation_id": str(uuid4()), "title": "Синтетическое издание",
+        "author": "Тестовый автор", "status": "reading", "total_pages": 10,
+    })
+    assert saved.status_code == 200
+    first = saved.json()["result_id"]
+    second = create_book(client, "Другая книга")
+    create_book(client, "Нет записей")
+    old, latest = "2021-01-03", "2021-01-08"
+    assert client.get(path).json() == []
+    newest = client.post(URL, json=reading(first, latest, 8))
+    assert newest.status_code == 200
+    earlier = reading(first, old, 9)
+    assert client.post(URL, json=earlier).status_code == 200
+    assert client.post(URL, json=earlier).json()["replayed"] is True
+    second_entry = client.post(URL, json=reading(second, old, 4))
+    assert second_entry.status_code == 200
+    assert client.post(f"{URL}/skip", json={
+        "operation_id": str(uuid4()), "day": "2021-01-09", "skipped": True, "expected_revision": 0,
+    }).status_code == 200
+
+    def stats():
+        response = client.get(path)
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        return {r["book_id"]: (r["pages"], r["last_read_day"]) for r in response.json()}
+
+    assert stats() == {first: (17, latest), second: (4, old)}
+    newest_path = f"{URL}/{newest.json()['result_id']}"
+    assert client.put(newest_path, json={"operation_id": str(uuid4()), "pages": 7, "expected_revision": 1}).status_code == 200
+    assert stats() == {first: (16, latest), second: (4, old)}
+    assert client.post(f"{newest_path}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": 2,
+    }).status_code == 200
+    assert stats() == {first: (9, old), second: (4, old)}
+    assert client.post(f"{URL}/{second_entry.json()['result_id']}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": 1,
+    }).status_code == 200
+    assert stats() == {first: (9, old)}
+    client.cookies.clear()
+    assert client.get(path).status_code == 401

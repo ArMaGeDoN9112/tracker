@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog } from './ReadingLog'
+import { useBookReadingStats } from './useBookReadingStats'
 
 const statuses = {
   want_to_read: 'Хочу прочитать',
@@ -49,6 +50,9 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const busy = useRef(false)
+  const books = catalog.state === 'ready' ? catalog.books : null
+  const stats = useBookReadingStats(active && Boolean(books?.length))
+  const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
 
   useEffect(() => {
     if (!active) return
@@ -188,7 +192,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   }
 
   return <>
-    <ReadingLog active={active} books={catalog.state === 'ready' ? catalog.books : null} csrfToken={csrfToken} />
+    <ReadingLog active={active} books={books} csrfToken={csrfToken} onEntriesChanged={stats.refresh} />
     {active && <div className="book-layout">
       <section aria-labelledby="book-create-heading">
         <h2 id="book-create-heading">Новая книга</h2>
@@ -217,13 +221,24 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
           <p role="alert" className="error">Не удалось загрузить список книг.</p>
           <button type="button" onClick={refresh}>Повторить загрузку книг</button>
         </>}
+        {books && books.length > 0 && stats.load.state === 'loading' && <p role="status">Загружаем статистику книг…</p>}
+        {books && books.length > 0 && stats.load.state === 'error' && <>
+          <p role="alert" className="error">Не удалось загрузить статистику книг.</p>
+          <button type="button" onClick={stats.refresh}>Повторить загрузку статистики</button>
+        </>}
         {catalog.state === 'ready' && (catalog.books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
           : <ul className="book-list" aria-label="Список книг">
-            {catalog.books.map(book => <li key={book.id}>
+            {catalog.books.map(book => {
+              const reading = byBook?.get(book.id)
+              return <li key={book.id}>
               <strong>{book.title}</strong>
               <span>{book.author}</span>
               <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
+              {byBook && (reading ? <span className="muted">
+                Записано: {reading.pages.toLocaleString('ru-RU')} стр. · Последнее чтение: {' '}
+                <time dateTime={reading.last_read_day}>{reading.last_read_day.split('-').reverse().join('.')}</time>
+              </span> : <span className="muted">Нет записей чтения</span>)}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
                   <fieldset disabled={savingEdit || editPending !== null}>
@@ -254,7 +269,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
                     disabled={saving || savingEdit || pending !== null || editPending !== null}
                     onClick={() => openEdit(book, 'metadata')}>Изменить карточку</button>
                 </div>}
-            </li>)}
+            </li>})}
           </ul>)}
       </section>
     </div>}

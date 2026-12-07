@@ -21,8 +21,8 @@ const pagesError = 'Введите положительное целое чис�
 
 const format = (pages: number) => pages.toLocaleString('ru-RU')
 
-export function ReadingLog({ active, books, csrfToken }: {
-  active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>
+export function ReadingLog({ active, books, csrfToken, onEntriesChanged }: {
+  active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
 }) {
   const [day, setDay] = useState<LoadState>({ state: 'loading' })
   const [selected, setSelected] = useState<string | null>(null)
@@ -137,6 +137,7 @@ export function ReadingLog({ active, books, csrfToken }: {
           setMessage('Страницы записаны.')
         }
         refresh()
+        onEntriesChanged()
         return
       }
       if ([400, 403, 404, 409, 413, 422].includes(response.status)) {
@@ -146,6 +147,7 @@ export function ReadingLog({ active, books, csrfToken }: {
           setEdit(null)
           setDeletion(null)
           refresh()
+          onEntriesChanged()
         }
         setError(details?.message ?? 'Не удалось сохранить страницы.')
         return

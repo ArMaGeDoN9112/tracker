@@ -35,6 +35,10 @@ class ReadingBookTotal(BaseModel):
     pages: int
 
 
+class BookReadingStats(ReadingBookTotal):
+    last_read_day: date
+
+
 class ReadingDay(BaseModel):
     day: date
     entries: list[ReadingEntry]
@@ -68,6 +72,7 @@ class ReadingStore(Protocol):
     def entries(self, day: date) -> list[ReadingEntry]: ...
     def page_days(self, start: date, end: date) -> list[ReadingPageDay]: ...
     def skipped_days(self, start: date, end: date) -> set[date]: ...
+    def book_stats(self) -> list[BookReadingStats]: ...
     def add(self, entry: ReadingEntry) -> None: ...
     def get(self, entry_id: str) -> ReadingEntry | None: ...
     def update(self, entry: ReadingEntry) -> None: ...
@@ -116,6 +121,15 @@ class ListReadingDay:
             skip_revision=skip.revision if skip is not None else 0,
             totals=[ReadingBookTotal(book_id=book_id, pages=per_book[book_id]) for book_id in sorted(per_book)],
         )
+
+
+@dataclass
+class ListBookReadingStats:
+    uow: ReadingUowFactory
+
+    def execute(self) -> list[BookReadingStats]:
+        with self.uow() as uow:
+            return uow.reading.book_stats()
 
 
 class InvalidReadingSummary(ApplicationError):

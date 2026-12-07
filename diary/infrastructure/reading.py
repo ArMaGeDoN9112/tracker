@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
-from diary.application.reading import ReadingPageDay, ReadingStore, ReadingUow
+from diary.application.reading import BookReadingStats, ReadingPageDay, ReadingStore, ReadingUow
 from diary.domain.reading import ReadingEntry, ReadingSkip
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import book, reading_entry, reading_skip
@@ -35,6 +35,15 @@ class SqliteReading:
             reading_entry.c.day.between(start.isoformat(), end.isoformat()), reading_entry.c.deleted_at.is_(None),
         ).group_by(reading_entry.c.day)
         return [ReadingPageDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+
+    def book_stats(self) -> list[BookReadingStats]:
+        query = select(
+            reading_entry.c.book_id, func.sum(reading_entry.c.pages).label("pages"),
+            func.max(reading_entry.c.day).label("last_read_day"),
+        ).where(reading_entry.c.deleted_at.is_(None)).group_by(
+            reading_entry.c.book_id,
+        ).order_by(reading_entry.c.book_id)
+        return [BookReadingStats.model_validate(row) for row in self.connection.execute(query).mappings()]
 
     def skipped_days(self, start: date, end: date) -> set[date]:
         query = select(reading_skip.c.day).where(
