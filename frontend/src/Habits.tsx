@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { privateFetch } from './access'
+import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
 import { localMinute } from './time'
+import { useHabitLifecycle } from './useHabitLifecycle'
 import { useHabitMarks } from './useHabitMarks'
 import { useHabitQuantities } from './useHabitQuantities'
 
@@ -18,6 +20,7 @@ export function Habits({ csrfToken, openBooks }: {
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
   const [readingVersion, setReadingVersion] = useState(0)
   const [version, setVersion] = useState(0)
@@ -33,8 +36,14 @@ export function Habits({ csrfToken, openBooks }: {
   const { marks, generation: markGeneration, today, selectedDay, selectDay, refresh: refreshMarks, pending: pendingMark, saving: savingMark,
     error: markError, mark, retry: retryMark } = useHabitMarks(true, csrfToken)
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
-  const dayLocked = readingLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
-  const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null
+  const lifecycle = useHabitLifecycle(hasHabits ? selectedDay : '', version, csrfToken)
+  const lifecycleLocked = lifecycle.saving || lifecycle.pending !== null
+  const diaryLocked = readingLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
+  const dayLocked = diaryLocked || lifecycleLocked
+  const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null || lifecycleLocked
+  const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
+  const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
+  const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
 
   useEffect(() => {
     const controller = new AbortController()
@@ -119,11 +128,11 @@ export function Habits({ csrfToken, openBooks }: {
           quantity.cancelEdit()
           selectDay(yesterday.toISOString().slice(0, 10))
         }}>Вчера</button>
-        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
+        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
       </div>}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks} />}
-      {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}`} />}
+      {hasHabits && selectedDay && <HabitSummary day={selectedDay} version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`} />}
       {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
       {marks.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить отметки.</p>
@@ -136,6 +145,15 @@ export function Habits({ csrfToken, openBooks }: {
       </>}
       {markError && <p role="alert" className="error">{markError}</p>}
       {pendingMark && <button type="button" disabled={savingMark} onClick={retryMark}>Повторить отметку</button>}
+      {hasHabits && selectedDay && !lifecycle.current && <p role="status">Загружаем состояния привычек…</p>}
+      {lifecycle.current?.state === 'error' && <>
+        <p role="alert" className="error">Не удалось загрузить состояния привычек.</p>
+        <button type="button" onClick={lifecycle.refresh}>Повторить загрузку состояний</button>
+      </>}
+      {lifecycle.error && <p role="alert" className="error">{lifecycle.error}</p>}
+      {lifecycle.pending && <button type="button" disabled={lifecycle.saving} onClick={lifecycle.retry}>Повторить изменение состояния</button>}
+      {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
+        onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
       {list.state === 'loading' && <p role="status">Загружаем привычки…</p>}
       {list.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить список привычек.</p>
@@ -145,6 +163,10 @@ export function Habits({ csrfToken, openBooks }: {
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
         : <ul className="habit-list" aria-label="Список привычек на день">
           {list.habits.map(habit => {
+            const entry = stateById.get(habit.id)
+            if (entry?.status === 'archived' && !showArchived) return null
+            const selectedActive = lifecycle.fresh && entry?.status === 'active'
+            const inactive = entry?.status === 'paused' || entry?.status === 'archived'
             const createdDay = localMinute(habit.created_at).slice(0, 10)
             const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day
             const quantityData = quantity.current.state === 'ready' ? quantity.current.data : null
@@ -156,24 +178,26 @@ export function Habits({ csrfToken, openBooks }: {
               <strong>{habit.name}</strong>
               <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
               {habit.description && <p>{habit.description}</p>}
-              {habit.kind === 'check' && marks.state === 'ready' && (!markAvailable
+              {entry && states && <HabitStateControls entry={entry} name={habit.name} effectiveDay={states.next_effective_day}
+                locked={dayLocked || !lifecycle.fresh} schedule={status => lifecycle.schedule(entry, status)} />}
+              {habit.kind === 'check' && !inactive && marks.state === 'ready' && (!markAvailable
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
                 <p className="habit-mark-status" role="status">
                   {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
                 </p>
                 <div className="habit-mark-actions" role="group" aria-label={`Отметка: ${habit.name}`}>
-                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null}
+                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
                     onClick={() => mark(habit.id, 'done')}>Выполнено</button>
-                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null}
+                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
                     onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
-                  {status && <button type="button" disabled={savingMark || pendingMark !== null}
+                  {status && <button type="button" disabled={savingMark || pendingMark !== null || lifecycleLocked || !selectedActive}
                     onClick={() => mark(habit.id, null)}>Снять отметку</button>}
                 </div>
               </>)}
               {habit.kind === 'quantity' && quantityData && (createdDay > quantityData.day
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
-                <p className="habit-mark-status" role="status">{totals.length
-                  ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>
+                {(!inactive || totals.length > 0) && <p className="habit-mark-status" role="status">{totals.length
+                  ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>}
                 {entries.length > 0 && <details>
                   <summary>Записи за день ({entries.length})</summary>
                   <ul className="habit-quantity-records">{entries.map(item => <li key={item.id}>
@@ -200,13 +224,16 @@ export function Habits({ csrfToken, openBooks }: {
                         </div>}
                   </li>)}</ul>
                 </details>}
-                <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.add(habit.id) }}>
+                {!inactive && <form className="habit-quantity-entry" onSubmit={event => {
+                  event.preventDefault()
+                  if (selectedActive) quantity.add(habit.id)
+                }}>
                   <label htmlFor={`amount-${habit.id}`}>Количество ({habit.unit})</label>
                   <input id={`amount-${habit.id}`} type="text" inputMode="decimal" required maxLength={32}
-                    disabled={quantitiesLocked}
+                    disabled={quantitiesLocked || !selectedActive}
                     value={quantity.amount(habit.id)} onChange={event => quantity.change(habit.id, event.target.value)} />
-                  <button type="submit" disabled={quantitiesLocked}>Записать количество</button>
-                </form>
+                  <button type="submit" disabled={quantitiesLocked || !selectedActive}>Записать количество</button>
+                </form>}
               </>)}
               {quantity.error?.habitId === habit.id && <p className="error" role="alert">{quantity.error.text}</p>}
               {quantity.pending?.habitId === habit.id && <button type="button" disabled={quantity.saving} onClick={quantity.retry}>{quantity.pending.kind === 'delete' ? 'Повторить удаление' : quantity.pending.kind === 'edit' ? 'Повторить исправление' : 'Повторить запись количества'}</button>}

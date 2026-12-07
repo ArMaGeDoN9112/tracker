@@ -314,3 +314,70 @@ test('shows separate habit summary states and refreshes the selected period afte
   await expect(summaryRow).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('schedules and cancels a pause, repeating the exact write if its reply was lost', async ({ page }) => {
+  await openHabits(page)
+  const name = `Пауза ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Добавить привычку' }).click()
+  const card = page.getByRole('listitem').filter({ hasText: name })
+  await card.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(card.getByRole('status').getByText('Выполнено', { exact: true })).toBeVisible()
+  await card.getByText('Управление привычкой', { exact: true }).click()
+  await expect(card.getByText('завтра по Москве', { exact: false })).toBeVisible()
+  const writes: unknown[] = []
+  await page.route(/\/api\/habits\/[^/]+\/lifecycle$/, async route => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  await card.getByRole('button', { name: 'Поставить на паузу' }).click()
+  const retry = page.getByRole('button', { name: 'Повторить изменение состояния' })
+  await expect(retry).toBeVisible()
+  await expect(page.getByLabel('День по Москве:', { exact: true })).toBeDisabled()
+  await retry.click()
+  await expect(card.getByText(/^Запланировано с .*: На паузе$/)).toBeVisible()
+  expect(writes[1]).toEqual(writes[0])
+  await expect(card.getByRole('button', { name: 'Не выполнено', exact: true })).toBeEnabled()
+  await card.getByRole('button', { name: 'Отменить изменение' }).click()
+  await expect(card.getByText(/^Запланировано с/)).toHaveCount(0)
+  await expect(card.getByRole('status').getByText('Выполнено', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'В архив', exact: true }).click()
+  await expect(card.getByText(/^Запланировано с .*: В архиве$/)).toBeVisible()
+})
+
+test('keeps archive optional and hides new quantity entry on inactive days', async ({ page }) => {
+  await openHabits(page)
+  const name = `Архив ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(name)
+  await page.getByLabel('Как отслеживать').selectOption('quantity')
+  await page.getByLabel('Единица измерения').fill('км')
+  await page.getByRole('button', { name: 'Добавить привычку' }).click()
+  const card = page.getByRole('listitem').filter({ hasText: name })
+  await expect(card.getByRole('button', { name: 'Записать количество' })).toBeEnabled()
+  const id = await page.evaluate(async name => {
+    const habits: { id: string; name: string }[] = await (await fetch('/api/habits')).json()
+    return habits.find(item => item.name === name)?.id
+  }, name)
+  expect(id).toBeTruthy()
+  await page.route('**/api/habits/lifecycle?day=*', async route => {
+    const response = await route.fetch()
+    const info = await response.json()
+    const habits = info.habits.map((entry: { habit_id: string }) =>
+      entry.habit_id === id ? { ...entry, status: 'archived', today_status: 'archived', revision: 1 } : entry)
+    await route.fulfill({ response, json: { ...info, habits } })
+  })
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: /^Показать архив/ }).click()
+  await expect(card.getByText('Состояние на выбранный день: В архиве')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Записать количество' })).toHaveCount(0)
+  await card.getByText('Управление привычкой', { exact: true }).click()
+  await expect(card.getByRole('button', { name: 'Возобновить' })).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
