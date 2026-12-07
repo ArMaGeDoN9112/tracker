@@ -740,3 +740,65 @@ test('finds habits by part of their name without changing the selected day or re
   await expect(cards.getByText(stretch, { exact: true })).toBeVisible()
   await expect(date).toHaveValue(day)
 })
+
+test('shows a compact seven-day grid across a month boundary and opens a day without saving', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const habit = await addCheck(page)
+  const name = await habit.locator('strong').innerText()
+  const date = page.getByLabel('День по Москве:')
+  const end = '2026-09-02'
+  await date.fill(end)
+  await expect(date).toHaveValue(end)
+
+  await page.route(/\/api\/habits\/summary\?/, async route => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.get('days') !== '7' || params.get('end') !== end) return route.continue()
+    return route.fulfill({ json: {
+      start: '2026-08-27', end, habits: [{
+        habit_id: 'grid-fixture', name, kind: 'check', done: 1, not_done: 1, no_record: 1,
+        days: [
+          { day: '2026-08-30', status: 'done' },
+          { day: '2026-09-01', status: 'not_done' },
+          { day: '2026-09-02', status: 'no_record' },
+        ],
+      }],
+    } })
+  })
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method())) {
+      writes.push(new URL(request.url()).pathname)
+    }
+  })
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек' })
+  await toggle.click()
+  await summary.getByText('По дням', { exact: true }).click()
+  await expect(summary.getByRole('list', { name: `Дни: ${name}` })).toBeVisible()
+
+  const week = summary.getByRole('button', { name: 'Неделя', exact: true })
+  await week.click()
+  await expect(week).toHaveAttribute('aria-pressed', 'true')
+  await expect(summary.getByRole('list', { name: `Дни: ${name}` })).toHaveCount(0)
+  const grid = summary.getByRole('list', { name: `Неделя: ${name}` })
+  await expect(grid.getByRole('listitem')).toHaveCount(7)
+  const day = grid.getByRole('button', { name: 'Открыть день привычки 30.08.2026: Выполнено', exact: true })
+  await expect(day).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Открыть день привычки 01.09.2026: Не выполнено', exact: true })).toBeVisible()
+  await expect(grid.getByRole('button', { name: 'Открыть день привычки 02.09.2026: Нет записи', exact: true })).toBeVisible()
+  await expect(grid.getByRole('img', { name: '31.08.2026: день не учитывается', exact: true })).toBeVisible()
+  await expect(grid.getByRole('button')).toHaveCount(3)
+  expect(await grid.locator('time').evaluateAll(elements => elements.map(el => el.getAttribute('datetime')))).toEqual([
+    '2026-08-27', '2026-08-28', '2026-08-29', '2026-08-30', '2026-08-31', '2026-09-01', '2026-09-02',
+  ])
+  expect(await grid.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  if (testInfo.project.name === 'phone') await day.tap()
+  else await day.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(date).toHaveValue('2026-08-30')
+  await expect(page.getByRole('heading', { name: 'Мои привычки' })).toBeFocused()
+  expect(writes).toEqual([])
+})
