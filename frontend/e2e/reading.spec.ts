@@ -60,6 +60,7 @@ test('records whole pages across books, adds them up, and keeps Moscow days sepa
 test('retries the same reading entry after a lost response and keeps its date fixed', async ({ page }) => {
   await openBooks(page)
   const book = await newBook(page)
+  const other = await newBook(page)
   await bookPicker(page).selectOption({ label: book })
   const writes: string[] = []
   await page.route('**/api/reading', async route => {
@@ -76,8 +77,15 @@ test('retries the same reading entry after a lost response and keeps its date fi
   await expect(page.getByText('Не удалось подтвердить запись страниц.', { exact: false })).toBeVisible()
   await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeDisabled()
   await expect(pages(page)).toBeDisabled()
+  const chooseOther = page.getByRole('button', { name: `К записи чтения: ${other}`, exact: true })
+  await chooseOther.click()
+  const lockedHint = page.getByText('Сначала завершите текущую запись в журнале чтения.', { exact: true })
+  await expect(lockedHint).toBeVisible()
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(book)
+  expect(writes).toHaveLength(1)
   await page.getByRole('button', { name: 'Повторить запись страниц' }).click()
   await expect(totals(page).getByText(`${book}: 9 стр.`, { exact: true })).toBeVisible()
+  await expect(lockedHint).toHaveCount(0)
   expect(writes).toEqual([writes[0], writes[0]])
   await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeEnabled()
 })
@@ -421,4 +429,39 @@ test('keeps a previously finished book separate from its journal history', async
   await expect(card.getByText('Записано: 12 стр.', { exact: false })).toBeVisible()
   await expect(card.locator('time')).toHaveAttribute('datetime', '2001-04-02')
   await expect(status).toBeVisible()
+})
+
+test('opens the reading form for a book from its card without saving', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const day = page.getByLabel('День чтения по Москве', { exact: true })
+  await day.fill('2001-08-03')
+  await expect(pages(page)).toBeEnabled()
+  await bookPicker(page).selectOption({ label: first })
+  await pages(page).fill('16')
+
+  const writes: { book_id: string; day: string; pages: number }[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reading' && request.method() === 'POST') {
+      writes.push(request.postDataJSON())
+    }
+  })
+  const choose = page.getByRole('button', { name: `К записи чтения: ${second}`, exact: true })
+  if (testInfo.project.name === 'phone') await choose.tap()
+  else {
+    await choose.focus()
+    await page.keyboard.press('Enter')
+  }
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(second)
+  await expect(pages(page)).toBeFocused()
+  await expect(pages(page)).toHaveValue('16')
+  await expect(day).toHaveValue('2001-08-03')
+  expect(writes).toHaveLength(0)
+  const selectedId = await bookPicker(page).inputValue()
+  await save(page).click()
+  await expect(totals(page).getByText(`${second}: 16 стр.`, { exact: true })).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ book_id: selectedId, day: '2001-08-03', pages: 16 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

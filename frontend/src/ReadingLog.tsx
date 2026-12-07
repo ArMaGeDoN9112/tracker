@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
 
 type BookChoice = { id: string; title: string; author: string }
@@ -21,8 +21,13 @@ const pagesError = 'Введите положительное целое чис�
 
 const format = (pages: number) => pages.toLocaleString('ru-RU')
 
-export function ReadingLog({ active, books, csrfToken, onEntriesChanged }: {
+export type ReadingLogHandle = {
+  chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
+}
+
+export function ReadingLog({ active, books, csrfToken, onEntriesChanged, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
+  ref: Ref<ReadingLogHandle>
 }) {
   const [day, setDay] = useState<LoadState>({ state: 'loading' })
   const [selected, setSelected] = useState<string | null>(null)
@@ -37,7 +42,21 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged }: {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const busy = useRef(false)
+  const pagesInput = useRef<HTMLInputElement>(null)
   const locked = saving || pending !== null
+
+  useImperativeHandle(ref, () => ({
+    chooseBook(id) {
+      if (locked || busy.current) return 'locked'
+      if (!active || day.state !== 'ready' || !pagesInput.current || !books?.some(book => book.id === id)) {
+        return 'unavailable'
+      }
+      setBookId(id)
+      // Focus inside the click handler so a touch can open the mobile keyboard.
+      pagesInput.current.focus()
+      return 'selected'
+    },
+  }), [active, books, day.state, locked])
 
   useEffect(() => {
     if (!active) return
@@ -198,7 +217,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged }: {
           {books?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
         <label htmlFor="reading-pages">Прочитано страниц</label>
-        <input id="reading-pages" required inputMode="numeric" maxLength={10} value={pages}
+        <input id="reading-pages" ref={pagesInput} required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
       </fieldset>
       <button type="submit" className="primary-action" disabled={saving || (pending !== null && !pendingAdd) || (!pendingAdd && day.state !== 'ready')}>

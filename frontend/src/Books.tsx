@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
-import { ReadingLog } from './ReadingLog'
+import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
 import { useBookReadingStats } from './useBookReadingStats'
 
 const statuses = {
@@ -45,6 +45,8 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
+  const readingLog = useRef<ReadingLogHandle>(null)
+  const [readingChoiceError, setReadingChoiceError] = useState<{ bookId: string; text: string } | null>(null)
   const [draft, setDraft] = useState<BookDraft>(empty)
   const [pending, setPending] = useState<BookRequest | null>(null)
   const [saving, setSaving] = useState(false)
@@ -202,8 +204,20 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
     }
   }
 
+  function chooseForReading(bookId: string) {
+    const result = readingLog.current?.chooseBook(bookId)
+    setReadingChoiceError(result === 'selected' ? null : {
+      bookId,
+      text: result === 'locked' ? 'Сначала завершите текущую запись в журнале чтения.'
+        : 'Журнал ещё не готов. Проверьте раздел «Записать чтение».',
+    })
+  }
+
   return <>
-    <ReadingLog active={active} books={books} csrfToken={csrfToken} onEntriesChanged={stats.refresh} />
+    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} onEntriesChanged={() => {
+      setReadingChoiceError(null)
+      stats.refresh()
+    }} />
     {active && <div className="book-layout">
       <section aria-labelledby="book-create-heading">
         <h2 id="book-create-heading">Новая книга</h2>
@@ -290,6 +304,8 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
                   </div>
                 </form>
                 : <div className="habit-mark-actions">
+                  <button type="button" className="book-status-edit" aria-label={`К записи чтения: ${book.title} · ${book.author}`}
+                    onClick={() => chooseForReading(book.id)}>К записи чтения</button>
                   <button type="button" className="book-status-edit" aria-label={`Изменить статус: ${book.title}`}
                     disabled={saving || savingEdit || pending !== null || editPending !== null}
                     onClick={() => openEdit(book, 'status')}>Изменить статус</button>
@@ -297,6 +313,7 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
                     disabled={saving || savingEdit || pending !== null || editPending !== null}
                     onClick={() => openEdit(book, 'metadata')}>Изменить карточку</button>
                 </div>}
+              {readingChoiceError?.bookId === book.id && <p role="status">{readingChoiceError.text}</p>}
             </li>})}
           </ul>)}
       </section>
