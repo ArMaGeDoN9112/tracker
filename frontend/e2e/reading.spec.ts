@@ -76,6 +76,8 @@ test('retries the same reading entry after a lost response and keeps its date fi
   await save(page).click()
   await expect(page.getByText('Не удалось подтвердить запись страниц.', { exact: false })).toBeVisible()
   await expect(page.getByLabel('День чтения по Москве', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Предыдущий день', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Следующий день', exact: true })).toBeDisabled()
   await expect(pages(page)).toBeDisabled()
   const chooseOther = page.getByRole('button', { name: `К записи чтения: ${other}`, exact: true })
   await chooseOther.click()
@@ -335,6 +337,46 @@ test('shows reading for 7 and 30 days and refreshes the summary after changes', 
   await dayPicker.fill(`2001-${month}-02`)
   await expect(summary.getByRole('status')).toHaveText('Всего: 0 стр.')
   await expect(summary.locator(`time[datetime="2001-${month}-02"]`).first()).toBeVisible()
+})
+
+test('steps between adjacent journal days without writes or future dates', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const picker = page.getByLabel('День чтения по Москве', { exact: true })
+  const previous = page.getByRole('button', { name: 'Предыдущий день', exact: true })
+  const next = page.getByRole('button', { name: 'Следующий день', exact: true })
+  const serverToday = await picker.getAttribute('max')
+  expect(serverToday).toBeTruthy()
+  await expect(picker).toHaveValue(serverToday!)
+  await expect(next).toBeDisabled()
+  const monthEnd = testInfo.project.name === 'phone' ? '2008-04-30' : '2008-02-29'
+  const monthStart = testInfo.project.name === 'phone' ? '2008-05-01' : '2008-03-01'
+  await picker.fill(monthEnd)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('12')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 12 стр.`, { exact: true })).toBeVisible()
+
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.method())
+  })
+  await next.click()
+  await expect(picker).toHaveValue(monthStart)
+  await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  if (testInfo.project.name === 'phone') await previous.tap()
+  else await previous.press('Enter')
+  await expect(picker).toHaveValue(monthEnd)
+  await expect(totals(page).getByText(`${book}: 12 стр.`, { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Вчера', exact: true }).click()
+  await expect(next).toBeEnabled()
+  await next.click()
+  await expect(picker).toHaveValue(serverToday!)
+  await expect(next).toBeDisabled()
+  await expect(previous).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(writes).toEqual([])
 })
 
 test('opens a Moscow day from the reading summary without writing', async ({ page }, testInfo) => {
