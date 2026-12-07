@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog } from './ReadingLog'
 
 const statuses = {
@@ -10,19 +11,19 @@ const statuses = {
 } as const
 
 type BookStatus = keyof typeof statuses
-type BookDraft = { title: string; author: string; status: BookStatus; pages: string }
+type BookDraft = BookDetailsDraft & { status: BookStatus }
 type BookFields = Omit<BookDraft, 'pages'> & { total_pages: number | null }
 type Book = BookFields & { id: string; created_at: string; revision: number }
 type BookRequest = BookFields & { operation_id: string }
 type BookMetadata = Omit<BookFields, 'status'>
 type EditTarget = { bookId: string; expected_revision: number }
-type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | { kind: 'metadata'; title: string; author: string; pages: string })
+type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookDetailsDraft))
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
-function bookMetadata(draft: Pick<BookDraft, 'title' | 'author' | 'pages'>): BookMetadata | string {
+function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
   const title = draft.title.trim()
   const author = draft.author.trim()
   const pages = draft.pages.trim()
@@ -193,20 +194,12 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
         <h2 id="book-create-heading">Новая книга</h2>
         <form aria-busy={saving} onSubmit={create}>
           <fieldset disabled={saving || pending !== null || savingEdit || editPending !== null}>
-            <label htmlFor="book-title">Название</label>
-            <input id="book-title" required maxLength={200} value={draft.title}
-              onChange={event => setDraft({ ...draft, title: event.target.value })} />
-            <label htmlFor="book-author">Автор</label>
-            <input id="book-author" required maxLength={200} value={draft.author}
-              onChange={event => setDraft({ ...draft, author: event.target.value })} />
+            <BookDetailsFields mode="create" draft={draft} onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
             <label htmlFor="book-status">Статус</label>
             <select id="book-status" value={draft.status}
               onChange={event => setDraft({ ...draft, status: event.currentTarget.value as BookStatus })}>
               {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
             </select>
-            <label htmlFor="book-pages">Страниц в книге (необязательно)</label>
-            <input id="book-pages" inputMode="numeric" maxLength={10} value={draft.pages}
-              onChange={event => setDraft({ ...draft, pages: event.target.value })} />
           </fieldset>
           <button type="submit" className="primary-action" disabled={saving || savingEdit || editPending !== null}>
             {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение книги' : 'Добавить книгу'}
@@ -240,17 +233,8 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
                         onChange={event => setEditDraft({ ...editDraft, status: event.currentTarget.value as BookStatus })}>
                         {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
                       </select>
-                    </> : <>
-                      <label htmlFor="edit-book-title">Название книги</label>
-                      <input id="edit-book-title" required maxLength={200} value={editDraft.title}
-                        onChange={event => setEditDraft({ ...editDraft, title: event.target.value })} />
-                      <label htmlFor="edit-book-author">Автор книги</label>
-                      <input id="edit-book-author" required maxLength={200} value={editDraft.author}
-                        onChange={event => setEditDraft({ ...editDraft, author: event.target.value })} />
-                      <label htmlFor="edit-book-pages">Объём книги (необязательно)</label>
-                      <input id="edit-book-pages" inputMode="numeric" maxLength={10} value={editDraft.pages}
-                        onChange={event => setEditDraft({ ...editDraft, pages: event.target.value })} />
-                    </>}
+                    </> : <BookDetailsFields mode="edit" draft={editDraft}
+                      onChange={(field, value) => setEditDraft({ ...editDraft, [field]: value })} />}
                   </fieldset>
                   <div className="habit-mark-actions">
                     <button type="submit" disabled={saving || savingEdit || pending !== null

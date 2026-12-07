@@ -714,4 +714,5 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 
 .book-status-edit { justify-self:start; min-height:44px; }
 .book-status-form { display:grid; gap:6px; justify-items:start; }
+.book-status-form fieldset { justify-self:stretch; }
 .book-status-form select,.book-status-form button { min-height:44px; }
