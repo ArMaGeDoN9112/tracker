@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { privateFetch } from './access'
+import { HabitMetadataEditor } from './HabitMetadataEditor'
 import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
@@ -11,7 +12,7 @@ import { useHabitQuantities } from './useHabitQuantities'
 
 type HabitKind = 'check' | 'quantity'
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
-type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string }
+type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string; revision?: number }
 type HabitCreate = HabitDraft & { operation_id: string }
 type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
 
@@ -22,6 +23,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [metadataResult, setMetadataResult] = useState<'saved' | 'conflict' | 'missing' | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
   const [readingVersion, setReadingVersion] = useState(0)
@@ -71,7 +74,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy.current) return
+    if (busy.current || editingId) return
     const name = draft.name.trim()
     const unit = draft.unit.trim()
     if (!pending && (!name || (draft.kind === 'quantity' && !unit))) {
@@ -175,6 +178,11 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {lifecycle.pending && <button type="button" disabled={lifecycle.saving} onClick={lifecycle.retry}>Повторить изменение состояния</button>}
       {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
+      {metadataResult === 'saved' && <p role="status">Карточка привычки сохранена.</p>}
+      {metadataResult === 'conflict' && <p className="error" role="alert">
+        Карточка уже изменилась. Дождитесь обновления списка и откройте её снова.
+      </p>}
+      {metadataResult === 'missing' && <p className="error" role="alert">Привычка больше недоступна.</p>}
       {list.state === 'loading' && <p role="status">Загружаем привычки…</p>}
       {list.state === 'error' && <>
         <p role="alert" className="error">Не удалось загрузить список привычек.</p>
@@ -185,7 +193,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         : <ul className="habit-list" aria-label="Список привычек на день">
           {list.habits.map(habit => {
             const entry = stateById.get(habit.id)
-            if (entry?.status === 'archived' && !showArchived) return null
+            if (entry?.status === 'archived' && !showArchived && editingId !== habit.id) return null
             const inactive = entry?.status === 'paused' || entry?.status === 'archived'
             const createdDay = localMinute(habit.created_at).slice(0, 10)
             const markAvailable = marks.state === 'ready' && createdDay <= marks.data.day
@@ -198,6 +206,24 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
               <strong>{habit.name}</strong>
               <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
               {habit.description && <p>{habit.description}</p>}
+              {habit.revision !== undefined && (editingId === habit.id
+                ? <HabitMetadataEditor habit={{ ...habit, revision: habit.revision }} csrfToken={csrfToken}
+                  onCancel={() => { setEditingId(null); listHeading.current?.focus() }}
+                  onComplete={outcome => {
+                    setEditingId(null)
+                    setMetadataResult(outcome)
+                    listHeading.current?.focus()
+                    refresh()
+                  }} />
+                : <div className="habit-mark-actions">
+                  <button type="button" disabled={editingId !== null || saving || pending !== null}
+                    aria-label={`Изменить карточку: ${habit.name}`}
+                    onClick={() => {
+                      if (busy.current) return
+                      setMetadataResult(null)
+                      setEditingId(habit.id)
+                    }}>Изменить карточку</button>
+                </div>)}
               {entry && states && <HabitStateControls entry={entry} name={habit.name} effectiveDay={states.next_effective_day}
                 locked={dayLocked || !lifecycle.fresh} schedule={status => lifecycle.schedule(entry, status)} />}
               {habit.kind === 'check' && !inactive && marks.state === 'ready' && (!markAvailable
@@ -261,7 +287,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     <section aria-labelledby="habit-create-heading">
       <h2 id="habit-create-heading">Новая привычка</h2>
       <form onSubmit={create} aria-busy={saving}>
-        <fieldset disabled={saving || pending !== null}>
+        <fieldset disabled={saving || pending !== null || editingId !== null}>
           <label htmlFor="habit-name">Название</label>
           <input id="habit-name" required maxLength={120} placeholder="Например, прогулка"
             value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} />
@@ -280,7 +306,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           <textarea id="habit-description" rows={2} maxLength={500}
             value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} />
         </fieldset>
-        <button className="primary-action" type="submit" disabled={saving}>
+        <button className="primary-action" type="submit" disabled={saving || editingId !== null}>
           {saving ? 'Сохраняем…' : pending ? 'Повторить сохранение' : 'Добавить привычку'}
         </button>
         {message && <p role="status">{message}</p>}

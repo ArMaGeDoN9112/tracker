@@ -585,3 +585,111 @@ test('keeps ordinary entries available when the lifecycle status request fails',
   await page.getByRole('button', { name: 'Повторить загрузку состояний' }).click()
   await expect(check.getByText('Управление привычкой', { exact: true })).toBeVisible()
 })
+
+test('cancels card changes and retries a saved edit without changing quantity history', async ({ page }) => {
+  await openHabits(page)
+  const quantity = await addQuantityHabit(page)
+  const original = await quantity.locator('strong').innerText()
+  const renamed = `${original} (новое имя)`
+  const list = page.getByRole('list', { name: 'Список привычек на день' })
+  const card = (name: string) => list.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  const editor = page.getByRole('form', { name: 'Редактирование карточки привычки' })
+  const name = editor.getByLabel('Название привычки', { exact: true })
+  const description = editor.getByLabel('Описание привычки (необязательно)', { exact: true })
+  await quantity.getByLabel('Количество (страниц)', { exact: true }).fill('3,25')
+  await quantity.getByRole('button', { name: 'Записать количество' }).click()
+  await expect(quantity.getByRole('status')).toHaveText('За день: 3,25 страниц')
+
+  const bodies: string[] = []
+  await page.route('**/api/habits/*/metadata', async route => {
+    bodies.push(route.request().postData() ?? '')
+    if (bodies.length === 1) {
+      expect((await route.fetch()).status()).toBe(200)
+      return route.abort('failed')
+    }
+    return route.continue()
+  })
+  const edit = card(original).getByRole('button', { name: `Изменить карточку: ${original}`, exact: true })
+  await edit.click()
+  await expect(name).toBeFocused()
+  await name.fill('Несохранённое имя')
+  await editor.getByRole('button', { name: 'Отменить правку' }).click()
+  await expect(editor).toHaveCount(0)
+  expect(bodies).toEqual([])
+  await edit.click()
+  await expect(name).toHaveValue(original)
+  await expect(editor.getByLabel('Как отслеживать')).toHaveCount(0)
+  await expect(editor.getByLabel('Единица измерения')).toHaveCount(0)
+  await name.fill(renamed)
+  await description.fill('Описание после редактирования')
+  await editor.getByRole('button', { name: 'Сохранить карточку' }).click()
+  await expect(editor.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(name).toBeDisabled()
+  await expect(editor.getByRole('button', { name: 'Отменить правку' })).toBeDisabled()
+  await editor.getByRole('button', { name: 'Повторить правку привычки' }).click()
+  await expect(page.getByText('Карточка привычки сохранена.', { exact: true })).toBeVisible()
+  expect(bodies).toEqual([bodies[0], bodies[0]])
+  expect(Object.keys(JSON.parse(bodies[0])).sort()).toEqual(['description', 'expected_revision', 'name', 'operation_id'])
+  await expect(card(renamed).getByText('Описание после редактирования', { exact: true })).toBeVisible()
+  await expect(card(renamed).getByText('Количество · страниц', { exact: true })).toBeVisible()
+  await expect(card(renamed).getByRole('status')).toHaveText('За день: 3,25 страниц')
+  await page.reload()
+  await expect(card(renamed).getByRole('status')).toHaveText('За день: 3,25 страниц')
+  await expect(card(renamed).getByText('Описание после редактирования', { exact: true })).toBeVisible()
+})
+
+test('loads a newer habit card on conflict without overwriting and can then edit it', async ({ page }) => {
+  await openHabits(page)
+  const original = await (await addCheck(page)).locator('strong').innerText()
+  const concurrentName = `${original} (из другого окна)`
+  const finalName = `${original} (после обновления)`
+  const editor = page.getByRole('form', { name: 'Редактирование карточки привычки' })
+  const name = editor.getByLabel('Название привычки', { exact: true })
+  const description = editor.getByLabel('Описание привычки (необязательно)', { exact: true })
+  let first = true
+  const revisions: number[] = []
+  await page.route('**/api/habits/*/metadata', async route => {
+    const input = route.request().postDataJSON()
+    revisions.push(input.expected_revision)
+    if (first) {
+      first = false
+      const concurrent = await route.fetch({ postData: { ...input, operation_id: randomUUID(),
+        name: concurrentName, description: 'Из другого окна' } })
+      expect(concurrent.status()).toBe(200)
+      const conflict = await route.fetch()
+      expect(conflict.status()).toBe(409)
+      return route.fulfill({ response: conflict })
+    }
+    return route.continue()
+  })
+  await page.getByRole('button', { name: `Изменить карточку: ${original}`, exact: true }).click()
+  await name.fill('Устаревшая правка')
+  await editor.getByRole('button', { name: 'Сохранить карточку' }).click()
+  await expect(page.getByText(/Карточка уже изменилась/)).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByText('Устаревшая правка', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: `Изменить карточку: ${concurrentName}`, exact: true }).click()
+  await expect(name).toHaveValue(concurrentName)
+  await expect(description).toHaveValue('Из другого окна')
+  await name.fill(finalName)
+  await description.fill('')
+  await editor.getByRole('button', { name: 'Сохранить карточку' }).click()
+  await expect(page.getByRole('button', { name: `Изменить карточку: ${finalName}`, exact: true })).toBeVisible()
+  await expect(page.getByText('Из другого окна', { exact: true })).toHaveCount(0)
+  expect(revisions).toEqual([1, 2])
+})
+
+test('older habits list without card revisions still allows daily marks', async ({ page }) => {
+  await page.route('**/api/habits', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const json = await response.json()
+    for (const habit of json) delete habit.revision
+    await route.fulfill({ response, json })
+  })
+  await openHabits(page)
+  const habit = await addCheck(page)
+  await expect(habit.getByRole('button', { name: /Изменить карточку/ })).toHaveCount(0)
+  await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+})
