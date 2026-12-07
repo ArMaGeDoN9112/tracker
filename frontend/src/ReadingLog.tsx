@@ -1,19 +1,10 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
-import type { TrackingDate } from './trackingDate'
+import { adjacentDay, earliestTrackingDay, type TrackingDate } from './trackingDate'
 
 type BookChoice = { id: string; title: string; author: string }
 type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
 type ReadingDay = { day: string; entries: ReadingEntry[]; totals: { book_id: string; pages: number }[]; total_pages: number }
-const earliestDay = '0001-01-01'
-
-function adjacentDay(day: string, offset: -1 | 1) {
-  // Date-only Moscow labels are stepped as UTC calendar days, not local times.
-  const cursor = new Date(`${day}T12:00:00Z`)
-  cursor.setUTCDate(cursor.getUTCDate() + offset)
-  return cursor.toISOString().slice(0, 10)
-}
-
 type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: ReadingDay }
 type ReadingWrite = { operation_id: string; book_id: string; pages: number; day: string }
 
@@ -106,7 +97,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
   }
 
   function selectDay(value: string | null) {
-    if (locked || busy.current || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < earliestDay || value > today))) return
+    if (locked || busy.current || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < earliestTrackingDay || value > today))) return
     setEdit(null)
     setDeletion(null)
     onSelect(value === today ? null : value)
@@ -213,14 +204,14 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
     <h2 id="reading-heading">Записать чтение</h2>
     {today && <div className="habit-day" role="group" aria-label="День чтения">
       <label htmlFor="reading-day">День чтения по Москве</label>
-      <input id="reading-day" type="date" min={earliestDay} max={today} value={visibleDay} disabled={locked}
+      <input id="reading-day" type="date" min={earliestTrackingDay} max={today} value={visibleDay} disabled={locked}
         onChange={event => {
           if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value)
         }} />
       <button type="button" disabled={locked} onClick={() => selectDay(null)}>Сегодня</button>
-      <button type="button" disabled={locked || today <= earliestDay}
+      <button type="button" disabled={locked || today <= earliestTrackingDay}
         onClick={() => selectDay(adjacentDay(today, -1))}>Вчера</button>
-      <button type="button" disabled={locked || visibleDay <= earliestDay}
+      <button type="button" disabled={locked || visibleDay <= earliestTrackingDay}
         onClick={() => selectDay(adjacentDay(visibleDay, -1))}>Предыдущий день</button>
       <button type="button" disabled={locked || visibleDay >= today}
         onClick={() => selectDay(adjacentDay(visibleDay, 1))}>Следующий день</button>

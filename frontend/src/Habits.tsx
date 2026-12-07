@@ -4,7 +4,7 @@ import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
 import { localMinute } from './time'
-import type { TrackingDate } from './trackingDate'
+import { adjacentDay, earliestTrackingDay, type TrackingDate } from './trackingDate'
 import { useHabitLifecycle } from './useHabitLifecycle'
 import { useHabitMarks } from './useHabitMarks'
 import { useHabitQuantities } from './useHabitQuantities'
@@ -116,8 +116,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     }
   }
 
-  function openSummaryDay(day: string) {
-    if (dayLocked || !today || day > today) return false
+  function openDay(day: string) {
+    if (dayLocked || !today || day < earliestTrackingDay || day > today) return false
     if (day !== selectedDay) {
       quantity.cancelEdit()
       selectDay(day)
@@ -130,25 +130,27 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       <h2 id="habit-list-heading" ref={listHeading} tabIndex={-1}>Мои привычки</h2>
       {today && <div className="habit-day" role="group" aria-label="День привычек">
         <label htmlFor="habit-day">День по Москве:</label>
-        <input id="habit-day" type="date" min="0001-01-01" max={today} value={selectedDay}
+        <input id="habit-day" type="date" min={earliestTrackingDay} max={today} value={selectedDay}
           disabled={dayLocked}
           onChange={event => { if (event.currentTarget.validity.valid && event.currentTarget.value) { quantity.cancelEdit(); selectDay(event.currentTarget.value) } }} />
         <button type="button" disabled={dayLocked} onClick={() => { quantity.cancelEdit(); selectDay(null) }}>Сегодня</button>
-        <button type="button" disabled={dayLocked} onClick={() => {
-          const yesterday = new Date(`${today}T12:00:00Z`)
-          yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+        <button type="button" disabled={dayLocked || today <= earliestTrackingDay} onClick={() => {
           quantity.cancelEdit()
-          selectDay(yesterday.toISOString().slice(0, 10))
+          selectDay(adjacentDay(today, -1))
         }}>Вчера</button>
+        <button type="button" disabled={dayLocked || selectedDay <= earliestTrackingDay}
+          onClick={() => openDay(adjacentDay(selectedDay, -1))}>Предыдущий день</button>
+        <button type="button" disabled={dayLocked || selectedDay >= today}
+          onClick={() => openDay(adjacentDay(selectedDay, 1))}>Следующий день</button>
         {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
       </div>}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
-        dayLocked={dayLocked || !today} openDay={openSummaryDay} />}
+        dayLocked={dayLocked || !today} openDay={openDay} />}
       {hasHabits && selectedDay && <HabitSummary day={selectedDay}
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
         dayLocked={dayLocked || !today} openDay={day => {
-          if (!openSummaryDay(day)) return false
+          if (!openDay(day)) return false
           listHeading.current?.focus()
           return true
         }} />}

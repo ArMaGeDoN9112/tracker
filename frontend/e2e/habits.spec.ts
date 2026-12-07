@@ -109,8 +109,11 @@ test('replays the exact original mark after losing the save response', async ({ 
   await done.click()
   await expect(page.getByRole('alert')).toHaveText('Не удалось подтвердить отметку. Повторите сохранение.')
   await expect(done).toBeDisabled()
+  const previous = page.getByRole('button', { name: 'Предыдущий день', exact: true })
+  await expect(previous).toBeDisabled()
   await page.getByRole('button', { name: 'Повторить отметку' }).click()
   await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  await expect(previous).toBeEnabled()
   expect(attempts).toEqual([attempts[0], attempts[0]])
 })
 
@@ -133,6 +136,44 @@ test('refreshes current marks rather than silently overwriting a conflicting sav
   await expect(habit.getByRole('status')).toHaveText('Не выполнено')
   await habit.getByRole('button', { name: 'Выполнено', exact: true }).click()
   await expect(habit.getByRole('status')).toHaveText('Выполнено')
+})
+
+test('steps between adjacent habit days without writing or going beyond supported bounds', async ({ page }, testInfo) => {
+  await openHabits(page)
+  const day = page.getByLabel('День по Москве:', { exact: true })
+  const previous = page.getByRole('button', { name: 'Предыдущий день', exact: true })
+  const next = page.getByRole('button', { name: 'Следующий день', exact: true })
+  await expect(previous).toBeEnabled()
+  const today = await day.inputValue()
+  await expect(next).toBeDisabled()
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
+  })
+
+  await day.fill('2004-01-01')
+  const lastYear = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/habits/marks' && url.searchParams.get('day') === '2003-12-31'
+  })
+  if (testInfo.project.name === 'phone') await previous.tap()
+  else await previous.press('Enter')
+  await lastYear
+  await expect(day).toHaveValue('2003-12-31')
+  await next.click()
+  await expect(day).toHaveValue('2004-01-01')
+
+  await day.fill('0001-01-01')
+  await expect(previous).toBeDisabled()
+  await next.click()
+  await expect(day).toHaveValue('0001-01-02')
+  await page.getByRole('button', { name: 'Вчера', exact: true }).click()
+  await next.click()
+  await expect(day).toHaveValue(today)
+  await expect(next).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(writes).toEqual([])
 })
 
 test('switches between Moscow dates without leaking marks across days', async ({ page }) => {

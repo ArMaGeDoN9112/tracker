@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
-import type { TrackingDate } from './trackingDate'
+import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
 export type MarkStatus = 'done' | 'not_done'
 type Mark = { habit_id: string; status: MarkStatus; revision: number }
@@ -48,7 +48,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
 
   function selectDay(day: string | null) {
     if (pending || busy.current) return
-    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < '0001-01-01')) return
+    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today || day < earliestTrackingDay)) return
     onSelect(day === today ? null : day)
     setError('')
     refresh()
