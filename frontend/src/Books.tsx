@@ -12,6 +12,7 @@ const statuses = {
 } as const
 
 type BookStatus = keyof typeof statuses
+type BookStatusFilter = BookStatus | 'all'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
 type BookFields = Omit<BookDraft, 'pages'> & { total_pages: number | null }
 type Book = BookFields & { id: string; created_at: string; revision: number }
@@ -39,6 +40,7 @@ function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
 export function Books({ active, csrfToken }: { active: boolean; csrfToken: () => Promise<string> }) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
+  const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [draft, setDraft] = useState<BookDraft>(empty)
   const [pending, setPending] = useState<BookRequest | null>(null)
   const [saving, setSaving] = useState(false)
@@ -51,6 +53,9 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
   const [error, setError] = useState('')
   const busy = useRef(false)
   const books = catalog.state === 'ready' ? catalog.books : null
+  const visibleBooks = statusFilter === 'all' ? books : books?.filter(
+    book => book.status === statusFilter || book.id === editDraft?.bookId,
+  )
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
 
@@ -226,10 +231,20 @@ export function Books({ active, csrfToken }: { active: boolean; csrfToken: () =>
           <p role="alert" className="error">Не удалось загрузить статистику книг.</p>
           <button type="button" onClick={stats.refresh}>Повторить загрузку статистики</button>
         </>}
-        {catalog.state === 'ready' && (catalog.books.length === 0
+        {books && books.length > 0 && <div>
+          <label htmlFor="book-status-filter">Фильтр по статусу</label>
+          <select id="book-status-filter" value={statusFilter} disabled={editDraft !== null}
+            onChange={event => setStatusFilter(event.currentTarget.value as BookStatusFilter)}>
+            <option value="all">Все книги</option>
+            {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+          </select>
+        </div>}
+        {books && visibleBooks && (books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
-          : <ul className="book-list" aria-label="Список книг">
-            {catalog.books.map(book => {
+          : visibleBooks.length === 0
+            ? <p role="status" className="muted">Нет книг с таким статусом.</p>
+            : <ul className="book-list" aria-label="Список книг">
+            {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
               return <li key={book.id}>
               <strong>{book.title}</strong>

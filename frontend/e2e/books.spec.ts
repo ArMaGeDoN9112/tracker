@@ -167,3 +167,72 @@ test('discards a draft, then retries a saved book edit without changing recorded
   }, changed)).toBe(9)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('filters the catalog by all four statuses without filtering the reading picker', async ({ page }) => {
+  await page.goto('/?section=books')
+  await login(page)
+  const filter = catalog(page).getByLabel('Фильтр по статусу', { exact: true })
+  const titles = { reading: `Сейчас ${randomUUID()}`, paused: `Отложена ${randomUUID()}` }
+  const filters = ['all', 'want_to_read', 'reading', 'finished', 'paused']
+  const add = page.getByRole('button', { name: 'Добавить книгу', exact: true })
+  for (const [status, name] of Object.entries(titles)) {
+    await title(page).fill(name)
+    await page.getByLabel('Автор', { exact: true }).fill('Тестовый автор')
+    await page.getByLabel('Статус', { exact: true }).selectOption(status)
+    await add.click()
+    await expect(catalog(page).getByText(name, { exact: true })).toBeVisible()
+  }
+  await expect(filter.locator('option')).toHaveCount(filters.length)
+  const reading = catalog(page).getByRole('listitem').filter({ hasText: titles.reading })
+  const paused = catalog(page).getByRole('listitem').filter({ hasText: titles.paused })
+  await expect(filter).toHaveValue('all')
+  let extraReads = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/books' && request.method() === 'GET') extraReads++
+  })
+  for (const status of filters.slice(1)) {
+    await filter.selectOption(status)
+    await expect(reading).toHaveCount(status === 'reading' ? 1 : 0)
+    await expect(paused).toHaveCount(status === 'paused' ? 1 : 0)
+  }
+  expect(extraReads).toBe(0)
+  await page.getByLabel('Книга', { exact: true }).selectOption({ label: `${titles.reading} · Тестовый автор` })
+  await page.getByLabel('Прочитано страниц').fill('5')
+  await page.getByRole('button', { name: 'Записать страницы', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Страницы по книгам' })
+    .getByText(`${titles.reading} · Тестовый автор: 5 стр.`, { exact: true })).toBeVisible()
+  await paused.getByRole('button', { name: `Изменить статус: ${titles.paused}`, exact: true }).click()
+  await expect(filter).toBeDisabled()
+  await paused.getByLabel('Новый статус').selectOption('reading')
+  await paused.getByRole('button', { name: 'Сохранить статус', exact: true }).click()
+  await expect(catalog(page).getByText('Статус книги сохранён.', { exact: true })).toBeVisible()
+  await expect(paused).toHaveCount(0)
+  await filter.selectOption('reading')
+  await expect(paused).toBeVisible()
+  await filter.selectOption('all')
+  await expect(reading).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('distinguishes an empty filter result from an empty catalog', async ({ page }) => {
+  let exposeBook = false
+  await page.route('**/api/books', route => route.fulfill({ json: exposeBook ? [{
+    id: 'synthetic-id', title: 'Только одна книга', author: 'Тестовый автор',
+    status: 'reading', revision: 1, total_pages: null,
+  }] : [] }))
+  await page.goto('/?section=books')
+  await login(page)
+  const view = catalog(page)
+  const filter = view.getByLabel('Фильтр по статусу', { exact: true })
+  await expect(view.getByText('Список пока пуст. Добавьте первую книгу.')).toBeVisible()
+  await expect(filter).toHaveCount(0)
+  exposeBook = true
+  await page.reload()
+  await expect(view.getByText('Только одна книга', { exact: true })).toBeVisible()
+  await filter.selectOption('paused')
+  await expect(view.getByText('Нет книг с таким статусом.', { exact: true })).toBeVisible()
+  await expect(view.getByText('Только одна книга', { exact: true })).toHaveCount(0)
+  await filter.selectOption('all')
+  await expect(view.getByText('Только одна книга', { exact: true })).toBeVisible()
+  await expect(view.getByText('Нет книг с таким статусом.', { exact: true })).toHaveCount(0)
+})
