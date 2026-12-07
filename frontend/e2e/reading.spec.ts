@@ -339,6 +339,69 @@ test('shows reading for 7 and 30 days and refreshes the summary after changes', 
   await expect(summary.locator(`time[datetime="2001-${month}-02"]`).first()).toBeVisible()
 })
 
+test('retries a failed reading summary without losing its selected day or period', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const month = testInfo.project.name === 'phone' ? '10' : '05'
+  const day = `1998-${month}-21`
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(day)
+  await bookPicker(page).selectOption({ label: book })
+  await pages(page).fill('18')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 18 стр.`, { exact: true })).toBeVisible()
+
+  const requests: { days: string | null; end: string | null }[] = []
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') {
+      writes.push(request.method())
+    }
+  })
+  await page.route(/\/api\/reading\/summary\?/, async route => {
+    const { searchParams } = new URL(route.request().url())
+    const query = { days: searchParams.get('days'), end: searchParams.get('end') }
+    requests.push(query)
+    if (query.days === '30' && requests.filter(request => request.days === '30').length === 1) {
+      await route.fulfill({ status: 503, json: { detail: 'Temporary test outage' } })
+    } else {
+      await route.continue()
+    }
+  })
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  const summary = card.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const dailyTotal = card.getByText('Выполнено · 18 стр.', { exact: true })
+  await expect(dayPicker).toHaveValue(day)
+  await expect(dailyTotal).toBeVisible()
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await expect(summary.getByRole('status')).toHaveText('Всего: 18 стр.')
+
+  const monthButton = summary.getByRole('button', { name: '30 дней', exact: true })
+  await monthButton.click()
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить сводку чтения.')
+  await expect(summary.getByText(/^Всего:/)).toHaveCount(0)
+  await expect(summary.getByText('Чтение по дням', { exact: true })).toHaveCount(0)
+  await expect(dailyTotal).toBeVisible()
+  await expect(dayPicker).toHaveValue(day)
+  await expect(monthButton).toHaveAttribute('aria-pressed', 'true')
+  expect(requests).toEqual([{ days: '7', end: day }, { days: '30', end: day }])
+
+  await summary.getByRole('button', { name: 'Повторить загрузку сводки чтения', exact: true }).click()
+  await expect(summary.getByRole('status')).toHaveText('Всего: 18 стр.')
+  await expect(summary.getByRole('alert')).toHaveCount(0)
+  await expect(monthButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(dayPicker).toHaveValue(day)
+  await expect(dailyTotal).toBeVisible()
+  await summary.getByText('Чтение по дням', { exact: true }).click()
+  const rows = summary.getByRole('list', { name: 'Дни чтения' }).getByRole('listitem')
+  await expect(rows).toHaveCount(30)
+  await expect(rows.filter({ has: page.locator(`time[datetime="${day}"]`) })).toContainText('18 стр.')
+  expect(requests).toEqual([{ days: '7', end: day }, { days: '30', end: day }, { days: '30', end: day }])
+  expect(writes).toEqual([])
+})
+
 test('steps between adjacent journal days without writes or future dates', async ({ page }, testInfo) => {
   await openBooks(page)
   const book = await newBook(page)
