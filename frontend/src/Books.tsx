@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
+import type { TrackingDate } from './trackingDate'
 import { useBookReadingStats } from './useBookReadingStats'
 
 const statuses = {
@@ -39,9 +40,9 @@ function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
   return { title, author, total_pages }
 }
 
-export function Books({ active, csrfToken, selected, onSelect }: {
+export function Books({ active, csrfToken, trackingDate }: {
   active: boolean; csrfToken: () => Promise<string>
-  selected: string | null; onSelect: (day: string | null) => void
+  trackingDate: TrackingDate
 }) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
@@ -217,7 +218,7 @@ export function Books({ active, csrfToken, selected, onSelect }: {
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} selectedDay={selected} onSelect={onSelect} onEntriesChanged={() => {
+    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />

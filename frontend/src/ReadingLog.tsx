@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
-import { localMinute } from './time'
+import type { TrackingDate } from './trackingDate'
 
 type BookChoice = { id: string; title: string; author: string }
 type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
@@ -26,14 +26,13 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, csrfToken, onEntriesChanged, selectedDay, onSelect, ref }: {
+export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
-  selectedDay: string | null; onSelect: (day: string | null) => void
+  trackingDate: TrackingDate
   ref: Ref<ReadingLogHandle>
 }) {
   const [loaded, setLoaded] = useState<{ selected: string | null; day: LoadState } | null>(null)
   const [writeSelection, setWriteSelection] = useState<string | null>(null)
-  const [serverToday, setServerToday] = useState('')
   const [generation, setGeneration] = useState(0)
   const [bookId, setBookId] = useState('')
   const [pages, setPages] = useState('')
@@ -47,8 +46,8 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, selecte
   const pagesInput = useRef<HTMLInputElement>(null)
   const locked = saving || pending !== null
   // Navigation can change the shared selection while a hidden journal write is pending.
-  const selected = locked ? writeSelection : selectedDay
-  const today = selected ? localMinute(new Date().toISOString()).slice(0, 10) : serverToday
+  const { selected: sharedDay, today, onSelect, onToday } = trackingDate
+  const selected = locked ? writeSelection : sharedDay
   const day: LoadState = loaded && loaded.selected === selected ? loaded.day : { state: 'loading' }
   const [previousSelection, setPreviousSelection] = useState(selected)
   if (previousSelection !== selected) {
@@ -81,7 +80,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, selecte
         if (!response.ok) throw new Error()
         const data: ReadingDay = await response.json()
         if (!controller.signal.aborted) {
-          if (!selected) setServerToday(data.day)
+          if (!selected) onToday(data.day)
           setLoaded({ selected, day: { state: 'ready', data } })
         }
       } catch {
@@ -90,7 +89,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, selecte
     }
     void read()
     return () => controller.abort()
-  }, [active, selected, generation])
+  }, [active, selected, generation, onToday])
 
   function refresh() {
     setLoaded(null)

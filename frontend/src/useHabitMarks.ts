@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
-import { localMinute } from './time'
+import type { TrackingDate } from './trackingDate'
 
 export type MarkStatus = 'done' | 'not_done'
 type Mark = { habit_id: string; status: MarkStatus; revision: number }
@@ -12,11 +12,9 @@ type MarkWrite = {
 }
 
 export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>,
-  selected: string | null, onSelect: (day: string | null) => void) {
+  { selected, today, onSelect, onToday }: TrackingDate) {
   const [marks, setMarks] = useState<MarksState>({ state: 'loading' })
   const [generation, setGeneration] = useState(0)
-  const [serverToday, setServerToday] = useState('')
-  const today = selected ? localMinute(new Date().toISOString()).slice(0, 10) : serverToday
   const [pending, setPending] = useState<MarkWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -32,7 +30,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
         if (!response.ok) throw new Error()
         const data: MarksDay = await response.json()
         if (!controller.signal.aborted) {
-          if (!selected) setServerToday(data.day)
+          if (!selected) onToday(data.day)
           setMarks({ state: 'ready', data })
         }
       } catch {
@@ -41,7 +39,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
     }
     void read()
     return () => controller.abort()
-  }, [enabled, generation, selected])
+  }, [enabled, generation, selected, onToday])
 
   function refresh() {
     setMarks({ state: 'loading' })

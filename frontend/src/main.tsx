@@ -8,6 +8,7 @@ import { Nutrition } from './Nutrition'
 import { BackupStatus, useBackupStatus } from './BackupStatus'
 import { privateFetch, setAccess } from './access'
 import { localMinute } from './time'
+import type { TrackingDate } from './trackingDate'
 
 async function csrfToken(request: (path: string, options?: RequestInit) => Promise<Response> = fetch): Promise<string> {
   const response = await request('/api/auth/csrf', { cache: 'no-store' })
@@ -38,6 +39,10 @@ const privateCsrfToken = () => csrfToken(privateFetch)
 function App() {
   const [route, setRoute] = useState(readRoute)
   const [trackingDay, setTrackingDay] = useState<string | null>(null)
+  const [trackingToday, setTrackingToday] = useState('')
+  const trackingDate: TrackingDate = {
+    selected: trackingDay, today: trackingToday, onSelect: setTrackingDay, onToday: setTrackingToday,
+  }
   const currentRoute = useRef(route)
   currentRoute.current = route
   function navigate(next: Route, replace = false) {
@@ -67,6 +72,7 @@ function App() {
   function expired() {
     setLogin(null)
     setTrackingDay(null)
+    setTrackingToday('')
     setError('Сессия истекла. Войдите снова. Повтор операции доступен только явно.')
   }
   setAccess(login !== null, expired)
@@ -116,6 +122,7 @@ function App() {
       if (!response.ok && response.status !== 401) throw new Error('Не удалось выйти. Повторите попытку.')
       setLogin(null)
       setTrackingDay(null)
+      setTrackingToday('')
       setPassword('')
       requestAnimationFrame(() => heading.current?.focus())
     } catch (failure) {
@@ -186,13 +193,13 @@ function App() {
       <div id="global-undo" hidden={!login} />
       {!loading && <Nutrition authorized={login !== null} visible={route.section === 'nutrition'} summaryVisible={route.section === 'nutrition-summary'} catalogVisible={route.section === 'catalog'} day={route.day} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'nutrition-summary' : currentRoute.current.section }, !currentRoute.current.day)} onInput={() => navigate({ ...currentRoute.current, section: 'nutrition' })} csrfToken={privateCsrfToken} />}
       {!loading && <Diary active={login !== null} section={route.section} day={route.day} temporary={route.temporary} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'charts' : currentRoute.current.section }, !currentRoute.current.day)} onNutrition={day => navigate({ ...currentRoute.current, day, section: 'nutrition-summary' })} onView={temporary => navigate({ ...route, temporary })} csrfToken={privateCsrfToken} />}
-      {!loading && login && route.section === 'habits' && <Habits csrfToken={privateCsrfToken} selected={trackingDay} onSelect={setTrackingDay} openBooks={event => {
+      {!loading && login && route.section === 'habits' && <Habits csrfToken={privateCsrfToken} trackingDate={trackingDate} openBooks={event => {
         if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
           event.preventDefault()
           navigate({ ...route, section: 'books', day: '' })
         }
       }} />}
-      {!loading && login && <Books active={route.section === 'books'} csrfToken={privateCsrfToken} selected={trackingDay} onSelect={setTrackingDay} />}
+      {!loading && login && <Books active={route.section === 'books'} csrfToken={privateCsrfToken} trackingDate={trackingDate} />}
       {!loading && login && <section hidden={route.section !== 'settings'} className="settings" aria-labelledby="settings-title">
         <h2 id="settings-title" className="sr-only">Настройки</h2>
         <div className="settings-grid">
