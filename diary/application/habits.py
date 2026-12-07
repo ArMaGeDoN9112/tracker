@@ -43,7 +43,7 @@ class HabitStore(Protocol):
     def quantity(self, habit_id: str, quantity_id: str) -> HabitQuantity | None: ...
     def update_quantity(self, record: HabitQuantity) -> None: ...
     def mark_days(self, start: date, end: date) -> list[MarkedHabitDay]: ...
-    def quantity_days(self, start: date, end: date) -> list[HabitDay]: ...
+    def quantity_days(self, start: date, end: date) -> list[QuantityHabitDay]: ...
     def add(self, record: HabitRecord) -> None: ...
     def update_metadata(self, record: HabitRecord) -> None: ...
 
@@ -382,6 +382,11 @@ class MarkedHabitDay(HabitDay):
     status: HabitMarkStatus
 
 
+class QuantityHabitDay(HabitDay):
+    unit: HabitUnit
+    amount: int
+
+
 class HabitDayState(StrEnum):
     DONE = "done"
     NOT_DONE = "not_done"
@@ -393,6 +398,11 @@ class HabitSummaryDay(BaseModel):
     status: HabitDayState
 
 
+class HabitPeriodQuantityTotal(BaseModel):
+    unit: HabitUnit
+    amount: str
+
+
 class HabitSummaryItem(BaseModel):
     habit_id: str
     name: str
@@ -401,6 +411,7 @@ class HabitSummaryItem(BaseModel):
     done: int
     not_done: int
     no_record: int
+    quantity_totals: list[HabitPeriodQuantityTotal]
 
 
 class HabitSummary(BaseModel):
@@ -426,15 +437,19 @@ class GetHabitSummary:
             habits = uow.habits.all()
             marks = {(row.habit_id, row.day): HabitDayState(row.status.value)
                      for row in uow.habits.mark_days(first, last)}
-            quantities = {(row.habit_id, row.day) for row in uow.habits.quantity_days(first, last)}
+            quantity_days = uow.habits.quantity_days(first, last)
             transitions = lifecycle_history(uow.habits.transitions(last))
 
+        quantities: dict[tuple[str, date], list[QuantityHabitDay]] = {}
+        for row in quantity_days:
+            quantities.setdefault((row.habit_id, row.day), []).append(row)
         result: list[HabitSummaryItem] = []
         for habit in habits:
             start = max(first, moscow_day(habit.created_at))
             if start > last:
                 continue
             states: list[HabitSummaryDay] = []
+            totals: dict[str, int] = {}
             history = transitions.get(habit.id, [])
             for offset in range((last - start).days + 1):
                 day = start + timedelta(days=offset)
@@ -444,7 +459,10 @@ class GetHabitSummary:
                 if habit.kind == HabitKind.CHECK:
                     status = marks.get(key, HabitDayState.NO_RECORD)
                 else:
-                    status = HabitDayState.DONE if key in quantities else HabitDayState.NO_RECORD
+                    recorded = quantities.get(key, [])
+                    status = HabitDayState.DONE if recorded else HabitDayState.NO_RECORD
+                    for row in recorded:
+                        totals[row.unit] = totals.get(row.unit, 0) + row.amount
                 states.append(HabitSummaryDay(day=day, status=status))
             if not states:
                 continue
@@ -453,5 +471,7 @@ class GetHabitSummary:
                 done=sum(row.status == HabitDayState.DONE for row in states),
                 not_done=sum(row.status == HabitDayState.NOT_DONE for row in states),
                 no_record=sum(row.status == HabitDayState.NO_RECORD for row in states),
+                quantity_totals=[HabitPeriodQuantityTotal(unit=unit, amount=rate_string(amount))
+                                 for unit, amount in sorted(totals.items())],
             ))
         return HabitSummary(start=first, end=last, habits=result)

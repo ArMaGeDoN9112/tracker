@@ -4,7 +4,8 @@ import { privateFetch } from './access'
 type Status = 'done' | 'not_done' | 'no_record'
 type HabitSummaryDay = { day: string; status: Status }
 type HabitSummaryItem = {
-  habit_id: string; name: string; done: number; not_done: number; no_record: number; days: HabitSummaryDay[]
+  habit_id: string; name: string; kind: 'check' | 'quantity'; done: number; not_done: number; no_record: number; days: HabitSummaryDay[]
+  quantity_totals: { unit: string; amount: string }[]
 }
 type Summary = { start: string; end: string; habits: HabitSummaryItem[] }
 type SummaryState = { key: string; state: 'ready'; data: Summary } | { key: string; state: 'error' }
@@ -78,6 +79,11 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                   <span>Не выполнено: {item.not_done}</span>
                   <span>Нет записи: {item.no_record}</span>
                 </div>
+                {item.kind === 'quantity' && <p className="habit-summary-range">
+                  {item.quantity_totals.length
+                    ? `За период: ${item.quantity_totals.map(total => `${total.amount.replace('.', ',')} ${total.unit}`).join(' · ')}`
+                    : 'За период нет количественных записей.'}
+                </p>}
                 <details>
                   <summary>По дням</summary>
                   <ul className="habit-summary-days" aria-label={`Дни: ${item.name}`}>

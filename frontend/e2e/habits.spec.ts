@@ -356,6 +356,45 @@ test('shows separate habit summary states and refreshes the selected period afte
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('shows exact quantity totals in the period and does not substitute zero after deletion', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addQuantityHabit(page)
+  const name = await habit.locator('strong').innerText()
+  const day = page.getByRole('list', { name: 'Список привычек на день' }).getByRole('listitem').filter({ hasText: name })
+  const amount = day.getByLabel('Количество (страниц)', { exact: true })
+  const save = day.getByRole('button', { name: 'Записать количество' })
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const row = summary.getByRole('list', { name: 'Итоги по привычкам' }).getByRole('listitem').filter({ hasText: name })
+  const empty = row.getByText('За период нет количественных записей.', { exact: true })
+  await summary.getByRole('button', { name: 'Сводка привычек' }).click()
+  await expect(empty).toBeVisible()
+
+  await amount.fill('1,10')
+  await save.click()
+  await expect(row.getByText('За период: 1,10 страниц', { exact: true })).toBeVisible()
+  await amount.fill('2,20')
+  await save.click()
+  await expect(row.getByText('За период: 3,30 страниц', { exact: true })).toBeVisible()
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(row.getByText('За период: 3,30 страниц', { exact: true })).toBeVisible()
+
+  await day.getByText('Записи за день (2)', { exact: true }).click()
+  await day.getByRole('button', { name: 'Исправить запись: 1,10 страниц', exact: true }).click()
+  await day.getByLabel('Исправленное количество (страниц)').fill('1,15')
+  await day.getByRole('button', { name: 'Сохранить исправление' }).click()
+  await expect(row.getByText('За период: 3,35 страниц', { exact: true })).toBeVisible()
+
+  for (const [value, remaining] of [['1,15', 'За период: 2,20 страниц'], ['2,20', 'За период нет количественных записей.']]) {
+    const remove = day.getByRole('button', { name: `Удалить запись: ${value} страниц`, exact: true })
+    if (!await remove.isVisible()) await day.getByText(/^Записи за день/).click()
+    await remove.click()
+    await day.getByRole('group', { name: 'Подтверждение удаления' }).getByRole('button', { name: 'Удалить запись', exact: true }).click()
+    await expect(row.getByText(remaining, { exact: true })).toBeVisible()
+  }
+  await expect(empty).toBeVisible()
+  await expect(row.getByText('Выполнено: 0', { exact: true })).toBeVisible()
+})
+
 test('opens a Moscow day from the habit summary without writing or dropping a pending mark', async ({ page }, testInfo) => {
   await openHabits(page)
   const habit = await addCheck(page)
@@ -376,7 +415,7 @@ test('opens a Moscow day from the habit summary without writing or dropping a pe
   // Seed the summary response only: a just-created habit has no previous-day rows.
   await page.route('**/api/habits/summary?*', route => route.fulfill({ json: {
     start, end: startDay, habits: [{
-      habit_id: 'summary-fixture', name, kind: 'check', done: 0, not_done: 0, no_record: 1,
+      habit_id: 'summary-fixture', name, kind: 'check', done: 0, not_done: 0, no_record: 1, quantity_totals: [],
       days: [{ day: historicalDay, status: 'no_record' }],
     }],
   } }))

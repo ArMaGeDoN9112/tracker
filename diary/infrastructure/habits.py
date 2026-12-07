@@ -3,11 +3,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
-from diary.application.habits import HabitDay, HabitStore, HabitUow, MarkedHabitDay
+from diary.application.habits import HabitStore, HabitUow, MarkedHabitDay, QuantityHabitDay
 from diary.application.operations import ReceiptStore
 from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord, HabitTransition
 from diary.infrastructure.water import SqliteReceipts
@@ -103,11 +103,14 @@ class SqliteHabits:
         )
         return [MarkedHabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
 
-    def quantity_days(self, start: date, end: date) -> list[HabitDay]:
-        query = select(habit_quantity.c.habit_id, habit_quantity.c.day).where(
+    def quantity_days(self, start: date, end: date) -> list[QuantityHabitDay]:
+        query = select(
+            habit_quantity.c.habit_id, habit_quantity.c.day, habit_quantity.c.unit,
+            func.sum(habit_quantity.c.amount).label("amount"),
+        ).where(
             habit_quantity.c.deleted_at.is_(None), habit_quantity.c.day.between(start.isoformat(), end.isoformat()),
-        ).distinct()
-        return [HabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+        ).group_by(habit_quantity.c.habit_id, habit_quantity.c.day, habit_quantity.c.unit)
+        return [QuantityHabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
 
 
 class SqliteHabitUow:

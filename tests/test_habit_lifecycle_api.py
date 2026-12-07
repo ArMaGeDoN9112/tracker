@@ -67,6 +67,7 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
         counts = {row["habit_id"]: row for row in summary["habits"]}
         assert counts[check]["done"] == 2 and counts[check]["no_record"] == 0
         assert counts[quantity]["done"] == 1 and counts[quantity]["no_record"] == 0
+        assert counts[quantity]["quantity_totals"] == [{"unit": "шт", "amount": "5.00"}]
         assert [x["day"] for x in counts[check]["days"]] == [today, later]
         assert [x["day"] for x in counts[quantity]["days"]] == [today]
         assert client.get(f"{BASE}/summary", params={"days": 1, "end": tomorrow}).json()["habits"] == []

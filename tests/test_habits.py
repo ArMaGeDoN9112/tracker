@@ -323,8 +323,8 @@ def test_summary_counts_only_eligible_moscow_days_and_distinguishes_missing(mark
         assert response.status_code == 200, response.json()
         return response.json()["result_id"]
 
-    quantity("2026-10-20", "5")
-    quantity("2026-10-20", "10")
+    quantity("2026-10-20", "5.11")
+    quantity("2026-10-20", "10.02")
     clock[0] += 86400000
     mark("2026-10-21", "not_done")
     mark("2026-10-21", None, revision=1)
@@ -349,6 +349,15 @@ def test_summary_counts_only_eligible_moscow_days_and_distinguishes_missing(mark
         {"day": "2026-10-20", "status": "done"}, {"day": "2026-10-21", "status": "no_record"},
     ]
     assert [indexed[quantity_id][key] for key in ("done", "not_done", "no_record")] == [1, 0, 1]
+    assert indexed[check_id]["quantity_totals"] == []
+    assert indexed[quantity_id]["quantity_totals"] == [{"unit": "страниц", "amount": "15.13"}]
+    single = client.get("/api/habits/summary?days=1&end=2026-10-21").json()
+    assert next(row for row in single["habits"] if row["habit_id"] == quantity_id)["quantity_totals"] == []
+    quantity("2026-10-21", "21474836.47")
+    combined = client.get("/api/habits/summary?days=2&end=2026-10-21").json()
+    assert next(row for row in combined["habits"] if row["habit_id"] == quantity_id)["quantity_totals"] == [
+        {"unit": "страниц", "amount": "21474851.60"},
+    ]
     previous = client.get("/api/habits/summary?days=1&end=2026-10-19").json()
     assert [habit["habit_id"] for habit in previous["habits"]] == [check_id]
     assert previous["habits"][0]["done"] == 1
