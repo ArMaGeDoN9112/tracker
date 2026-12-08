@@ -4,6 +4,7 @@ import { HabitMetadataEditor } from './HabitMetadataEditor'
 import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
+import { WalkMark } from './WalkMark'
 import { localMinute } from './time'
 import { adjacentDay, earliestTrackingDay, type TrackingDate } from './trackingDate'
 import { useHabitLifecycle } from './useHabitLifecycle'
@@ -33,7 +34,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const searchField = useRef<HTMLInputElement>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
-  const [readingVersion, setReadingVersion] = useState(0)
+  const [walkLocked, setWalkLocked] = useState(false)
+  const [linkedMarksVersion, setLinkedMarksVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<HabitDraft>(empty)
   const [pending, setPending] = useState<HabitCreate | null>(null)
@@ -50,7 +52,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const quantity = useHabitQuantities(hasQuantityHabits ? selectedDay : '', csrfToken)
   const lifecycle = useHabitLifecycle(hasHabits ? selectedDay : '', version, csrfToken)
   const lifecycleLocked = lifecycle.saving || lifecycle.pending !== null
-  const diaryLocked = readingLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
+  const diaryLocked = readingLocked || walkLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
   const dayLocked = diaryLocked || lifecycleLocked
   const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null || lifecycleLocked
   const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
@@ -163,9 +165,11 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           onClick={() => openDay(adjacentDay(selectedDay, -1))}>Предыдущий день</button>
         <button type="button" disabled={dayLocked || selectedDay >= today}
           onClick={() => openDay(adjacentDay(selectedDay, 1))}>Следующий день</button>
-        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setReadingVersion(current => current + 1) }}>Обновить</button>
+        {' '}<button type="button" disabled={dayLocked} onClick={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setLinkedMarksVersion(current => current + 1) }}>Обновить</button>
       </div>}
-      {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={readingVersion}
+      {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion}
+        dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
+      {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
       {hasHabits && selectedDay && <HabitSummary day={selectedDay}

@@ -721,10 +721,10 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-totals summary { cursor:pointer; padding:12px 0; }
 .reading-totals details li { margin:4px 0; }
 
-.reading-habit { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
-.reading-habit h3,.reading-habit p { margin:0 0 8px; }
+.walk-mark,.reading-habit { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
+.walk-mark h3,.walk-mark p,.reading-habit h3,.reading-habit p { margin:0 0 8px; }
 .reading-habit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
-.reading-habit-actions button,.reading-period button { min-height:44px; }
+.walk-mark button,.reading-habit-actions button,.reading-period button { min-height:44px; }
 .reading-period { margin-top:8px; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
 .reading-habit .panel-link { display:inline-flex; align-items:center; min-height:44px; margin:0; }
