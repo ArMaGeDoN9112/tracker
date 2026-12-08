@@ -49,6 +49,45 @@ def test_walk_mark_replay_undo_and_export_are_independent_of_named_habits(diary)
     assert restored["revision"] == 3 and restored["result_id"] == receipt["result_id"]
 
 
+def test_same_day_manual_habit_and_walk_can_be_removed_independently(diary):
+    client, _ = diary
+    created = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Прогулка", "kind": "check",
+    })
+    assert created.status_code == 200
+    day = client.get(URL).json()["day"]
+    marks_url = f"/api/habits/{created.json()['result_id']}/marks"
+
+    def mark_habit(status, expected_revision):
+        response = client.post(marks_url, json={
+            "operation_id": str(uuid4()), "day": day,
+            "status": status, "expected_revision": expected_revision,
+        })
+        assert response.status_code == 200
+        return response.json()["revision"]
+
+    habit_revision = mark_habit("not_done", 0)
+    assert client.get(URL, params={"day": day}).json() == {
+        "day": day, "walked": False, "revision": 0,
+    }
+    recorded = client.put(URL, json=walk(day))
+    assert recorded.status_code == 200
+    marks = client.get("/api/habits/marks", params={"day": day})
+    assert [mark["status"] for mark in marks.json()["marks"]] == ["not_done"]
+
+    cleared_revision = mark_habit(None, habit_revision)
+    assert client.get(URL, params={"day": day}).json()["walked"] is True
+    mark_habit("done", cleared_revision)
+
+    cleared_walk = client.put(
+        URL, json=walk(day, walked=False, expected_revision=recorded.json()["revision"]),
+    )
+    assert cleared_walk.status_code == 200
+    assert client.get(URL, params={"day": day}).json()["walked"] is False
+    marks = client.get("/api/habits/marks", params={"day": day})
+    assert [mark["status"] for mark in marks.json()["marks"]] == ["done"]
+
+
 def test_walk_day_changes_at_moscow_midnight_and_rejects_future_write(diary, monkeypatch):
     _, database = diary
     now = [milliseconds(datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC))]
