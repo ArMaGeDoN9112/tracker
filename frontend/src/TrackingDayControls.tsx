@@ -1,0 +1,30 @@
+import { adjacentDay, earliestTrackingDay } from './trackingDate'
+
+type TrackingDayControlsProps = {
+  inputId: string
+  label: string
+  groupLabel: string
+  day: string
+  today: string
+  locked: boolean
+  onSelect: (day: string | null) => void
+  onRefresh?: () => void
+}
+
+export function TrackingDayControls({ inputId, label, groupLabel, day, today, locked, onSelect, onRefresh }: TrackingDayControlsProps) {
+  return <div className="habit-day" role="group" aria-label={groupLabel}>
+    <label htmlFor={inputId}>{label}</label>
+    <input id={inputId} type="date" min={earliestTrackingDay} max={today} value={day} disabled={locked}
+      onChange={event => {
+        if (event.currentTarget.validity.valid && event.currentTarget.value) onSelect(event.currentTarget.value)
+      }} />
+    <button type="button" disabled={locked} onClick={() => onSelect(null)}>Сегодня</button>
+    <button type="button" disabled={locked || today <= earliestTrackingDay}
+      onClick={() => onSelect(adjacentDay(today, -1))}>Вчера</button>
+    <button type="button" disabled={locked || day <= earliestTrackingDay}
+      onClick={() => onSelect(adjacentDay(day, -1))}>Предыдущий день</button>
+    <button type="button" disabled={locked || day >= today}
+      onClick={() => onSelect(adjacentDay(day, 1))}>Следующий день</button>
+    {onRefresh && <button type="button" disabled={locked} onClick={onRefresh}>Обновить</button>}
+  </div>
+}

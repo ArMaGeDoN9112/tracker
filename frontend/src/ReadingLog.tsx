@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
-import { adjacentDay, earliestTrackingDay, type TrackingDate } from './trackingDate'
+import { TrackingDayControls } from './TrackingDayControls'
+import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
 type BookChoice = { id: string; title: string; author: string }
 type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
@@ -202,20 +203,8 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
 
   return <section className="reading-log" aria-labelledby="reading-heading">
     <h2 id="reading-heading">Записать чтение</h2>
-    {today && <div className="habit-day" role="group" aria-label="День чтения">
-      <label htmlFor="reading-day">День чтения по Москве</label>
-      <input id="reading-day" type="date" min={earliestTrackingDay} max={today} value={visibleDay} disabled={locked}
-        onChange={event => {
-          if (event.currentTarget.validity.valid && event.currentTarget.value) selectDay(event.currentTarget.value)
-        }} />
-      <button type="button" disabled={locked} onClick={() => selectDay(null)}>Сегодня</button>
-      <button type="button" disabled={locked || today <= earliestTrackingDay}
-        onClick={() => selectDay(adjacentDay(today, -1))}>Вчера</button>
-      <button type="button" disabled={locked || visibleDay <= earliestTrackingDay}
-        onClick={() => selectDay(adjacentDay(visibleDay, -1))}>Предыдущий день</button>
-      <button type="button" disabled={locked || visibleDay >= today}
-        onClick={() => selectDay(adjacentDay(visibleDay, 1))}>Следующий день</button>
-    </div>}
+    {today && <TrackingDayControls inputId="reading-day" label="День чтения по Москве" groupLabel="День чтения"
+      day={visibleDay} today={today} locked={locked} onSelect={selectDay} />}
     {day.state === 'loading' && <p role="status">Загружаем записи чтения…</p>}
     {day.state === 'error' && <>
       <p className="error" role="alert">Не удалось загрузить записи чтения.</p>
