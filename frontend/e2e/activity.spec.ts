@@ -73,3 +73,46 @@ test('reloads a conflicted revision without retrying a write and keeps other hab
   await card.getByRole('button', { name: 'Снять отметку прогулки' }).click()
   await expect(card.getByRole('status')).toHaveText('Нет записи')
 })
+
+test('shows only marked days in the selected week and updates after marking or clearing', async ({ page }) => {
+  const { date, card } = await openHabits(page)
+  const day = '2006-01-03'
+  await date.fill(day)
+  const summary = card.getByRole('region', { name: 'Прогулки за 7 дней', exact: true })
+  const toggle = summary.getByRole('button', { name: 'Прогулки за 7 дней', exact: true })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(summary).toContainText('28.12.2005')
+  await expect(summary).toContainText('03.01.2006')
+
+  // Keep the summary open; changing a mark or the date must refresh it.
+  await card.getByRole('button', { name: 'Отметить прогулку', exact: true }).click()
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await date.fill('2006-01-02')
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(summary).toContainText('02.01.2006')
+  await date.fill(day)
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await card.getByRole('button', { name: 'Снять отметку прогулки' }).click()
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+})
+
+test('retries unavailable weekly summary separately without reporting a false zero', async ({ page }) => {
+  const { date, card } = await openHabits(page)
+  await date.fill('2006-02-03')
+  let reads = 0
+  await page.route('**/api/activity/walk/summary?*', async route => {
+    reads++
+    if (reads === 1) return route.fulfill({ status: 503 })
+    return route.continue()
+  })
+  const summary = card.getByRole('region', { name: 'Прогулки за 7 дней', exact: true })
+  await summary.getByRole('button', { name: 'Прогулки за 7 дней', exact: true }).click()
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
+  await expect(summary.getByText('Дней с прогулкой: 0', { exact: true })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Отметить прогулку', exact: true })).toBeEnabled()
+  await summary.getByRole('button', { name: 'Повторить загрузку сводки прогулок' }).click()
+  await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  expect(reads).toBe(2)
+})

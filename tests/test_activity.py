@@ -137,3 +137,50 @@ def test_two_writes_with_same_walk_revision_only_apply_once(diary):
     assert sorted(response.status_code for response in responses) == [200, 409]
     assert len(client.get("/api/export").json()["walk_marks"]) == 1
     assert client.get(URL, params={"day": "2000-01-01"}).json()["revision"] == 1
+
+
+WEEK_URL = f"{URL}/summary"
+
+
+def test_walk_week_counts_only_active_days_inside_inclusive_period(diary):
+    client, _ = diary
+    end = "2000-03-03"
+    params = {"end": end}
+    empty = {"start": "2000-02-26", "end": end, "walk_days": 0}
+    assert client.get(WEEK_URL, params=params).json() == empty
+
+    for day in ("2000-02-25", "2000-02-26", "2000-02-29", end, "2000-03-04"):
+        assert client.put(URL, json=walk(day)).status_code == 200
+    assert client.put(URL, json=walk("2000-02-29", expected_revision=1)).json()["revision"] == 1
+    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 3}
+    assert client.put(URL, json=walk("2000-02-29", walked=False, expected_revision=1)).status_code == 200
+    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 2}
+
+
+def test_walk_week_resolves_default_end_at_moscow_midnight_and_rejects_future_end(diary, monkeypatch):
+    _, database = diary
+    now = [milliseconds(datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC))]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: now[0])
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        assert client.get(WEEK_URL).status_code == 401
+        login(client)
+        csrf = client.get("/api/auth/csrf").json()["csrf_token"]
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": csrf})
+        assert client.put(URL, json=walk("2026-11-30")).status_code == 200
+        before = client.get(WEEK_URL)
+        assert before.headers["cache-control"] == "no-store"
+        assert before.json() == {"start": "2026-11-30", "end": "2026-12-06", "walk_days": 1}
+        future = client.get(WEEK_URL, params={"end": "2026-12-07"})
+        assert future.status_code == 422 and future.json()["field"] == "end"
+        now[0] += 1_000
+        assert client.get(WEEK_URL).json() == {"start": "2026-12-01", "end": "2026-12-07", "walk_days": 0}
+
+
+def test_walk_week_validates_date_and_clamps_at_first_supported_day(diary):
+    client, _ = diary
+    for end in ("2026-2-2", "2026-02-29"):
+        response = client.get(WEEK_URL, params={"end": end})
+        assert response.status_code == 422 and response.json()["field"] == "end"
+    assert client.get(WEEK_URL, params={"end": "0001-01-01"}).json() == {
+        "start": "0001-01-01", "end": "0001-01-01", "walk_days": 0,
+    }

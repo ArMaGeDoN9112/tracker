@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.activity import WalkStore, WalkUow
@@ -31,6 +31,14 @@ class SqliteWalks:
             self.connection.execute(update(walk_mark).where(walk_mark.c.day == mark.day.isoformat()).values(
                 walked=mark.walked, revision=mark.revision, updated_at=mark.updated_at,
             ))
+
+    def count_recorded_days(self, start: date, end: date) -> int:
+        return int(self.connection.execute(
+            select(func.count()).select_from(walk_mark).where(
+                walk_mark.c.day.between(start.isoformat(), end.isoformat()),
+                walk_mark.c.walked.is_(True),
+            ),
+        ).scalar_one())
 
     def recorded(self) -> list[WalkMark]:
         rows = self.connection.execute(select(walk_mark).where(

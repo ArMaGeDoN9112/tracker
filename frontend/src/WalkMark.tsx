@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
+import { WalkWeek } from './WalkWeek'
 
 type WalkDay = { day: string; walked: boolean; revision: number }
 type WalkWrite = { operation_id: string; day: string; walked: boolean; expected_revision: number }
@@ -94,5 +95,6 @@ export function WalkMark({ day, refreshVersion, dayLocked, csrfToken, onLockChan
         operation_id: crypto.randomUUID(), day: current.data.day,
         walked: !current.data.walked, expected_revision: current.data.revision,
       })}>{current.data.walked ? 'Снять отметку прогулки' : 'Отметить прогулку'}</button>}
+    <WalkWeek day={day} version={key} waitingForMark={saving || pending !== null} />
   </section>
 }

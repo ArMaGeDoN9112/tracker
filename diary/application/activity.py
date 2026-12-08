@@ -24,8 +24,15 @@ class WalkDay(BaseModel):
     revision: int
 
 
+class WalkWeek(BaseModel):
+    start: date
+    end: date
+    walk_days: int
+
+
 class WalkStore(Protocol):
     def get(self, day: date) -> WalkMark | None: ...
+    def count_recorded_days(self, start: date, end: date) -> int: ...
     def save(self, mark: WalkMark) -> None: ...
 
 
@@ -47,6 +54,14 @@ class FutureWalkDay(ApplicationError):
         super().__init__("Нельзя записать прогулку на будущий московский день.")
 
 
+class FutureWalkWeekEnd(ApplicationError):
+    code = "validation"
+    field = "end"
+
+    def __init__(self) -> None:
+        super().__init__("Окончание сводки не может быть позже сегодня по Москве.")
+
+
 class MissingWalkMark(ApplicationError):
     code = "validation"
     field = "walked"
@@ -65,6 +80,22 @@ class GetWalkDay:
         with self.uow() as uow:
             mark = uow.walks.get(day)
         return WalkDay(day=day, walked=mark.walked if mark else False, revision=mark.revision if mark else 0)
+
+
+@dataclass
+class GetWalkWeek:
+    uow: WalkUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, end: date | None) -> WalkWeek:
+        today = moscow_day(self.clock())
+        last = end if end is not None else today
+        if last > today:
+            raise FutureWalkWeekEnd()
+        first = date.fromordinal(max(1, last.toordinal() - 6))
+        with self.uow() as uow:
+            count = uow.walks.count_recorded_days(first, last)
+        return WalkWeek(start=first, end=last, walk_days=count)
 
 
 @dataclass

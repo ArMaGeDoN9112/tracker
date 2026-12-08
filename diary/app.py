@@ -41,9 +41,10 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         location = error.errors()[0]["loc"]
         field = str(location[-1]) if location and location[-1] != "body" else None
         message = "Проверьте введённые данные."
-        if request.url.path == "/api/activity/walk":
+        if request.url.path in {"/api/activity/walk", "/api/activity/walk/summary"}:
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
+                "end": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
                 "walked": "Укажите, добавить или снять отметку о прогулке.",
                 "expected_revision": "Обновите день, чтобы получить текущую редакцию отметки.",
             }.get(field or "", message)
