@@ -76,7 +76,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(15)
+  expect(document.schema_version).toBe(16)
   expect(document.walk_marks).toContainEqual({ id: ids.walk, day: ids.walkDay, updated_at: ids.walkAt })
   expect(document.habit_transitions).toContainEqual(expect.objectContaining({
     habit_id: ids.habit, effective_day: ids.pauseDay, status: 'paused', revision: 1,

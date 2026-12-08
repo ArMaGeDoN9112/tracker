@@ -17,6 +17,7 @@ from diary.interfaces.http.products import ProductOutput, product_output
 from diary.application.water import WaterSettingsInput, WaterSettingsOutput
 from diary.interfaces.http.reading import ReadingEntryFacts, reading_entry_output
 from diary.interfaces.http.books import BookOutput, book_output
+from diary.interfaces.http.exercises import ExerciseOutput, exercise_output
 from diary.interfaces.http.habits import (
     HabitMarkOutput, HabitOutput, HabitQuantityFactsOutput, habit_mark_output, habit_output, habit_quantity_output,
 )
@@ -189,9 +190,16 @@ class ExportTemporary(BaseModel):
     deleted_at: Timestamp | None
 
 
+class ExportExercise(ExerciseOutput):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    created_at: Timestamp
+    revision: int = Field(ge=1)
+
+
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[15] = 15
+    schema_version: Literal[16] = 16
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -207,6 +215,7 @@ class FullExport(BaseModel):
     reading_entries: list[ExportReadingEntry]
     reading_skips: list[ExportReadingSkip]
     walk_marks: list[ExportWalkMark]
+    exercises: list[ExportExercise]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
     habit_transitions: list[ExportHabitTransition]
@@ -230,6 +239,7 @@ def full_export(data: ExportData) -> FullExport:
                        for skip in data.reading_skips],
         walk_marks=[ExportWalkMark(id=UUID(mark.id), day=mark.day, updated_at=timestamp(mark.updated_at))
                     for mark in data.walk_marks],
+        exercises=[ExportExercise.model_validate(exercise_output(record).model_dump()) for record in data.exercises],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_transitions=[ExportHabitTransition(

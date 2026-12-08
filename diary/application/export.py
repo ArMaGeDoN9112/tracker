@@ -10,6 +10,7 @@ from diary.domain.activity import WalkMark
 from diary.domain.basal import BasalSchedule, TemporaryBasalPeriod
 from diary.domain.books import BookRecord
 from diary.domain.entries import EntryRecord
+from diary.domain.exercises import ExerciseRecord
 from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord, HabitTransition
 from diary.domain.reading import ReadingEntry, ReadingSkip
 from diary.domain.water import WaterRecord
@@ -39,6 +40,7 @@ class ExportData(BaseModel):
     reading_entries: list[ReadingEntry]
     reading_skips: list[ReadingSkip]
     walk_marks: list[WalkMark]
+    exercises: list[ExerciseRecord]
 
 
 class ExportStore(Protocol):

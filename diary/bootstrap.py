@@ -239,3 +239,14 @@ def register_reading_http(app: FastAPI, engine: Engine) -> None:
         GetReadingSummary(lambda: reading_uow(engine), now_ms),
         ListBookReadingStats(lambda: reading_uow(engine)), now_ms,
     )
+
+
+def register_exercises_http(app: FastAPI, engine: Engine) -> None:
+    from diary.application.exercises import CreateExercise, ListExercises
+    from diary.infrastructure.exercises import exercise_uow
+    from diary.interfaces.http.exercises import register_exercises
+
+    register_exercises(
+        app, CreateExercise(lambda: exercise_uow(engine, write=True), now_ms, lambda: str(uuid4())),
+        ListExercises(lambda: exercise_uow(engine)), now_ms,
+    )

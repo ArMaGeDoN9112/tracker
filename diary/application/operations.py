@@ -10,6 +10,7 @@ from diary.application.errors import OperationConflict
 
 
 class OperationAction(StrEnum):
+    CREATE_EXERCISE = "create_exercise"
     SET_WALK_DAY = "set_walk_day"
     SET_READING_SKIP = "set_reading_skip"
     ADD_READING_ENTRY = "add_reading_entry"

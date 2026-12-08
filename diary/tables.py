@@ -148,6 +148,11 @@ reading_skip = table(
 )
 
 
+exercise = table(
+    "exercise", column("id", Text), column("name", Text), column("kind", Text),
+    column("created_at", BigInteger), column("revision", BigInteger),
+)
+
 walk_mark = table(
     "walk_mark", column("day", Text), column("id", Text), column("walked", Boolean),
     column("revision", BigInteger), column("updated_at", BigInteger),
