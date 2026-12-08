@@ -36,6 +36,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
   const [writeSelection, setWriteSelection] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [bookId, setBookId] = useState('')
+  const [entryBookFilter, setEntryBookFilter] = useState('')
   const [pages, setPages] = useState('')
   const [pending, setPending] = useState<ReadingMutation | null>(null)
   const [deletion, setDeletion] = useState<ReadingEntry | null>(null)
@@ -53,6 +54,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
   const [previousSelection, setPreviousSelection] = useState(selected)
   if (previousSelection !== selected) {
     setPreviousSelection(selected)
+    setEntryBookFilter('')
     setEdit(null)
     setDeletion(null)
   }
@@ -198,6 +200,10 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
   if (!active) return null
   const titles = new Map(books?.map(book => [book.id, `${book.title} · ${book.author}`]))
   const label = (id: string) => titles.get(id) ?? 'Книга из каталога'
+  const entries = day.state === 'ready' ? day.data.entries : []
+  const visibleEntries = entries.filter(entry => !entryBookFilter || entry.book_id === entryBookFilter).reverse()
+  const entryBooks = [...new Set(entries.map(entry => entry.book_id))]
+  if (entryBookFilter && !entryBooks.includes(entryBookFilter)) entryBooks.push(entryBookFilter)
   const pendingAdd = pending?.kind === 'add' ? pending.body : null
   const visibleDay = selected ?? today
 
@@ -239,7 +245,16 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
       </ul>}
       {day.data.entries.length > 0 && <details>
         <summary>Отдельные записи ({day.data.entries.length})</summary>
-        <ul aria-label="Записи чтения">{[...day.data.entries].reverse().map(entry =>
+        {entryBooks.length > 1 && <>
+          <label htmlFor="reading-entry-book-filter">Фильтр записей по книге</label>
+          <select id="reading-entry-book-filter" value={entryBookFilter} disabled={locked || edit !== null || deletion !== null}
+            onChange={event => setEntryBookFilter(event.currentTarget.value)}>
+            <option value="">Все книги</option>
+            {entryBooks.map(id => <option key={id} value={id}>{label(id)}</option>)}
+          </select>
+        </>}
+        {visibleEntries.length === 0 && <p role="status">За этот день нет записей по выбранной книге.</p>}
+        <ul aria-label="Записи чтения">{visibleEntries.map(entry =>
           <li key={entry.id}>
             <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>
             {edit?.entry.id === entry.id

@@ -108,6 +108,55 @@ test('shows newest records first and keeps edited records in place', async ({ pa
   await expect(rows).toHaveText([`${book}: 9 стр.`])
 })
 
+test('filters only reading day details and keeps the entry draft and totals', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const day = testInfo.project.name === 'phone' ? '2000-09-11' : '2000-09-08'
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  await date.fill(day)
+  await expect(page.getByText('За этот день записей чтения нет.')).toBeVisible()
+  for (const [book, amount] of [[first, '3'], [second, '5']]) {
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(amount)
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+
+  let writes = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/reading') && request.method() !== 'GET') writes++
+  })
+  const details = page.locator('.reading-totals details')
+  const rows = page.getByRole('list', { name: 'Записи чтения' }).locator('li > span')
+  const filter = page.getByLabel('Фильтр записей по книге', { exact: true })
+  await details.locator('summary').click()
+  await expect(rows).toHaveText([`${second}: 5 стр.`, `${first}: 3 стр.`])
+  await pages(page).fill('9')
+  await filter.selectOption({ label: first })
+  await expect(rows).toHaveText([`${first}: 3 стр.`])
+  await expect(page.getByText('За день: 8 стр.', { exact: true })).toBeVisible()
+  await expect(totals(page).getByRole('listitem')).toHaveCount(2)
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(second)
+  await expect(pages(page)).toHaveValue('9')
+  expect(writes).toBe(0)
+
+  await page.getByRole('button', { name: `Исправить страницы: ${first} (3 стр.)`, exact: true }).click()
+  await expect(filter).toBeDisabled()
+  await page.getByLabel('Исправленное число страниц').fill('4')
+  await page.getByRole('button', { name: 'Сохранить исправление страниц' }).click()
+  await expect(page.getByText('За день: 9 стр.', { exact: true })).toBeVisible()
+  if (await details.getAttribute('open') === null) await details.locator('summary').click()
+  await expect(filter.locator('option:checked')).toHaveText(first)
+  await expect(rows).toHaveText([`${first}: 4 стр.`])
+  await filter.selectOption('')
+  await expect(rows).toHaveText([`${second}: 5 стр.`, `${first}: 4 стр.`])
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(second)
+  await expect(pages(page)).toHaveValue('9')
+  await expect(date).toHaveValue(day)
+  expect(writes).toBe(1)
+})
+
 test('retries the same reading entry after a lost response and keeps its date fixed', async ({ page }) => {
   await openBooks(page)
   const book = await newBook(page)
