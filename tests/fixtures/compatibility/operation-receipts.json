@@ -1045,5 +1045,32 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/activity/exercises",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000024",
+      "name": "  Синтетическая планка  ",
+      "kind": "time"
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000024",
+      "action": "create_exercise",
+      "request_hash": "98d6b9f29b6818893232c7c9eff9436a840d49c3866d167dd5c111e3105b60a6",
+      "result_id": "abc7c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000024",
+      "action": "create_exercise",
+      "request_hash": "98d6b9f29b6818893232c7c9eff9436a840d49c3866d167dd5c111e3105b60a6",
+      "result_id": "abc7c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]
