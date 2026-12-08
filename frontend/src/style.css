@@ -722,8 +722,8 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-totals summary { cursor:pointer; padding:12px 0; }
 .reading-totals details li { margin:4px 0; }
 
-.walk-mark,.reading-habit { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
-.walk-mark h3,.walk-mark p,.reading-habit h3,.reading-habit p { margin:0 0 8px; }
+.walk-mark,.reading-habit,.exercise-create { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
+.walk-mark h3,.walk-mark p,.reading-habit h3,.reading-habit p,.exercise-create h3 { margin:0 0 8px; }
 .reading-habit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .walk-mark button,.reading-habit-actions button,.reading-period button { min-height:44px; }
 .walk-week,.reading-period { margin-top:8px; }
@@ -735,3 +735,6 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .book-status-form { display:grid; gap:6px; justify-items:start; }
 .book-status-form fieldset { justify-self:stretch; }
 .book-status-form select,.book-status-form button { min-height:44px; }
+
+.exercise-create form:not([hidden]) { display:grid; gap:6px; margin-top:8px; }
+.exercise-create p { margin:8px 0 0; overflow-wrap:anywhere; }

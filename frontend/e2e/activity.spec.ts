@@ -116,3 +116,75 @@ test('retries unavailable weekly summary separately without reporting a false ze
   await expect(summary.getByRole('status')).toHaveText('Дней с прогулкой: 0')
   expect(reads).toBe(2)
 })
+
+test('creates all three kinds of exercise, cancels a draft, and leaves the day unmarked', async ({ page }, testInfo) => {
+  const { card: walk } = await openHabits(page)
+  const exercises = page.getByRole('region', { name: 'Упражнения', exact: true })
+  const add = exercises.getByRole('button', { name: 'Добавить упражнение' })
+  const name = exercises.getByLabel('Название упражнения')
+  const kind = exercises.getByLabel('Способ учёта')
+  const save = exercises.getByRole('button', { name: 'Сохранить упражнение', exact: true })
+  const list = async () => await page.evaluate(async () => await (await fetch('/api/activity/exercises')).json()) as
+    { name: string; kind: string }[]
+  const title = `Проверка ${testInfo.project.name}`
+  const before = await list()
+  await expect(walk.getByRole('status')).toHaveText('Нет записи')
+  await add.click()
+  await expect(name).toBeFocused()
+  await name.fill(`Черновик ${title}`)
+  await kind.selectOption('time')
+  await exercises.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(add).toBeFocused()
+  expect(await list()).toEqual(before)
+  for (const mode of ['repetitions', 'time', 'check']) {
+    await add.click()
+    await expect(name).toHaveValue('')
+    await expect(kind).toHaveValue('repetitions')
+    await name.fill(`   ${title} ${mode}   `)
+    await kind.selectOption(mode)
+    await save.click()
+    await expect(exercises.getByRole('status')).toHaveText('Упражнение добавлено.')
+  }
+  expect((await list()).filter(row => row.name.startsWith(title)).map(row => [row.name, row.kind])).toEqual(
+    ['repetitions', 'time', 'check'].map(mode => [`${title} ${mode}`, mode]),
+  )
+  await expect(walk.getByRole('status')).toHaveText('Нет записи')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('replays an exercise save with the same operation after the server saves but the response is lost', async ({ page }, testInfo) => {
+  const { date } = await openHabits(page)
+  const exercises = page.getByRole('region', { name: 'Упражнения', exact: true })
+  const title = `Повтор ${testInfo.project.name}`
+  const attempts: unknown[] = []
+  await page.route(/\/api\/activity\/exercises$/, async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length !== 1) return route.continue()
+    const applied = await route.fetch()
+    expect(applied.ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await exercises.getByRole('button', { name: 'Добавить упражнение' }).click()
+  await exercises.getByLabel('Название упражнения').fill('   ')
+  await exercises.getByRole('button', { name: 'Сохранить упражнение', exact: true }).click()
+  await expect(exercises.getByRole('alert')).toContainText('от 1 до 120')
+  expect(attempts).toEqual([])
+  await exercises.getByLabel('Название упражнения').fill(title)
+  await exercises.getByLabel('Способ учёта').selectOption('check')
+  await exercises.getByRole('button', { name: 'Сохранить упражнение', exact: true }).click()
+  await expect(exercises.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(exercises.getByLabel('Название упражнения')).toBeDisabled()
+  await expect(exercises.getByLabel('Способ учёта')).toBeDisabled()
+  await expect(exercises.getByRole('button', { name: 'Отмена', exact: true })).toBeDisabled()
+  await expect(date).toBeEnabled()
+  await date.fill('2008-02-29')
+  await exercises.getByRole('button', { name: 'Повторить сохранение упражнения' }).click()
+  await expect(exercises.getByRole('status')).toHaveText('Упражнение добавлено.')
+  expect(attempts).toEqual([expect.objectContaining({ name: title, kind: 'check' }), attempts[0]])
+  const count = await page.evaluate(async name => {
+    const rows: { name: string }[] = await (await fetch('/api/activity/exercises')).json()
+    return rows.filter(row => row.name === name).length
+  }, title)
+  expect(count).toBe(1)
+})

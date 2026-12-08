@@ -5,6 +5,7 @@ import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
 import { WalkMark } from './WalkMark'
+import { ExerciseCreate } from './ExerciseCreate'
 import { localMinute } from './time'
 import { TrackingDayControls } from './TrackingDayControls'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
@@ -175,6 +176,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
+      <ExerciseCreate csrfToken={csrfToken} />
       {hasHabits && selectedDay && <HabitSummary day={selectedDay}
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
         dayLocked={dayLocked || !today} openDay={day => {
