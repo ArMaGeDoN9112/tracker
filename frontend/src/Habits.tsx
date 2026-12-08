@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { privateFetch } from './access'
 import { HabitMetadataEditor } from './HabitMetadataEditor'
 import { HabitStateControls } from './HabitStateControls'
@@ -43,6 +43,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
   const listHeading = useRef<HTMLHeadingElement>(null)
+  const editButtons = useRef(new Map<string, HTMLButtonElement>())
+  const focusAfterCancel = useRef<string | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -71,6 +73,15 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     if (stateById.get(habit.id)?.status === 'archived') return showArchived
     return matches(habit)
   }) : []
+
+  useLayoutEffect(() => {
+    const habitId = focusAfterCancel.current
+    if (editingId !== null || habitId === null) return
+    focusAfterCancel.current = null
+    const button = editButtons.current.get(habitId)
+    if (button && !button.disabled) button.focus()
+    else listHeading.current?.focus()
+  }, [editingId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -240,7 +251,10 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
               {habit.description && <p>{habit.description}</p>}
               {habit.revision !== undefined && (editingId === habit.id
                 ? <HabitMetadataEditor habit={{ ...habit, revision: habit.revision }} csrfToken={csrfToken}
-                  onCancel={() => { setEditingId(null); listHeading.current?.focus() }}
+                  onCancel={() => {
+                    focusAfterCancel.current = habit.id
+                    setEditingId(null)
+                  }}
                   onComplete={outcome => {
                     setEditingId(null)
                     setMetadataResult(outcome)
@@ -249,6 +263,10 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
                   }} />
                 : <div className="habit-mark-actions">
                   <button type="button" disabled={editingId !== null || saving || pending !== null}
+                    ref={node => {
+                      if (node) editButtons.current.set(habit.id, node)
+                      else editButtons.current.delete(habit.id)
+                    }}
                     aria-label={`Изменить карточку: ${habit.name}`}
                     onClick={() => {
                       if (busy.current) return
