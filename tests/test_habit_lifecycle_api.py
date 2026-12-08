@@ -73,7 +73,7 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
         assert client.get(f"{BASE}/summary", params={"days": 1, "end": tomorrow}).json()["habits"] == []
         assert client.get(f"{BASE}/quantities", params={"day": today}).json()["totals"][0]["amount"] == "5.00"
         export = client.get("/api/export").json()
-        assert export["schema_version"] == 14
+        assert export["schema_version"] == 15
         assert {(r["habit_id"], r["effective_day"], r["status"], r["revision"]) for r in export["habit_transitions"]} == {
             (check, tomorrow, "paused", 1), (check, later, "active", 2), (quantity, tomorrow, "archived", 1),
         }

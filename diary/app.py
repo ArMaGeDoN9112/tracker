@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from diary.bootstrap import (
     database_engine, check_access_database, register_access_http,
     register_diary_http, register_water_http, register_nutrition_http,
-    register_reading_http, register_books_http, register_habits_http, register_reads_http, register_export_http, register_backup_status_http,
+    register_activity_http, register_reading_http, register_books_http, register_habits_http,
+    register_reads_http, register_export_http, register_backup_status_http,
 )
 from diary.interfaces.http.errors import failure, register_application_errors
 from diary.interfaces.http.access import validate_origin
@@ -40,6 +41,12 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
         location = error.errors()[0]["loc"]
         field = str(location[-1]) if location and location[-1] != "body" else None
         message = "Проверьте введённые данные."
+        if request.url.path == "/api/activity/walk":
+            message = {
+                "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
+                "walked": "Укажите, добавить или снять отметку о прогулке.",
+                "expected_revision": "Обновите день, чтобы получить текущую редакцию отметки.",
+            }.get(field or "", message)
         if request.url.path == "/api/reading" or request.url.path.startswith("/api/reading/"):
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
@@ -146,6 +153,7 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
     register_habits_http(app, engine)
     register_books_http(app, engine)
     register_reading_http(app, engine)
+    register_activity_http(app, engine)
     register_export_http(app, engine)
     register_backup_status_http(app, database)
     return app

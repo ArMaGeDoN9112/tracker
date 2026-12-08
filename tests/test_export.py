@@ -70,7 +70,7 @@ def test_empty_export_is_private_download(diary):
     assert response.headers["content-disposition"].startswith('attachment; filename="diabetes-diary-')
     result = response.json()
     validate_export(result)
-    assert result["schema_version"] == 14
+    assert result["schema_version"] == 15
     assert result["settings"] == {"timezone": "Europe/Moscow", "theme": "dark",
                                   "water": {"volumes_ml": [200, 250, 500], "revision": 1}}
     assert result["products"] == result["meals"] == result["water"] == result["habits"] == result["habit_marks"] == result["habit_transitions"] == result["habit_quantities"] == result["books"] == result["reading_entries"] == result["reading_skips"] == []
@@ -142,11 +142,11 @@ def test_export_preserves_full_history_and_exact_values(diary):
             saved["effective_ends_at"] = None
         assert periods[identifier] == saved
     assert versions == client.get("/api/basal-schedules").json()
-    assert set(result) == {"schema_version", "exported_at", "timezone", "units", "settings", "account", "entries", "basal_schedules", "temporary_basals", "products", "meals", "water", "habits", "habit_marks", "habit_transitions", "habit_quantities", "books", "reading_entries", "reading_skips"}
+    assert set(result) == {"schema_version", "exported_at", "timezone", "units", "settings", "account", "entries", "basal_schedules", "temporary_basals", "products", "meals", "water", "habits", "habit_marks", "habit_transitions", "habit_quantities", "books", "reading_entries", "reading_skips", "walk_marks"}
     assert set(result["account"]) == {"id", "login", "created_at"}
 
 
-@pytest.mark.parametrize('version', [1, 2, 3, 4, 13])
+@pytest.mark.parametrize('version', [1, 2, 3, 4, 13, 14])
 def test_documented_example_matches_schema(version):
     validate_export(json.loads(Path(f"docs/export/example-v{version}.json").read_text()))
 
@@ -179,11 +179,11 @@ def test_export_nutrition_preserves_catalog_and_independent_history(diary):
     assert client.get("/api/meals/" + copy.json()["result_id"]).json()["totals"] == historical["totals"]
 
 
-def test_v14_contract_and_example_match_application_dto():
+def test_v15_contract_and_example_match_application_dto():
     from diary.interfaces.export import FullExport
-    schema = json.loads(Path("docs/export/schema-v14.json").read_text())
+    schema = json.loads(Path("docs/export/schema-v15.json").read_text())
     assert schema == FullExport.model_json_schema()
-    example = json.loads(Path("docs/export/example-v14.json").read_text())
+    example = json.loads(Path("docs/export/example-v15.json").read_text())
     validate_export(example)
     assert FullExport.model_validate(example).model_dump(mode="json") == example
 

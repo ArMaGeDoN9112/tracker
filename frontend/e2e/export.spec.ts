@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 
-test('settings download readable full JSON with a privacy warning', async ({ page }) => {
+test('settings download readable full JSON with a privacy warning', async ({ page }, testInfo) => {
   await page.goto('/?section=diary')
   await expect(page.getByRole('link', { name: 'Экспорт всех данных' })).toHaveCount(0)
   await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
@@ -11,7 +11,7 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   const settings = page.getByRole('region', { name: 'Настройки' })
   await expect(settings).toContainText('личные сведения')
   await expect(settings).toContainText('мягко удалённые')
-  const ids = await page.evaluate(async () => {
+  const ids = await page.evaluate(async walkDay => {
     const { csrf_token } = await (await fetch('/api/auth/csrf')).json()
     const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token }
     const created = await fetch('/api/entries', { method: 'POST', headers,
@@ -54,14 +54,19 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const skipDay = '1970-01-02'
     const { skip_revision } = await (await fetch(`/api/reading?day=${skipDay}`)).json()
     const skip = await send('/api/reading/skip', { day: skipDay, skipped: true, expected_revision: skip_revision })
+    const { revision: walkRevision } = await (await fetch(`/api/activity/walk?day=${walkDay}`)).json()
+    const walk = await send('/api/activity/walk', {
+      day: walkDay, walked: true, expected_revision: walkRevision,
+    }, 'PUT')
     return {
+      walk: walk.result_id as string, walkDay, walkAt: walk.completed_at as string,
       pauseDay: next_effective_day as string, skip: skip.result_id as string, skipDay,
       pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string,
       product: product.result_id as string, meal: meal.result_id as string, water: water.result_id as string,
       habit: habit.result_id as string, mark: mark.result_id as string, day: day as string,
       reading: reading.result_id as string, quantity: quantity.result_id as string,
     }
-  })
+  }, testInfo.project.name === 'phone' ? '1970-01-04' : '1970-01-03')
   const downloading = page.waitForEvent('download')
   const link = settings.getByRole('link', { name: 'Экспорт всех данных' })
   await link.focus()
@@ -71,7 +76,8 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(14)
+  expect(document.schema_version).toBe(15)
+  expect(document.walk_marks).toContainEqual({ id: ids.walk, day: ids.walkDay, updated_at: ids.walkAt })
   expect(document.habit_transitions).toContainEqual(expect.objectContaining({
     habit_id: ids.habit, effective_day: ids.pauseDay, status: 'paused', revision: 1,
   }))

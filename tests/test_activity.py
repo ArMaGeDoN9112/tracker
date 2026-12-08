@@ -1,0 +1,100 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from diary.app import create_app
+from diary.domain.time import milliseconds
+from test_access import ORIGIN, login
+from test_entries import diary
+
+
+URL = "/api/activity/walk"
+
+
+def walk(day="2000-01-01", walked=True, expected_revision=0):
+    return {"operation_id": str(uuid4()), "day": day, "walked": walked, "expected_revision": expected_revision}
+
+
+def test_walk_mark_replay_undo_and_export_are_independent_of_named_habits(diary):
+    client, _ = diary
+    habit = client.post("/api/habits", json={
+        "operation_id": str(uuid4()), "name": "Прогулка", "kind": "check",
+    }).json()
+    day = "2000-01-01"
+    assert client.get(URL, params={"day": day}).json() == {"day": day, "walked": False, "revision": 0}
+    assert client.put(URL, json=walk(walked=False)).status_code == 422
+    payload = walk()
+    response = client.put(URL, json=payload)
+    assert response.status_code == 200
+    receipt = response.json()
+    assert receipt["result_id"] != habit["result_id"]
+    assert client.put(URL, json=payload).json() == receipt | {"replayed": True}
+    assert client.put(URL, json=payload | {"walked": False}).json()["code"] == "operation_conflict"
+    assert client.put(URL, json=walk()).json()["code"] == "revision_conflict"
+    assert client.put(URL, json=walk(expected_revision=1)).json()["revision"] == 1
+    assert client.get(URL, params={"day": day}).json() == {"day": day, "walked": True, "revision": 1}
+    export = client.get("/api/export").json()
+    assert export["walk_marks"] == [{"day": day, "id": receipt["result_id"], "updated_at": receipt["completed_at"]}]
+    assert export["habit_marks"] == []
+    removed = walk(walked=False, expected_revision=1)
+    assert client.put(URL, json=removed).json()["revision"] == 2
+    assert client.put(URL, json=removed).json()["replayed"] is True
+    assert client.put(URL, json=payload).json()["replayed"] is True
+    assert client.get(URL, params={"day": day}).json() == {"day": day, "walked": False, "revision": 2}
+    assert client.get("/api/export").json()["walk_marks"] == []
+    restored = client.put(URL, json=walk(expected_revision=2)).json()
+    assert restored["revision"] == 3 and restored["result_id"] == receipt["result_id"]
+
+
+def test_walk_day_changes_at_moscow_midnight_and_rejects_future_write(diary, monkeypatch):
+    _, database = diary
+    now = [milliseconds(datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC))]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: now[0])
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        csrf = client.get("/api/auth/csrf").json()["csrf_token"]
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": csrf})
+        before = client.get(URL)
+        assert before.headers["cache-control"] == "no-store"
+        assert before.json()["day"] == "2026-12-06"
+        assert client.put(URL, json=walk("2026-12-06")).status_code == 200
+        future = walk("2026-12-07")
+        assert client.put(URL, json=future).status_code == 422
+        now[0] += 1000
+        assert client.get(URL).json() == {"day": "2026-12-07", "walked": False, "revision": 0}
+        assert client.put(URL, json=future).status_code == 200
+        assert client.get(URL, params={"day": "2026-12-06"}).json()["walked"] is True
+        assert [row["day"] for row in client.get("/api/export").json()["walk_marks"]] == [
+            "2026-12-06", "2026-12-07",
+        ]
+
+
+@pytest.mark.parametrize("change", [{"walked": 1}, {"walked": "true"}, {"day": "2026-02-29"},
+                                    {"expected_revision": -1}, {"operation_id": "invalid"},
+                                    {"minutes": 10}, {"steps": 500}, {"route": []}])
+def test_walk_only_accepts_a_strict_day_mark(diary, change):
+    client, _ = diary
+    assert client.put(URL, json=walk() | change).status_code == 422
+    assert client.get("/api/export").json()["walk_marks"] == []
+
+
+def test_walk_requires_private_session_valid_origin_and_csrf(diary):
+    client, _ = diary
+    assert client.put(URL, json=walk(), headers={"Origin": "https://other.invalid"}).status_code == 403
+    del client.headers["X-CSRF-Token"]
+    assert client.put(URL, json=walk()).status_code == 403
+    client.cookies.clear()
+    assert client.get(URL).status_code == 401
+    assert client.put(URL, json=walk()).status_code == 401
+
+
+def test_two_writes_with_same_walk_revision_only_apply_once(diary):
+    client, _ = diary
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda p: client.put(URL, json=p), [walk(), walk()]))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert len(client.get("/api/export").json()["walk_marks"]) == 1
+    assert client.get(URL, params={"day": "2000-01-01"}).json()["revision"] == 1

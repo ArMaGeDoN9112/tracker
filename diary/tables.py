@@ -146,3 +146,9 @@ reading_skip = table(
     "reading_skip", column("day", Text), column("id", Text), column("active", Boolean),
     column("revision", BigInteger), column("updated_at", BigInteger),
 )
+
+
+walk_mark = table(
+    "walk_mark", column("day", Text), column("id", Text), column("walked", Boolean),
+    column("revision", BigInteger), column("updated_at", BigInteger),
+)

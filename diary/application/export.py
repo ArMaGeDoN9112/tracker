@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from diary.application.water import WaterSettingsOutput
 from diary.application.products import ProductResult
 from diary.application.meals import MealResult
+from diary.domain.activity import WalkMark
 from diary.domain.basal import BasalSchedule, TemporaryBasalPeriod
 from diary.domain.books import BookRecord
 from diary.domain.entries import EntryRecord
@@ -37,6 +38,7 @@ class ExportData(BaseModel):
     books: list[BookRecord]
     reading_entries: list[ReadingEntry]
     reading_skips: list[ReadingSkip]
+    walk_marks: list[WalkMark]
 
 
 class ExportStore(Protocol):

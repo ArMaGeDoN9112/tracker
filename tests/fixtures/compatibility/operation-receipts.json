@@ -1017,5 +1017,33 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/activity/walk",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000023",
+      "day": "2026-10-19",
+      "walked": true,
+      "expected_revision": 0
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000023",
+      "action": "set_walk_day",
+      "request_hash": "658050da423ec11d1bc67e6e6e8d27baf14c2db9b64bb85400e9fc93ca47799d",
+      "result_id": "abc6c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000023",
+      "action": "set_walk_day",
+      "request_hash": "658050da423ec11d1bc67e6e6e8d27baf14c2db9b64bb85400e9fc93ca47799d",
+      "result_id": "abc6c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

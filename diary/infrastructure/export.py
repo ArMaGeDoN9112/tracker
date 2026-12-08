@@ -14,6 +14,7 @@ from diary.domain.basal import TemporaryBasalPeriod
 from diary.domain.entries import EntryRecord
 from diary.domain.nutrition import MealRecord
 from diary.domain.water import WaterRecord
+from diary.infrastructure.activity import SqliteWalks
 from diary.infrastructure.books import SqliteBooks
 from diary.infrastructure.diary import schedules, temporary_basals
 from diary.infrastructure.habits import SqliteHabits
@@ -47,6 +48,7 @@ class SqliteExport:
             books=SqliteBooks(self.connection).all(),
             reading_entries=reading.entries(include_deleted=True),
             reading_skips=reading.active_skips(),
+            walk_marks=SqliteWalks(self.connection).recorded(),
             habits=habits.all(),
             habit_marks=habits.marks(),
             habit_transitions=habits.transitions(),

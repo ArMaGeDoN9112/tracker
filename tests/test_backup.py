@@ -112,13 +112,24 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert client.post("/api/temporary-basals", json=temporary()).status_code == 200
     deleted = client.post("/api/entries", json=entry(comment="Удалено", glucose=None)).json()["result_id"]
     client.post(f"/api/entries/{deleted}/delete", json={"operation_id": str(uuid4()), "expected_revision": 1})
+    walk_path = "/api/activity/walk"
+    walked = {"operation_id": str(uuid4()), "day": "2000-01-02", "walked": True, "expected_revision": 0}
+    removed_walk = walked | {"operation_id": str(uuid4()), "day": "2000-01-03"}
+    assert client.put(walk_path, json=walked).status_code == 200
+    assert client.put(walk_path, json=removed_walk).status_code == 200
+    clear_walk = removed_walk | {"operation_id": str(uuid4()), "walked": False, "expected_revision": 1}
+    assert client.put(walk_path, json=clear_walk).status_code == 200
     expected = client.get("/api/export").json()
+    assert [row["day"] for row in expected["walk_marks"]] == ["2000-01-02"]
     summary = client.get("/api/glucose-summary?period=week&end=2026-10-19").json()
     day = client.get("/api/day?day=2026-10-19").json()
     nutrition_days = [client.get(f"/api/nutrition-day?day=2026-10-{day}").json() for day in [19, 20]]
     nutrition_summary = client.get("/api/nutrition-summary?period=week&end=2026-10-20").json()
     env = repository(tmp_path)
     command(database, "backup", env=env)
+    assert client.put(walk_path, json=walked | {
+        "operation_id": str(uuid4()), "walked": False, "expected_revision": 1,
+    }).status_code == 200
     client.post("/api/entries", json=entry(comment="Позже"))
     from test_water import water
     assert client.post("/api/water", json=water()).status_code == 200
@@ -142,6 +153,14 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert next(item for item in actual["habit_quantities"] if item["id"] == unused_quantity)["deleted_at"]
         assert restored_marks["cleared_marks"] == [{"habit_id": cleared_habit, "revision": 2}]
         restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
+        assert restored.get(walk_path, params={"day": walked["day"]}).json() == {
+            "day": walked["day"], "walked": True, "revision": 1,
+        }
+        assert restored.get(walk_path, params={"day": clear_walk["day"]}).json() == {
+            "day": clear_walk["day"], "walked": False, "revision": 2,
+        }
+        assert restored.put(walk_path, json=walked).json()["replayed"] is True
+        assert restored.put(walk_path, json=clear_walk).json()["replayed"] is True
         replay = restored.post(habit_marks_path, json=mark)
         assert replay.status_code == 200
         assert replay.json()["replayed"] is True
@@ -174,7 +193,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "026_habit_revision"
+    assert manifest["schema_version"] == "027_walk_mark"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3
