@@ -368,6 +368,70 @@ test('confirms deletion before removing a quantity from the day', async ({ page 
   await expect(habit.getByRole('status')).toHaveText('Нет записей')
 })
 
+test('saves a habit mark during a summary outage and retries the same period', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addCheck(page)
+  await expect(habit.getByRole('status')).toHaveText('Нет записи')
+  const name = await habit.locator('strong').innerText()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const day = await dayPicker.inputValue()
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const results = summary.getByRole('list', { name: 'Итоги по привычкам' })
+  const row = results.getByRole('listitem').filter({ hasText: name })
+  const month = summary.getByRole('button', { name: '30 дней', exact: true })
+  const calendar = summary.getByRole('button', { name: 'Календарь', exact: true })
+  const done = habit.getByRole('button', { name: 'Выполнено', exact: true })
+  const queries: { end: string | null; days: string | null }[] = []
+  const markDays: string[] = []
+  let monthlyOutage = true
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/api\/habits\/[^/]+\/marks$/.test(new URL(request.url()).pathname)) {
+      markDays.push(request.postDataJSON().day)
+    }
+  })
+  await page.route(/\/api\/habits\/summary\?/, route => {
+    const { searchParams } = new URL(route.request().url())
+    const query = { end: searchParams.get('end'), days: searchParams.get('days') }
+    queries.push(query)
+    if (monthlyOutage && query.days === '30') return route.fulfill({ status: 503, json: {} })
+    return route.continue()
+  })
+
+  await summary.getByRole('button', { name: 'Сводка привычек', exact: true }).click()
+  await expect(row.getByText('Выполнено: 0', { exact: true })).toBeVisible()
+  await month.click()
+  await calendar.click()
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить сводку.')
+  await expect(results).toHaveCount(0)
+  await expect(done).toBeEnabled()
+
+  // Saving normally refreshes the summary. Keep that request unavailable too,
+  // so recovery below exercises the retry button rather than the automatic refresh.
+  const failedRefresh = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/habits/summary' && url.searchParams.get('days') === '30' && response.status() === 503
+  })
+  await done.click()
+  await expect(habit.getByRole('status')).toHaveText('Выполнено')
+  await failedRefresh
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить сводку.')
+  await expect(results).toHaveCount(0)
+  expect(markDays).toEqual([day])
+
+  monthlyOutage = false
+  await summary.getByRole('button', { name: 'Повторить загрузку сводки', exact: true }).click()
+  await expect(row.getByText('Выполнено: 1', { exact: true })).toBeVisible()
+  await expect(summary.getByRole('alert')).toHaveCount(0)
+  await expect(dayPicker).toHaveValue(day)
+  await expect(month).toHaveAttribute('aria-pressed', 'true')
+  await expect(calendar).toHaveAttribute('aria-pressed', 'true')
+  await expect(done).toHaveAttribute('aria-pressed', 'true')
+  await row.getByText('По дням', { exact: true }).click()
+  await expect(row.getByRole('list', { name: `Календарь: ${name}` }).getByRole('listitem')).toHaveCount(30)
+  expect(queries).toEqual([{ end: day, days: '7' }, ...Array.from({ length: 3 }, () => ({ end: day, days: '30' }))])
+  expect(markDays).toEqual([day])
+})
+
 test('shows separate habit summary states and refreshes the selected period after a mark', async ({ page }) => {
   await openHabits(page)
   const habit = await addCheck(page)
