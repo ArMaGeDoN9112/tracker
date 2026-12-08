@@ -239,7 +239,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
       </ul>}
       {day.data.entries.length > 0 && <details>
         <summary>Отдельные записи ({day.data.entries.length})</summary>
-        <ul aria-label="Записи чтения">{day.data.entries.map(entry =>
+        <ul aria-label="Записи чтения">{[...day.data.entries].reverse().map(entry =>
           <li key={entry.id}>
             <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>
             {edit?.entry.id === entry.id

@@ -57,6 +57,57 @@ test('records whole pages across books, adds them up, and keeps Moscow days sepa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('shows newest records first and keeps edited records in place', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const [day, otherDay] = testInfo.project.name === 'phone'
+    ? ['2000-09-04', '2000-09-03'] : ['2000-09-02', '2000-09-01']
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  const selectDay = async (value: string) => {
+    await date.fill(value)
+    await expect(date).toHaveValue(value)
+    await expect(save(page)).toBeEnabled()
+  }
+  const addPages = async (amount: number, cumulative: number) => {
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(String(amount))
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${cumulative} стр.`, { exact: true })).toBeVisible()
+  }
+  const details = page.locator('.reading-totals details')
+  const rows = page.getByRole('list', { name: 'Записи чтения' }).locator('li > span')
+  const openDetails = async () => {
+    if (await details.getAttribute('open') === null) await details.locator('summary').click()
+  }
+
+  await selectDay(otherDay)
+  await addPages(9, 9)
+  await selectDay(day)
+  await addPages(3, 3)
+  await addPages(5, 8)
+  await addPages(7, 15)
+  await openDetails()
+  await expect(rows).toHaveText([7, 5, 3].map(n => `${book}: ${n} стр.`))
+
+  await page.getByRole('button', { name: `Исправить страницы: ${book} (3 стр.)`, exact: true }).click()
+  await page.getByLabel('Исправленное число страниц').fill('4')
+  await page.getByRole('button', { name: 'Сохранить исправление страниц' }).click()
+  await expect(totals(page).getByText(`${book}: 16 стр.`, { exact: true })).toBeVisible()
+  await openDetails()
+  await expect(rows).toHaveText([7, 5, 4].map(n => `${book}: ${n} стр.`))
+
+  await page.getByRole('button', { name: `Удалить запись чтения: ${book} (5 стр.)`, exact: true }).click()
+  await page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true }).click()
+  await expect(totals(page).getByText(`${book}: 11 стр.`, { exact: true })).toBeVisible()
+  await expect(date).toHaveValue(day)
+  await openDetails()
+  await expect(rows).toHaveText([7, 4].map(n => `${book}: ${n} стр.`))
+  await selectDay(otherDay)
+  await expect(totals(page).getByText(`${book}: 9 стр.`, { exact: true })).toBeVisible()
+  await openDetails()
+  await expect(rows).toHaveText([`${book}: 9 стр.`])
+})
+
 test('retries the same reading entry after a lost response and keeps its date fixed', async ({ page }) => {
   await openBooks(page)
   const book = await newBook(page)
