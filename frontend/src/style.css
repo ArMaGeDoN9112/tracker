@@ -701,6 +701,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-summary-days button { min-width:44px; min-height:44px; }
 .habit-summary-symbol { font-weight:700; }
 .habit-summary-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; list-style:none; margin:4px 0; padding:0; max-width:32rem; }
+.habit-summary-weekdays { text-align:center; font-size:.75rem; color:var(--muted); }
 .habit-summary-week button,.habit-summary-excluded {
   display:grid; place-content:center; text-align:center; width:100%; min-width:0; min-height:44px;
   margin:0; padding:0; font-size:.75rem; line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums;

@@ -21,9 +21,11 @@ function displayDate(day: string) {
   return day.split('-').reverse().join('.')
 }
 
-function weekDates(start: string, end: string) {
+const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+
+function periodDates(start: string, end: string, limit: number) {
   const dates: string[] = []
-  for (let cursor = start; cursor <= end && dates.length < 7; cursor = adjacentDay(cursor, 1)) {
+  for (let cursor = start; cursor <= end && dates.length < limit; cursor = adjacentDay(cursor, 1)) {
     dates.push(cursor)
     if (cursor === end) break
   }
@@ -36,6 +38,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   const [open, setOpen] = useState(false)
   const [days, setDays] = useState(7)
   const [weeklyGrid, setWeeklyGrid] = useState(false)
+  const [calendarGrid, setCalendarGrid] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<SummaryState | null>(null)
   const key = `${day}/${days}/${version}/${attempt}`
@@ -59,8 +62,11 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   }, [open, day, days, key])
 
   const current = result?.key === key ? result : null
-  const grid = days === 7 && weeklyGrid
-  const dates = grid && current?.state === 'ready' ? weekDates(current.data.start, current.data.end) : []
+  const monthly = days === 30
+  const grid = monthly ? calendarGrid : weeklyGrid
+  const setGrid = monthly ? setCalendarGrid : setWeeklyGrid
+  const dates = grid && current?.state === 'ready' ? periodDates(current.data.start, current.data.end, days) : []
+  const firstColumn = monthly && dates.length ? (new Date(`${dates[0]}T12:00:00Z`).getUTCDay() + 6) % 7 + 1 : 1
   const navigateDay = (date: string) => {
     if (!dayLocked && openDay(date)) setOpen(false)
   }
@@ -75,10 +81,10 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           {[7, 30].map(period => <button key={period} type="button" aria-pressed={days === period}
             onClick={() => setDays(period)}>{period === 7 ? '7 дней' : '30 дней'}</button>)}
         </div>
-        {days === 7 && <div className="habit-mark-actions" role="group" aria-label="Вид разбивки по дням">
-          <button type="button" aria-pressed={!grid} onClick={() => setWeeklyGrid(false)}>Список</button>
-          <button type="button" aria-pressed={grid} onClick={() => setWeeklyGrid(true)}>Неделя</button>
-        </div>}
+        <div className="habit-mark-actions" role="group" aria-label="Вид разбивки по дням">
+          <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}>Список</button>
+          <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}>{monthly ? 'Календарь' : 'Неделя'}</button>
+        </div>
         {!current && <p role="status">Загружаем сводку…</p>}
         {current?.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить сводку.</p>
@@ -115,21 +121,27 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                   </p>}
                   <details>
                     <summary>По дням</summary>
-                    {stateByDay ? <ul className="habit-summary-week" aria-label={`Неделя: ${item.name}`}>
-                      {dates.map(date => {
-                        const status = stateByDay.get(date)
-                        const fullDate = displayDate(date)
-                        const shortDate = <time dateTime={date}>{fullDate.slice(0, 5)}</time>
-                        return <li key={date} data-state={status ?? 'excluded'}>
-                          {status ? <button type="button" disabled={dayLocked}
-                            aria-label={`Открыть день привычки ${fullDate}: ${labels[status].text}`}
-                            onClick={() => navigateDay(date)}>
-                            {shortDate}<span aria-hidden="true">{labels[status].mark}</span>
-                          </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: день не учитывается`}
-                            role="img">{shortDate}<span aria-hidden="true">—</span></span>}
-                        </li>
-                      })}
-                    </ul> : <ul className="habit-summary-days" aria-label={`Дни: ${item.name}`}>
+                    {stateByDay ? <>
+                      {monthly && <div className="habit-summary-week habit-summary-weekdays" aria-hidden="true">
+                        {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
+                      </div>}
+                      <ul className="habit-summary-week" aria-label={`${monthly ? 'Календарь' : 'Неделя'}: ${item.name}`}>
+                        {dates.map((date, index) => {
+                          const status = stateByDay.get(date)
+                          const fullDate = displayDate(date)
+                          const shortDate = <time dateTime={date}>{fullDate.slice(0, 5)}</time>
+                          return <li key={date} data-state={status ?? 'excluded'}
+                            style={monthly && index === 0 ? { gridColumnStart: firstColumn } : undefined}>
+                            {status ? <button type="button" disabled={dayLocked}
+                              aria-label={`Открыть день привычки ${fullDate}: ${labels[status].text}`}
+                              onClick={() => navigateDay(date)}>
+                              {shortDate}<span aria-hidden="true">{labels[status].mark}</span>
+                            </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: день не учитывается`}
+                              role="img">{shortDate}<span aria-hidden="true">—</span></span>}
+                          </li>
+                        })}
+                      </ul>
+                    </> : <ul className="habit-summary-days" aria-label={`Дни: ${item.name}`}>
                       {item.days.map(date => <li key={date.day} data-state={date.status}>
                         <button type="button" disabled={dayLocked} aria-label={`Открыть день привычки ${displayDate(date.day)}`}
                           onClick={() => navigateDay(date.day)}>
