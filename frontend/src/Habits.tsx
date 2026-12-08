@@ -283,9 +283,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
                 {(!inactive || totals.length > 0) && <p className="habit-mark-status" role="status">{totals.length
                   ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>}
-                {entries.length > 0 && <details>
+                {entries.length > 0 && <details className="habit-quantity-details">
                   <summary>Записи за день ({entries.length})</summary>
-                  <ul className="habit-quantity-records">{entries.map(item => <li key={item.id}>
+                  <ul className="habit-quantity-records" role="list" aria-label="Количественные записи за день">{entries.map(item => <li key={item.id}>
                     <span>{item.amount.replace('.', ',')} {item.unit}</span>
                     {quantity.edit?.id === item.id
                       ? <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.saveEdit() }}>
