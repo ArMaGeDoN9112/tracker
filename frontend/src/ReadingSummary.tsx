@@ -2,19 +2,66 @@ import { useEffect, useState } from 'react'
 import { privateFetch } from './access'
 
 type Status = 'done' | 'not_done' | 'no_record'
+type BookTotal = { book_id: string; pages: number }
+type BookLabel = { id: string; title: string; author: string }
+type BookLabels = { kind: 'loading' | 'error' } | { kind: 'ready'; books: Map<string, BookLabel> }
 type ReadingPeriod = {
   start: string; end: string; total_pages: number; done: number; not_done: number; no_record: number
   days: { day: string; pages: number; status: Status }[]
+  book_totals?: BookTotal[]
 }
 type Result = { key: string; data: ReadingPeriod } | { key: string; data: null }
 
 const formatDate = (date: string) => date.split('-').reverse().join('.')
 const pages = (total: number) => total.toLocaleString('ru-RU')
 
+function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
+  const [labels, setLabels] = useState<BookLabels>({ kind: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const hasBooks = totals.length > 0
+
+  useEffect(() => {
+    if (!hasBooks) return
+    const controller = new AbortController()
+    async function read() {
+      try {
+        const response = await privateFetch('/api/books', { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const books: BookLabel[] = await response.json()
+        const byId = new Map(books.map(book => [book.id, book]))
+        if (!controller.signal.aborted) setLabels({ kind: 'ready', books: byId })
+      } catch {
+        if (!controller.signal.aborted) setLabels({ kind: 'error' })
+      }
+    }
+    void read()
+    return () => controller.abort()
+  }, [hasBooks, attempt])
+
+  if (!hasBooks) return <p className="muted">За этот период нет записей по книгам.</p>
+  if (labels.kind === 'loading') return <p role="status">Загружаем названия книг…</p>
+  if (labels.kind !== 'ready') return <>
+    <p role="alert" className="error">Не удалось загрузить названия книг.</p>
+    <button type="button" onClick={() => {
+      setLabels({ kind: 'loading' })
+      setAttempt(value => value + 1)
+    }}>Повторить загрузку названий книг</button>
+  </>
+  return <ul className="habit-summary-list reading-book-totals" aria-label="Страницы по книгам за период">
+    {totals.map(total => {
+      const book = labels.books.get(total.book_id)
+      return <li key={total.book_id}>
+        {book ? `${book.title} · ${book.author}` : 'Название книги недоступно'}: {pages(total.pages)} стр.
+      </li>
+    })}
+  </ul>
+}
+
 export function ReadingSummary({ day, version, dayLocked, openDay }: {
   day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [showBooks, setShowBooks] = useState(false)
   const [duration, setDuration] = useState(7)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
@@ -43,6 +90,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
   return <section className="reading-period" aria-label="Сводка чтения">
     <button type="button" aria-expanded={open} aria-controls="reading-period-content" onClick={() => {
       if (!open) setAttempt(value => value + 1)
+      setShowBooks(false)
       setOpen(!open)
     }}>Сводка чтения</button>
     <div id="reading-period-content" hidden={!open}>
@@ -67,6 +115,13 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             <span>Пропуски: {current.data.not_done}</span>
             <span>Дни без записи: {current.data.no_record}</span>
           </div>
+          {Array.isArray(current.data.book_totals) && <>
+            <button type="button" aria-expanded={showBooks} aria-controls="reading-period-books"
+              onClick={() => setShowBooks(value => !value)}>Итоги по книгам</button>
+            <div id="reading-period-books" hidden={!showBooks}>
+              {showBooks && <PeriodBookTotals totals={current.data.book_totals} />}
+            </div>
+          </>}
           <details>
             <summary>Чтение по дням</summary>
             <ul className="habit-summary-days" aria-label="Дни чтения">

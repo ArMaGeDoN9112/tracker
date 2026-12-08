@@ -779,3 +779,61 @@ test('uses the server Moscow day for Today and Yesterday when the device is behi
   await todayButton.click()
   await expect(readDate).toHaveValue(serverDay)
 })
+
+test('expands period pages by book, independently of daily totals and catalogue errors', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const month = testInfo.project.name === 'phone' ? '11' : '07'
+  const journalDay = page.getByLabel('День чтения по Москве', { exact: true })
+  for (const [day, book, count] of [['03', first, '19'], ['17', first, '4'], ['20', second, '5']]) {
+    await journalDay.fill(`1997-${month}-${day}`)
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(count)
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${count} стр.`, { exact: true })).toBeVisible()
+  }
+
+  let catalogueRequests = 0
+  await page.route(/\/api\/books$/, async route => {
+    catalogueRequests += 1
+    if (catalogueRequests === 1) await route.fulfill({ status: 503, json: {} })
+    else await route.continue()
+  })
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const total = summary.getByText(/^Всего:/)
+  const toggle = summary.getByRole('button', { name: 'Итоги по книгам', exact: true })
+  const list = summary.getByRole('list', { name: 'Страницы по книгам за период' })
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await expect(total).toHaveText('Всего: 9 стр.')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(catalogueRequests).toBe(0)
+  await toggle.click()
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить названия книг.')
+  await expect(total).toHaveText('Всего: 9 стр.')
+  await summary.getByRole('button', { name: 'Повторить загрузку названий книг' }).click()
+  await expect(list.getByText(`${first}: 4 стр.`, { exact: true })).toBeVisible()
+  await expect(list.getByText(`${second}: 5 стр.`, { exact: true })).toBeVisible()
+
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(total).toHaveText('Всего: 28 стр.')
+  await expect(list.getByText(`${first}: 23 стр.`, { exact: true })).toBeVisible()
+  await expect(list.getByText(`${second}: 5 стр.`, { exact: true })).toBeVisible()
+  await dayPicker.fill(`1997-${month}-02`)
+  await expect(summary.getByText('За этот период нет записей по книгам.')).toBeVisible()
+  await expect(total).toHaveText('Всего: 0 стр.')
+  await expect(list).toHaveCount(0)
+
+  await page.route(/\/api\/reading\/summary\?/, async route => {
+    const response = await route.fetch()
+    const { book_totals: _bookTotals, ...legacySummary } = await response.json()
+    await route.fulfill({ response, json: legacySummary })
+  })
+  await dayPicker.fill(`1997-${month}-20`)
+  await expect(total).toHaveText('Всего: 28 стр.')
+  await expect(toggle).toHaveCount(0)
+  await summary.getByText('Чтение по дням', { exact: true }).click()
+  await expect(summary.getByRole('list', { name: 'Дни чтения' }).getByRole('listitem')).toHaveCount(30)
+})

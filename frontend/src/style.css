@@ -728,6 +728,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .walk-mark button,.reading-habit-actions button,.reading-period button { min-height:44px; }
 .walk-week,.reading-period { margin-top:8px; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
+.reading-book-totals { overflow-wrap:anywhere; }
 .reading-habit .panel-link { display:inline-flex; align-items:center; min-height:44px; margin:0; }
 
 .book-status-edit { justify-self:start; min-height:44px; }
