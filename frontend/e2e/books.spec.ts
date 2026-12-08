@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 async function login(page: Page) {
   await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
@@ -391,4 +391,62 @@ test('orders the full journal picker by reading date without changing its select
   await expect(options).toHaveText(labels(readingFirst))
   await expect(pages).toHaveValue('3')
   await expect(picker).toHaveValue('unread')
+})
+
+test('keeps long book card actions usable at 320px with touch and keyboard', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto('/?section=books')
+  await login(page)
+
+  const marker = randomUUID().slice(0, 8)
+  const name = 'Ж'.repeat(192) + marker
+  const author = 'Ш'.repeat(192) + marker
+  const renamed = 'Щ'.repeat(192) + marker
+  await title(page).fill(name)
+  await page.getByLabel('Автор', { exact: true }).fill(author)
+  await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+  const cards = catalog(page).getByRole('list', { name: 'Список книг' })
+  const card = (name: string) => cards.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  const action = (name: string, label: string) => card(name).getByRole('button', { name: label, exact: true })
+  async function checkActions(name: string) {
+    await expect(card(name).getByText(author, { exact: true })).toBeVisible()
+    for (const label of [`К записи чтения: ${name} · ${author}`, `Изменить статус: ${name}`, `Изменить карточку: ${name}`]) {
+      const button = action(name, label)
+      await expect(button).toBeEnabled()
+      expect(await button.evaluate(element => {
+        const card = element.closest('li')!.getBoundingClientRect()
+        const box = element.getBoundingClientRect()
+        return box.width > 0 && box.height >= 44 && box.left >= Math.max(0, card.left) - 1
+          && box.right <= Math.min(document.documentElement.clientWidth, card.right) + 1
+          && box.top >= card.top && box.bottom <= card.bottom
+      })).toBe(true)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+  }
+  async function activate(control: Locator) {
+    if (info.project.name === 'phone') await control.tap()
+    else {
+      await control.focus()
+      await expect(control).toBeFocused()
+      await control.press('Enter')
+    }
+  }
+
+  await checkActions(name)
+  await activate(action(name, `К записи чтения: ${name} · ${author}`))
+  await expect(page.getByLabel('Книга', { exact: true }).locator('option:checked')).toHaveText(`${name} · ${author}`)
+  await expect(page.getByLabel('Прочитано страниц', { exact: true })).toBeFocused()
+
+  await activate(action(name, `Изменить статус: ${name}`))
+  await card(name).getByLabel('Новый статус', { exact: true }).selectOption('reading')
+  await activate(action(name, 'Сохранить статус'))
+  await expect(card(name).getByText('Читаю', { exact: true })).toBeVisible()
+
+  await activate(action(name, `Изменить карточку: ${name}`))
+  await expect(card(name).getByLabel('Автор книги', { exact: true })).toHaveValue(author)
+  await card(name).getByLabel('Название книги', { exact: true }).fill(renamed)
+  await activate(action(name, 'Сохранить карточку'))
+  await checkActions(renamed)
+  await expect(card(renamed).getByText('Читаю', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Книга', { exact: true }).locator('option:checked')).toHaveText(`${renamed} · ${author}`)
 })
