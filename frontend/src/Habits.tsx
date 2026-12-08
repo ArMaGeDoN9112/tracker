@@ -61,16 +61,19 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
   const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
+  const archiveOpen = showArchived && archived > 0
   const query = searchKey(search)
   const filtersLocked = editingId !== null || quantity.saving || quantity.pending !== null
     || quantity.edit !== null || quantity.deletion !== null
   const nonArchived = list.state === 'ready'
     ? list.habits.filter(habit => stateById.get(habit.id)?.status !== 'archived') : []
-  const matches = (habit: Habit) => (kindFilter === 'all' || habit.kind === kindFilter)
-    && (!query || searchKey(habit.name).includes(query))
+  const matchesName = (habit: Habit) => !query || searchKey(habit.name).includes(query)
+  const matches = (habit: Habit) => (kindFilter === 'all' || habit.kind === kindFilter) && matchesName(habit)
+  const archiveHasMatch = list.state === 'ready' && list.habits.some(habit =>
+    stateById.get(habit.id)?.status === 'archived' && matchesName(habit))
   const visibleHabits = list.state === 'ready' ? list.habits.filter(habit => {
     if (habit.id === editingId || habit.id === quantity.pending?.habitId) return true
-    if (stateById.get(habit.id)?.status === 'archived') return showArchived
+    if (stateById.get(habit.id)?.status === 'archived') return archiveOpen && matchesName(habit)
     return matches(habit)
   }) : []
 
@@ -198,10 +201,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </>}
       {lifecycle.error && <p role="alert" className="error">{lifecycle.error}</p>}
       {lifecycle.pending && <button type="button" disabled={lifecycle.saving} onClick={lifecycle.retry}>Повторить изменение состояния</button>}
-      {hasHabits && (nonArchived.length > 0 || search || kindFilter !== 'all') && <div>
+      {hasHabits && (nonArchived.length > 0 || archiveOpen || search || kindFilter !== 'all') && <div>
         <label htmlFor="habit-search">Поиск привычки по названию</label>
         <input id="habit-search" ref={searchField} type="search" autoComplete="off" value={search}
+          aria-describedby={archiveOpen ? 'habit-search-scope' : undefined}
           disabled={filtersLocked} onChange={event => setSearch(event.currentTarget.value)} />
+        {archiveOpen && <p className="muted" id="habit-search-scope">Поиск включает архивные привычки.</p>}
         {search && <button type="button" disabled={filtersLocked} onClick={() => {
           setSearch('')
           searchField.current?.focus()
@@ -222,6 +227,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           : query ? 'Нет привычек с таким названием и типом вне архива.' : 'Нет привычек выбранного типа вне архива.'}</p>}
       {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
+      {archiveOpen && query && list.state === 'ready' && !archiveHasMatch &&
+        <p role="status" className="muted">В архиве ничего не найдено.</p>}
       {metadataResult === 'saved' && <p role="status">Карточка привычки сохранена.</p>}
       {metadataResult === 'conflict' && <p className="error" role="alert">
         Карточка уже изменилась. Дождитесь обновления списка и откройте её снова.
