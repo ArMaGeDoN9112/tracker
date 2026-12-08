@@ -70,6 +70,19 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
         assert counts[quantity]["quantity_totals"] == [{"unit": "шт", "amount": "5.00"}]
         assert [x["day"] for x in counts[check]["days"]] == [today, later]
         assert [x["day"] for x in counts[quantity]["days"]] == [today]
+        recent = client.post(BASE, json={
+            "operation_id": str(uuid4()), "name": "Новая синтетическая привычка", "kind": "check",
+        }).json()["result_id"]
+        # The date list is the denominator used by the summary UI, including
+        # active days with no record but not inactive or pre-creation dates.
+        for period in (7, 30):
+            rows = client.get(f"{BASE}/summary", params={"days": period, "end": later}).json()["habits"]
+            included = {row["habit_id"]: row for row in rows}
+            assert included[recent]["days"] == [{"day": later, "status": "no_record"}]
+            assert [x["day"] for x in included[check]["days"]] == [today, later]
+            assert [x["day"] for x in included[quantity]["days"]] == [today]
+            for row in included.values():
+                assert len(row["days"]) == row["done"] + row["not_done"] + row["no_record"]
         assert client.get(f"{BASE}/summary", params={"days": 1, "end": tomorrow}).json()["habits"] == []
         assert client.get(f"{BASE}/quantities", params={"day": today}).json()["totals"][0]["amount"] == "5.00"
         export = client.get("/api/export").json()

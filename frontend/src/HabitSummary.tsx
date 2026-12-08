@@ -89,6 +89,9 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
             Период по Москве: <time dateTime={current.data.start}>{displayDate(current.data.start)}</time>
             {' – '}<time dateTime={current.data.end}>{displayDate(current.data.end)}</time>
           </p>
+          {current.data.habits.length > 0 && <p className="muted habit-summary-range">
+            Дни до создания привычки, во время паузы и в архиве не учитываются.
+          </p>}
           {grid && current.data.habits.length > 0 && <p className="muted habit-summary-range">
             ✓ Выполнено · × Не выполнено · ○ Нет записи · — День не учитывается
           </p>}
@@ -100,6 +103,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                 return <li key={item.habit_id}>
                   <strong>{item.name}</strong>
                   <div className="habit-summary-counts">
+                    <span>Учтено дней: {item.days.length}</span>
                     <span>Выполнено: {item.done}</span>
                     <span>Не выполнено: {item.not_done}</span>
                     <span>Нет записи: {item.no_record}</span>
