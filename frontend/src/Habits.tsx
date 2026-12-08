@@ -11,6 +11,7 @@ import { useHabitMarks } from './useHabitMarks'
 import { useHabitQuantities } from './useHabitQuantities'
 
 type HabitKind = 'check' | 'quantity'
+type HabitKindFilter = 'all' | HabitKind
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
 type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string; revision?: number }
 type HabitCreate = HabitDraft & { operation_id: string }
@@ -28,6 +29,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [metadataResult, setMetadataResult] = useState<'saved' | 'conflict' | 'missing' | null>(null)
   const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState<HabitKindFilter>('all')
   const searchField = useRef<HTMLInputElement>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
@@ -55,10 +57,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
   const query = searchKey(search)
-  const searchLocked = editingId !== null || quantity.saving || quantity.pending !== null
+  const filtersLocked = editingId !== null || quantity.saving || quantity.pending !== null
+    || quantity.edit !== null || quantity.deletion !== null
   const nonArchived = list.state === 'ready'
     ? list.habits.filter(habit => stateById.get(habit.id)?.status !== 'archived') : []
-  const matches = (habit: Habit) => !query || searchKey(habit.name).includes(query)
+  const matches = (habit: Habit) => (kindFilter === 'all' || habit.kind === kindFilter)
+    && (!query || searchKey(habit.name).includes(query))
   const visibleHabits = list.state === 'ready' ? list.habits.filter(habit => {
     if (habit.id === editingId || habit.id === quantity.pending?.habitId) return true
     if (stateById.get(habit.id)?.status === 'archived') return showArchived
@@ -190,17 +194,28 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </>}
       {lifecycle.error && <p role="alert" className="error">{lifecycle.error}</p>}
       {lifecycle.pending && <button type="button" disabled={lifecycle.saving} onClick={lifecycle.retry}>Повторить изменение состояния</button>}
-      {hasHabits && (nonArchived.length > 0 || search) && <div>
+      {hasHabits && (nonArchived.length > 0 || search || kindFilter !== 'all') && <div>
         <label htmlFor="habit-search">Поиск привычки по названию</label>
         <input id="habit-search" ref={searchField} type="search" autoComplete="off" value={search}
-          disabled={searchLocked} onChange={event => setSearch(event.currentTarget.value)} />
-        {search && <button type="button" disabled={searchLocked} onClick={() => {
+          disabled={filtersLocked} onChange={event => setSearch(event.currentTarget.value)} />
+        {search && <button type="button" disabled={filtersLocked} onClick={() => {
           setSearch('')
           searchField.current?.focus()
         }}>Очистить поиск</button>}
+        <label htmlFor="habit-kind-filter">Тип привычки</label>
+        <select id="habit-kind-filter" disabled={filtersLocked} value={kindFilter} onChange={event => {
+          const value = event.currentTarget.value
+          setKindFilter(value === 'check' || value === 'quantity' ? value : 'all')
+        }}>
+          <option value="all">Все типы</option>
+          <option value="check">Отметка</option>
+          <option value="quantity">Количество</option>
+        </select>
       </div>}
-      {query && list.state === 'ready' && !nonArchived.some(matches) &&
-        <p role="status" className="muted">Среди привычек вне архива ничего не найдено.</p>}
+      {(query || kindFilter !== 'all') && list.state === 'ready' && !nonArchived.some(matches) &&
+        <p role="status" className="muted">{kindFilter === 'all'
+          ? 'Среди привычек вне архива ничего не найдено.'
+          : query ? 'Нет привычек с таким названием и типом вне архива.' : 'Нет привычек выбранного типа вне архива.'}</p>}
       {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
       {metadataResult === 'saved' && <p role="status">Карточка привычки сохранена.</p>}
