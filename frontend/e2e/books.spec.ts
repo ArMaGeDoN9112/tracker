@@ -269,7 +269,7 @@ test('searches titles and authors in Cyrillic and combines search with the catal
   await expect(view.getByText(forest, { exact: true })).toHaveCount(0)
   await expect(view.getByText(river, { exact: true })).toBeVisible()
   await search.fill(`ЗЕЛЁНЫЙ ЛЕС ${unique}`)
-  await expect(view.getByText('Книги не найдены.', { exact: true })).toBeVisible()
+  await expect(view.getByText('По запросу есть книги, но не с выбранным статусом.', { exact: true })).toBeVisible()
   await expect(view.getByRole('list', { name: 'Список книг' })).toHaveCount(0)
   await page.getByLabel('Книга', { exact: true }).selectOption({ label: `${forest} · ${author}` })
   await view.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
@@ -280,6 +280,53 @@ test('searches titles and authors in Cyrillic and combines search with the catal
   await filter.selectOption('all')
   await expect(view.getByText(forest, { exact: true })).toBeVisible()
   expect(bookRequests).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('explains which catalog filter hides books and resets each filter independently', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await page.route('**/api/books', route => route.fulfill({ json: [
+    { id: 'forest', title: 'Лесной маршрут', author: 'Автор леса', status: 'reading', revision: 1, total_pages: null },
+    { id: 'river', title: 'Речное путешествие', author: 'Автор реки', status: 'paused', revision: 1, total_pages: null },
+  ] }))
+  await page.goto('/?section=books')
+  await login(page)
+  const view = catalog(page)
+  const search = view.getByRole('searchbox', { name: 'Поиск по названию или автору' })
+  const filter = view.getByLabel('Фильтр по статусу', { exact: true })
+  const clearSearch = view.getByRole('button', { name: 'Очистить поиск', exact: true })
+  const clearStatus = view.getByRole('button', { name: 'Сбросить фильтр по статусу', exact: true })
+  const bookPicker = page.getByLabel('Книга', { exact: true })
+  await bookPicker.selectOption('river')
+  const requests: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname === '/api/books' || (pathname.startsWith('/api/') && request.method() !== 'GET')) requests.push(pathname)
+  })
+
+  await search.fill('неизвестное название')
+  await expect(view.getByText('По этому запросу книг не найдено.', { exact: true })).toBeVisible()
+  await expect(clearStatus).toHaveCount(0)
+  await filter.selectOption('finished')
+  await expect(view.getByText('По запросу ничего не найдено, и книг с выбранным статусом нет.', { exact: true })).toBeVisible()
+  await clearSearch.click()
+  await expect(search).toBeFocused()
+  await expect(filter).toHaveValue('finished')
+  await expect(view.getByText('Нет книг с таким статусом.', { exact: true })).toBeVisible()
+  await clearStatus.click()
+  await expect(filter).toBeFocused()
+  await expect(filter).toHaveValue('all')
+
+  await search.fill('маршрут')
+  await filter.selectOption('paused')
+  await expect(view.getByText('По запросу есть книги, но не с выбранным статусом.', { exact: true })).toBeVisible()
+  await clearStatus.click()
+  await expect(filter).toBeFocused()
+  await expect(search).toHaveValue('маршрут')
+  await expect(view.getByText('Лесной маршрут', { exact: true })).toBeVisible()
+  await expect(view.getByText('Речное путешествие', { exact: true })).toHaveCount(0)
+  await expect(bookPicker).toHaveValue('river')
+  expect(requests).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 

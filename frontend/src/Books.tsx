@@ -51,6 +51,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
   const searchField = useRef<HTMLInputElement>(null)
+  const statusField = useRef<HTMLSelectElement>(null)
   const readingLog = useRef<ReadingLogHandle>(null)
   const [readingChoiceError, setReadingChoiceError] = useState<{ bookId: string; text: string } | null>(null)
   const [draft, setDraft] = useState<BookDraft>(empty)
@@ -66,10 +67,18 @@ export function Books({ active, csrfToken, trackingDate }: {
   const busy = useRef(false)
   const books = catalog.state === 'ready' ? catalog.books : null
   const query = searchKey(search)
-  const matchingBooks = books?.filter(book => book.id === editDraft?.bookId || (
-    (statusFilter === 'all' || book.status === statusFilter)
-    && (!query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query))
-  ))
+  const matchesSearch = (book: Book) => !query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query)
+  const matchesStatus = (book: Book) => statusFilter === 'all' || book.status === statusFilter
+  const matchingBooks = books?.filter(book => book.id === editDraft?.bookId || (matchesSearch(book) && matchesStatus(book)))
+  let emptyFilterMessage = 'Книги не найдены.'
+  if (books?.length && matchingBooks?.length === 0) {
+    const searchHasMatches = books.some(matchesSearch)
+    const statusHasMatches = books.some(matchesStatus)
+    if (!searchHasMatches && !statusHasMatches) emptyFilterMessage = 'По запросу ничего не найдено, и книг с выбранным статусом нет.'
+    else if (!searchHasMatches) emptyFilterMessage = 'По этому запросу книг не найдено.'
+    else if (!statusHasMatches) emptyFilterMessage = 'Нет книг с таким статусом.'
+    else emptyFilterMessage = 'По запросу есть книги, но не с выбранным статусом.'
+  }
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
   const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort((first, second) => {
@@ -272,11 +281,15 @@ export function Books({ active, csrfToken, trackingDate }: {
             searchField.current?.focus()
           }}>Очистить поиск</button>}
           <label htmlFor="book-status-filter">Фильтр по статусу</label>
-          <select id="book-status-filter" value={statusFilter} disabled={editDraft !== null}
+          <select id="book-status-filter" ref={statusField} value={statusFilter} disabled={editDraft !== null}
             onChange={event => setStatusFilter(event.currentTarget.value as BookStatusFilter)}>
             <option value="all">Все книги</option>
             {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
           </select>
+          {statusFilter !== 'all' && <button type="button" disabled={editDraft !== null} onClick={() => {
+            setStatusFilter('all')
+            statusField.current?.focus()
+          }}>Сбросить фильтр по статусу</button>}
           <label htmlFor="book-sort">Порядок книг</label>
           <select id="book-sort" value={sort} disabled={editDraft !== null}
             onChange={event => setSort(event.currentTarget.value === 'recent' ? 'recent' : 'catalog')}>
@@ -288,7 +301,7 @@ export function Books({ active, csrfToken, trackingDate }: {
         {books && visibleBooks && (books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
           : visibleBooks.length === 0
-            ? <p role="status" className="muted">{query ? 'Книги не найдены.' : 'Нет книг с таким статусом.'}</p>
+            ? <p role="status" className="muted">{emptyFilterMessage}</p>
             : <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
