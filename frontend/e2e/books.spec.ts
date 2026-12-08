@@ -330,7 +330,7 @@ test('explains which catalog filter hides books and resets each filter independe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('sorts the catalog by latest reading day with stable ties and leaves the journal order alone', async ({ page }) => {
+test('orders the full journal picker by reading date without changing its selection or draft', async ({ page }) => {
   const author = 'Автор порядка'
   const books = [
     { id: 'tie-a', title: 'Порядок: первая на общей дате', status: 'reading' },
@@ -359,8 +359,13 @@ test('sorts the catalog by latest reading day with stable ties and leaves the jo
   const readingFirst = [books[2].title, books[0].title, books[3].title, books[1].title]
   await expect(titles).toHaveText(original)
   await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
+  const options = picker.locator('option[value]:not([value=""])')
+  const labels = (titles: string[]) => titles.map(title => `${title} · ${author}`)
+  await expect(options).toHaveText(labels(original))
+  await expect(picker).toHaveValue('')
   await picker.selectOption('unread')
-  const pickerOrder = await picker.locator('option').allTextContents()
+  const pages = page.getByLabel('Прочитано страниц', { exact: true })
+  await pages.fill('3')
 
   await sorter.selectOption('recent')
   await expect(titles).toHaveText(original)
@@ -369,17 +374,21 @@ test('sorts the catalog by latest reading day with stable ties and leaves the jo
   await expect(titles).toHaveText(readingFirst)
   await expect(sorter).toHaveValue('recent')
   await expect(picker).toHaveValue('unread')
-  expect(await picker.locator('option').allTextContents()).toEqual(pickerOrder)
+  await expect(options).toHaveText(labels(readingFirst))
+  await expect(pages).toHaveValue('3')
 
   const filter = view.getByLabel('Фильтр по статусу')
   await filter.selectOption('reading')
   await expect(titles).toHaveText(readingFirst.slice(0, 2))
   await view.getByRole('searchbox').fill('общей')
   await expect(titles).toHaveText([books[0].title])
+  await expect(options).toHaveText(labels(readingFirst))
   await view.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
   await filter.selectOption('all')
   await expect(titles).toHaveText(readingFirst)
   await sorter.selectOption('catalog')
   await expect(titles).toHaveText(original)
+  await expect(options).toHaveText(labels(readingFirst))
+  await expect(pages).toHaveValue('3')
   await expect(picker).toHaveValue('unread')
 })

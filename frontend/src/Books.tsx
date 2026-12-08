@@ -81,12 +81,14 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
-  const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort((first, second) => {
+  const compareReadingDate = (first: Book, second: Book) => {
     // ISO dates sort lexically. An empty date comes last; stable ties retain catalogue order.
-    const a = byBook.get(first.id)?.last_read_day ?? ''
-    const b = byBook.get(second.id)?.last_read_day ?? ''
+    const a = byBook?.get(first.id)?.last_read_day ?? ''
+    const b = byBook?.get(second.id)?.last_read_day ?? ''
     return a === b ? 0 : a > b ? -1 : 1
-  }) : matchingBooks
+  }
+  const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort(compareReadingDate) : matchingBooks
+  const journalBooks = books && byBook ? [...books].sort(compareReadingDate) : books
 
   useEffect(() => {
     if (!active) return
@@ -235,7 +237,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={books} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
+    <ReadingLog ref={readingLog} active={active} books={journalBooks} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />
