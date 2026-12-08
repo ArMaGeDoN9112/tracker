@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
-from diary.application.reading import BookReadingStats, ReadingPageDay, ReadingStore, ReadingUow
+from diary.application.reading import BookReadingStats, ReadingBookDayTotal, ReadingStore, ReadingUow
 from diary.domain.reading import ReadingEntry, ReadingSkip
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import book, reading_entry, reading_skip
@@ -30,11 +30,13 @@ class SqliteReading:
             query = query.where(reading_entry.c.day == day.isoformat())
         return [ReadingEntry.model_validate(row) for row in self.connection.execute(query).mappings()]
 
-    def page_days(self, start: date, end: date) -> list[ReadingPageDay]:
-        query = select(reading_entry.c.day, func.sum(reading_entry.c.pages).label("pages")).where(
+    def book_page_days(self, start: date, end: date) -> list[ReadingBookDayTotal]:
+        query = select(
+            reading_entry.c.day, reading_entry.c.book_id, func.sum(reading_entry.c.pages).label("pages"),
+        ).where(
             reading_entry.c.day.between(start.isoformat(), end.isoformat()), reading_entry.c.deleted_at.is_(None),
-        ).group_by(reading_entry.c.day)
-        return [ReadingPageDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+        ).group_by(reading_entry.c.day, reading_entry.c.book_id)
+        return [ReadingBookDayTotal.model_validate(row) for row in self.connection.execute(query).mappings()]
 
     def book_stats(self) -> list[BookReadingStats]:
         query = select(

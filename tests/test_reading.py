@@ -228,6 +228,7 @@ def test_reading_summary_counts_pages_active_skips_and_unlogged_days(diary, monk
         assert result.json() == {
             "start": "2026-12-03", "end": "2026-12-06", "total_pages": 19,
             "done": 1, "not_done": 1, "no_record": 2,
+            "book_totals": [{"book_id": book_id, "pages": pages} for book_id, pages in sorted(((first, 12), (second, 7)))],
             "days": [
                 {"day": "2026-12-03", "pages": 0, "status": "no_record"},
                 {"day": "2026-12-04", "pages": 0, "status": "not_done"},
@@ -251,9 +252,39 @@ def test_reading_summary_validates_range_and_requires_session(diary):
     assert early.status_code == 200, early.json()
     assert early.json()["start"] == "0001-01-01"
     assert early.json()["no_record"] == 2
+    assert early.json()["book_totals"] == []
     assert len(early.json()["days"]) == 2
     client.cookies.clear()
     assert client.get(path).status_code == 401
+
+
+def test_reading_summary_book_totals_match_day_bounds_and_ignore_deletions(diary):
+    client, _ = diary
+    first = create_book(client)
+    second = create_book(client, "Другая книга сводки")
+    create_book(client, "Без записей")
+    for book_id, day, pages in (
+        (first, "2024-01-01", 100), (first, "2024-01-02", 13),
+        (second, "2024-01-24", 17), (first, "2024-01-25", 19),
+        (first, "2024-01-31", 23), (second, "2024-01-31", 29),
+        (first, "2024-02-01", 200),
+    ):
+        assert client.post(URL, json=reading(book_id, day, pages)).status_code == 200
+    removed = client.post(URL, json=reading(second, "2024-01-31", 31))
+    assert removed.status_code == 200
+    entry_id = removed.json()["result_id"]
+    assert client.post(f"{URL}/{entry_id}/delete", json={
+        "operation_id": str(uuid4()), "expected_revision": removed.json()["revision"],
+    }).status_code == 200
+
+    for days, start, totals in ((7, "2024-01-25", {first: 42, second: 29}), (30, "2024-01-02", {first: 55, second: 46})):
+        response = client.get(f"{URL}/summary", params={"days": days, "end": "2024-01-31"})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        summary = response.json()
+        assert summary["start"] == start and summary["end"] == "2024-01-31"
+        assert summary["book_totals"] == [{"book_id": book_id, "pages": totals[book_id]} for book_id in sorted(totals)]
+        assert summary["total_pages"] == sum(totals.values()) == sum(day["pages"] for day in summary["days"])
 
 
 def test_book_reading_stats_sum_active_entries_and_use_latest_moscow_day(diary):

@@ -35,6 +35,10 @@ class ReadingBookTotal(BaseModel):
     pages: int
 
 
+class ReadingBookDayTotal(ReadingBookTotal):
+    day: date
+
+
 class BookReadingStats(ReadingBookTotal):
     last_read_day: date
 
@@ -65,12 +69,13 @@ class ReadingSummary(BaseModel):
     not_done: int
     no_record: int
     days: list[ReadingSummaryDay]
+    book_totals: list[ReadingBookTotal]
 
 
 class ReadingStore(Protocol):
     def book_exists(self, book_id: str) -> bool: ...
     def entries(self, day: date) -> list[ReadingEntry]: ...
-    def page_days(self, start: date, end: date) -> list[ReadingPageDay]: ...
+    def book_page_days(self, start: date, end: date) -> list[ReadingBookDayTotal]: ...
     def skipped_days(self, start: date, end: date) -> set[date]: ...
     def book_stats(self) -> list[BookReadingStats]: ...
     def add(self, entry: ReadingEntry) -> None: ...
@@ -154,8 +159,14 @@ class GetReadingSummary:
             raise InvalidReadingSummary("Окончание сводки не может быть позже сегодня по Москве.", "end")
         first = date.fromordinal(max(1, last.toordinal() - days + 1))
         with self.uow() as uow:
-            pages = {row.day: row.pages for row in uow.reading.page_days(first, last)}
+            book_days = uow.reading.book_page_days(first, last)
             skipped = uow.reading.skipped_days(first, last)
+
+        pages: dict[date, int] = {}
+        per_book: dict[str, int] = {}
+        for row in book_days:
+            pages[row.day] = pages.get(row.day, 0) + row.pages
+            per_book[row.book_id] = per_book.get(row.book_id, 0) + row.pages
 
         details: list[ReadingSummaryDay] = []
         for offset in range((last - first).days + 1):
@@ -167,6 +178,7 @@ class GetReadingSummary:
             details.append(ReadingSummaryDay(day=day, pages=total, status=status))
         return ReadingSummary(
             start=first, end=last, total_pages=sum(pages.values()), days=details,
+            book_totals=[ReadingBookTotal(book_id=book_id, pages=per_book[book_id]) for book_id in sorted(per_book)],
             done=sum(row.status == HabitDayState.DONE for row in details),
             not_done=sum(row.status == HabitDayState.NOT_DONE for row in details),
             no_record=sum(row.status == HabitDayState.NO_RECORD for row in details),
