@@ -1072,5 +1072,37 @@
       "revision": 1,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/activity/routines",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000025",
+      "name": "  Синтетический комплекс  ",
+      "items": [
+        {
+          "exercise_id": "00000000-0000-4000-8000-000000000016",
+          "planned_count": 30
+        }
+      ]
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000025",
+      "action": "create_routine",
+      "request_hash": "64e8dc37828e1050060f9519bdf004992a67497622b62fd766d4879506a7a257",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000025",
+      "action": "create_routine",
+      "request_hash": "64e8dc37828e1050060f9519bdf004992a67497622b62fd766d4879506a7a257",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 1,
+      "completed_at": 1792400000000
+    }
   }
 ]

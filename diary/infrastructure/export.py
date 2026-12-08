@@ -18,6 +18,7 @@ from diary.infrastructure.activity import SqliteWalks
 from diary.infrastructure.books import SqliteBooks
 from diary.infrastructure.diary import schedules, temporary_basals
 from diary.infrastructure.exercises import SqliteExercises
+from diary.infrastructure.routines import SqliteRoutines
 from diary.infrastructure.habits import SqliteHabits
 from diary.infrastructure.nutrition import SqliteProducts, meal_lines
 from diary.infrastructure.reading import SqliteReading
@@ -51,6 +52,7 @@ class SqliteExport:
             reading_skips=reading.active_skips(),
             walk_marks=SqliteWalks(self.connection).recorded(),
             exercises=SqliteExercises(self.connection).all(),
+            routines=SqliteRoutines(self.connection).all(),
             habits=habits.all(),
             habit_marks=habits.marks(),
             habit_transitions=habits.transitions(),

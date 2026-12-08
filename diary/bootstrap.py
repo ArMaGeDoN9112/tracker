@@ -250,3 +250,14 @@ def register_exercises_http(app: FastAPI, engine: Engine) -> None:
         app, CreateExercise(lambda: exercise_uow(engine, write=True), now_ms, lambda: str(uuid4())),
         ListExercises(lambda: exercise_uow(engine)), now_ms,
     )
+
+
+def register_routines_http(app: FastAPI, engine: Engine) -> None:
+    from diary.application.routines import CreateRoutine, ListRoutines
+    from diary.infrastructure.routines import routine_uow
+    from diary.interfaces.http.routines import register_routines
+
+    register_routines(
+        app, CreateRoutine(lambda: routine_uow(engine, write=True), now_ms, lambda: str(uuid4())),
+        ListRoutines(lambda: routine_uow(engine)), now_ms,
+    )

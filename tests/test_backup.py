@@ -121,9 +121,21 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert client.put(walk_path, json=clear_walk).status_code == 200
     exercise_url = "/api/activity/exercises"
     exercise = {"operation_id": str(uuid4()), "name": "Тестовая планка", "kind": "time"}
-    assert client.post(exercise_url, json=exercise).status_code == 200
+    first = client.post(exercise_url, json=exercise)
+    second = client.post(exercise_url, json=exercise | {
+        "operation_id": str(uuid4()), "name": "Тестовая отметка", "kind": "check",
+    })
+    assert first.status_code == second.status_code == 200
+    routine_url = "/api/activity/routines"
+    items = [
+        {"exercise_id": second.json()["result_id"], "planned_count": None},
+        {"exercise_id": first.json()["result_id"], "planned_count": 30},
+    ]
+    routine = {"operation_id": str(uuid4()), "name": "Тестовый комплекс", "items": items}
+    assert client.post(routine_url, json=routine).status_code == 200
     expected = client.get("/api/export").json()
-    assert [row["kind"] for row in expected["exercises"]] == ["time"]
+    assert {row["kind"] for row in expected["exercises"]} == {"time", "check"}
+    assert expected["routines"][0]["items"] == items
     assert [row["day"] for row in expected["walk_marks"]] == ["2000-01-02"]
     summary = client.get("/api/glucose-summary?period=week&end=2026-10-19").json()
     day = client.get("/api/day?day=2026-10-19").json()
@@ -136,6 +148,9 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     }).status_code == 200
     assert client.post(exercise_url, json=exercise | {
         "operation_id": str(uuid4()), "name": "Создано после снимка",
+    }).status_code == 200
+    assert client.post(routine_url, json=routine | {
+        "operation_id": str(uuid4()), "name": "Комплекс после снимка", "items": items[::-1],
     }).status_code == 200
     client.post("/api/entries", json=entry(comment="Позже"))
     from test_water import water
@@ -161,6 +176,9 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert next(item for item in actual["habit_quantities"] if item["id"] == unused_quantity)["deleted_at"]
         assert restored_marks["cleared_marks"] == [{"habit_id": cleared_habit, "revision": 2}]
         restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
+        assert restored.get(routine_url).json() == expected["routines"]
+        routine_replay = restored.post(routine_url, json=routine)
+        assert routine_replay.status_code == 200 and routine_replay.json()["replayed"] is True
         exercise_replay = restored.post(exercise_url, json=exercise)
         assert exercise_replay.status_code == 200 and exercise_replay.json()["replayed"] is True
         assert restored.get(walk_path, params={"day": walked["day"]}).json() == {
@@ -203,7 +221,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "028_exercise_catalog"
+    assert manifest["schema_version"] == "029_routine_catalog"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

@@ -58,7 +58,15 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
     const walk = await send('/api/activity/walk', {
       day: walkDay, walked: true, expected_revision: walkRevision,
     }, 'PUT')
+    const time = await send('/api/activity/exercises', { name: 'Тестовое время', kind: 'time' })
+    const check = await send('/api/activity/exercises', { name: 'Тестовая отметка', kind: 'check' })
+    const routineItems = [
+      { exercise_id: check.result_id as string, planned_count: null },
+      { exercise_id: time.result_id as string, planned_count: 30 },
+    ]
+    const routine = await send('/api/activity/routines', { name: 'Тестовый комплекс', items: routineItems })
     return {
+      routine: routine.result_id as string, routineItems,
       walk: walk.result_id as string, walkDay, walkAt: walk.completed_at as string,
       pauseDay: next_effective_day as string, skip: skip.result_id as string, skipDay,
       pages: pages.result_id as string, book: book.result_id as string, entry: result_id as string,
@@ -76,7 +84,10 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(16)
+  expect(document.schema_version).toBe(17)
+  expect(document.routines).toContainEqual(expect.objectContaining({
+    id: ids.routine, name: 'Тестовый комплекс', items: ids.routineItems,
+  }))
   expect(document.walk_marks).toContainEqual({ id: ids.walk, day: ids.walkDay, updated_at: ids.walkAt })
   expect(document.habit_transitions).toContainEqual(expect.objectContaining({
     habit_id: ids.habit, effective_day: ids.pauseDay, status: 'paused', revision: 1,

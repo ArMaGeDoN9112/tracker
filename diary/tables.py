@@ -157,3 +157,14 @@ walk_mark = table(
     "walk_mark", column("day", Text), column("id", Text), column("walked", Boolean),
     column("revision", BigInteger), column("updated_at", BigInteger),
 )
+
+
+routine = table(
+    "routine", column("id", Text), column("name", Text),
+    column("created_at", BigInteger), column("revision", BigInteger),
+)
+
+routine_item = table(
+    "routine_item", column("routine_id", Text), column("position", Integer),
+    column("exercise_id", Text), column("planned_count", Integer),
+)
