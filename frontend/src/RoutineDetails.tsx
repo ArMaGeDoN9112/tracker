@@ -1,11 +1,32 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { privateFetch } from './access'
 
 type MarkInput = { operation_id: string; routine_id: string; day: string }
 type CancelInput = { operation_id: string; completion_id: string; expected_revision: number }
 type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
-type Completion = { id: string; revision: number }
+  | { action: 'update_routine_completion_minutes'; day: string; completionId: string; body: MinutesInput }
+type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
+type Completion = { id: string; revision: number; minutes: number | null }
+type MinutesDraft = { key: string; value: string }
+const completionPath = '/api/activity/routine-completions'
+const labels = {
+  complete_routine: {
+    saving: 'Сохраняем отметку комплекса', retry: 'Повторить отметку комплекса',
+    uncertain: 'Не удалось подтвердить отметку. Повторите тот же запрос.',
+    rejected: 'Отметка не сохранена. Проверьте дату и попробуйте ещё раз.',
+  },
+  cancel_routine_completion: {
+    saving: 'Снимаем отметку комплекса', retry: 'Повторить снятие отметки комплекса',
+    uncertain: 'Не удалось подтвердить снятие. Повторите тот же запрос.',
+    rejected: 'Отметка не снята. Попробуйте ещё раз.',
+  },
+  update_routine_completion_minutes: {
+    saving: 'Сохраняем минуты комплекса', retry: 'Повторить сохранение минут',
+    uncertain: 'Не удалось подтвердить сохранение минут. Повторите тот же запрос.',
+    rejected: 'Минуты не сохранены. Попробуйте ещё раз.',
+  },
+} satisfies Record<Write['action'], {saving: string; retry: string; uncertain: string; rejected: string}>
 type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
@@ -26,15 +47,29 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   const [saving, setSaving] = useState<Write | null>(null)
   const [error, setError] = useState<{day: string; text: string} | null>(null)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
+  const [draft, setDraft] = useState<MinutesDraft | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const restoreEditFocus = useRef(false)
   const busy = useRef(false)
   const removeButton = useRef<HTMLButtonElement>(null)
   const keepButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const key = `${routineId}/${day}/${refreshVersion}/${attempt}`
-  const current = read?.key === key ? read : null
+  const current = open && read?.key === key ? read : null
   const confirming = current?.state === 'marked' && confirmKey === key
 
-  useEffect(() => { setConfirmKey(null) }, [key])
+  const editing = current?.state === 'marked' && draft?.key === key
+  const editorVisible = editing && !pending && !saving
+
+  useEffect(() => { setConfirmKey(null); setDraft(null) }, [key])
+  useLayoutEffect(() => {
+    if (editorVisible) field.current?.focus()
+    else if (restoreEditFocus.current) {
+      restoreEditFocus.current = false
+      editButton.current?.focus()
+    }
+  }, [editorVisible])
   useLayoutEffect(() => {
     if (confirming) keepButton.current?.focus()
     else if (restoreFocus.current) {
@@ -57,9 +92,11 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
         const record = data?.completion
         if (data?.day !== day || data.routine_id !== routineId || (record !== null
           && (typeof record?.id !== 'string' || !record.id
-            || !Number.isSafeInteger(record.revision) || record.revision < 1))) throw new Error()
+            || !Number.isSafeInteger(record.revision) || record.revision < 1
+            || (record.minutes !== null && (!Number.isInteger(record.minutes)
+              || record.minutes < 1 || record.minutes > 1440))))) throw new Error()
         if (!controller.signal.aborted) setRead(record === null ? {key, state: 'empty'}
-          : {key, state: 'marked', completion: {id: record.id, revision: record.revision}})
+          : {key, state: 'marked', completion: {id: record.id, revision: record.revision, minutes: record.minutes}})
       } catch {
         if (!controller.signal.aborted) setRead({key, state: 'error'})
       }
@@ -76,12 +113,14 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     setError(null)
     let uncertain = pending !== null
     const cancel = input.action === 'cancel_routine_completion'
+    const minutes = input.action === 'update_routine_completion_minutes'
+    const endpoint = minutes ? `${completionPath}/${encodeURIComponent(input.completionId)}/minutes`
+      : cancel ? `${completionPath}/cancel` : completionPath
     try {
       const csrf = await csrfToken()
       uncertain = true
-      const response = await privateFetch(cancel ? '/api/activity/routine-completions/cancel'
-        : '/api/activity/routine-completions', {
-        method: 'POST',
+      const response = await privateFetch(endpoint, {
+        method: minutes ? 'PUT' : 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
         body: JSON.stringify(input.body),
       })
@@ -89,20 +128,24 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
         const receipt = await response.json()
         if (receipt?.operation_id !== input.body.operation_id || receipt.action !== input.action
           || typeof receipt.result_id !== 'string' || !receipt.result_id
-          || (cancel && (receipt.result_id !== input.body.completion_id
+          || (input.action !== 'complete_routine' && (receipt.result_id !== (
+            input.action === 'cancel_routine_completion' ? input.body.completion_id : input.completionId)
             || receipt.revision !== input.body.expected_revision + 1))) throw new Error()
         if (cancel) onCompletionRemoved()
-      } else if (response.status === 409 || (cancel && response.status === 404)) {
+      } else if (response.status === 409 || ((cancel || minutes) && response.status === 404)) {
         const conflict = await response.json()
-        if (cancel) {
+        if (cancel || minutes) {
           onCompletionRemoved()
           setError({day: input.day, text: 'Отметка уже изменилась. Проверьте обновлённое состояние.'})
         } else if (conflict?.code !== 'routine_already_completed') {
           setError({day: input.day, text: 'Не удалось сохранить отметку. Проверьте обновлённое состояние.'})
         }
       } else if (!pending && [400, 403, 404, 422].includes(response.status)) {
-        setError({day: input.day, text: cancel ? 'Отметка не снята. Попробуйте ещё раз.'
-          : 'Отметка не сохранена. Проверьте дату и попробуйте ещё раз.'})
+        setError({day: input.day, text: labels[input.action].rejected})
+        if (minutes) {
+          uncertain = false
+          return
+        }
       } else {
         throw new Error()
       }
@@ -110,9 +153,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       // A receipt confirms the operation, not the current day or whether the record still exists.
       setAttempt(n => n + 1)
     } catch {
-      setError({day: input.day, text: !uncertain ? 'Не удалось подключиться. Попробуйте ещё раз.'
-        : cancel ? 'Не удалось подтвердить снятие. Повторите тот же запрос.'
-          : 'Не удалось подтвердить отметку. Повторите тот же запрос.'})
+      setError({day: input.day, text: uncertain ? labels[input.action].uncertain
+        : 'Не удалось подключиться. Попробуйте ещё раз.'})
     } finally {
       setPending(uncertain ? input : null)
       setSaving(null)
@@ -120,19 +162,37 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     }
   }
 
+  function saveMinutes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current || !editing) return
+    const raw = draft.value.trim()
+    const value = raw === '' ? null : Number(raw)
+    if (value !== null && (!/^\d+$/.test(raw) || value < 1 || value > 1440)) {
+      setError({day, text: 'Укажите целое число от 1 до 1440 или оставьте поле пустым.'})
+      field.current?.focus()
+      return
+    }
+    void send({action:'update_routine_completion_minutes', day, completionId: current.completion.id,
+      body:{operation_id: crypto.randomUUID(), expected_revision: current.completion.revision, minutes: value}})
+  }
+
   return <details onToggle={event => {
     const next = event.currentTarget.open
     if (next && !open) setAttempt(n => n + 1)
-    if (!next) setConfirmKey(null)
+    if (!next) { setConfirmKey(null); setDraft(null) }
     setOpen(next)
   }}><summary>{name}</summary>
     {day && <div>
       {saving ? <p role="status">
-        {saving.action === 'cancel_routine_completion' ? 'Снимаем отметку комплекса' : 'Сохраняем отметку комплекса'}
+        {labels[saving.action].saving}
         {saving.day !== day ? ` за ${saving.day}` : ''}…
       </p> : !pending && <>
         {!current && <p role="status">Загружаем отметку комплекса…</p>}
-        {current?.state === 'marked' && <p role="status">Комплекс выполнен</p>}
+        {current?.state === 'marked' && <>
+          <p role="status">Комплекс выполнен</p>
+          <p>{current.completion.minutes === null ? 'Длительность не указана'
+            : `Длительность: ${current.completion.minutes} мин`}</p>
+        </>}
         {current?.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить отметку комплекса.</p>
           <button type="button" className="secondary" onClick={() => {
@@ -144,7 +204,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       {(pending || error?.day === day) && error && <p role="alert" className="error">{error.text}</p>}
       {pending
         ? <button type="button" disabled={saving !== null} onClick={() => void send(pending)}>
-          {pending.action === 'cancel_routine_completion' ? 'Повторить снятие отметки комплекса' : 'Повторить отметку комплекса'}
+          {labels[pending.action].retry}
           {pending.day !== day ? ` за ${pending.day}` : ''}
         </button>
         : !saving && (current?.state === 'empty'
@@ -153,7 +213,27 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
           })}>Отметить выполнение комплекса</button>
           : current?.state === 'marked' && <>
-            <button type="button" ref={removeButton} className="secondary" hidden={confirming}
+            <button type="button" ref={editButton} className="secondary" hidden={confirming || editing}
+              onClick={() => {
+                setError(null)
+                setDraft({key, value: current.completion.minutes?.toString() ?? ''})
+              }}>{current.completion.minutes === null ? 'Добавить минуты' : 'Изменить минуты'}</button>
+            {editing && <form aria-label="Длительность выполнения" onSubmit={saveMinutes}>
+              <label>Минуты (необязательно)
+                <input ref={field} inputMode="numeric" value={draft.value}
+                  onChange={event => {
+                    setDraft({key, value:event.currentTarget.value})
+                    setError(null)
+                  }} />
+              </label>
+              <button type="submit">Сохранить минуты</button>
+              <button type="button" className="secondary" onClick={() => {
+                restoreEditFocus.current = true
+                setDraft(null)
+                setError(null)
+              }}>Отменить правку минут</button>
+            </form>}
+            <button type="button" ref={removeButton} className="secondary" hidden={confirming || editing}
               onClick={() => setConfirmKey(key)}>Снять отметку комплекса</button>
             {confirming && <div role="group" aria-label="Подтверждение снятия отметки комплекса">
               <p>Снять отметку за {day}?</p>

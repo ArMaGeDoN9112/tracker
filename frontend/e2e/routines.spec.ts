@@ -423,3 +423,107 @@ test('a stale removal confirmation does not cancel a replacement completion', as
   const read = await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)
   expect(await read.json()).toMatchObject({completion:{id:replacement,minutes:12}})
 })
+
+test('adds, keeps or clears optional minutes in an existing routine without another completion', async ({page},testInfo) => {
+  const {name,id} = await seedRoutineOrder(page,testInfo.project.name,'Правка длительности')
+  const day = '2008-07-29'
+  await page.getByLabel('День по Москве:').fill(day)
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const mark = card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  const field = card.getByLabel('Минуты (необязательно)',{exact:true})
+  await expect(field).toHaveCount(0)
+  await mark.click()
+  await expect(card.getByText('Длительность не указана',{exact:true})).toBeVisible()
+  const dayPath = `/api/activity/routines/${id}/completion?day=${day}`
+  const original = (await (await page.request.get(dayPath)).json()).completion
+  const attempts: unknown[] = []
+  await page.route('**/api/activity/routine-completions/*/minutes',async route=>{
+    attempts.push(route.request().postDataJSON())
+    await route.continue()
+  })
+  const add = card.getByRole('button',{name:'Добавить минуты',exact:true})
+  const edit = card.getByRole('button',{name:'Изменить минуты',exact:true})
+  const save = card.getByRole('button',{name:'Сохранить минуты',exact:true})
+  const close = card.getByRole('button',{name:'Отменить правку минут',exact:true})
+  await add.click()
+  await expect(field).toBeFocused()
+  await field.fill('0')
+  await save.click()
+  await expect(card.getByRole('alert')).toContainText('целое число')
+  expect(attempts).toEqual([])
+  await field.fill('12')
+  await save.click()
+  await expect(card.getByText('Длительность: 12 мин',{exact:true})).toBeVisible()
+  await edit.click()
+  await expect(field).toHaveValue('12')
+  await field.fill('23')
+  await close.click()
+  await expect(edit).toBeFocused()
+  await expect(card.getByText('Длительность: 12 мин',{exact:true})).toBeVisible()
+  expect(attempts).toHaveLength(1)
+  await card.getByText(name,{exact:true}).click()
+  await expect(card).not.toHaveAttribute('open')
+  const reread = page.waitForResponse(response => response.request().method()==='GET' && response.url().endsWith(dayPath))
+  await card.getByText(name,{exact:true}).click()
+  expect((await reread).ok()).toBe(true)
+  await edit.click()
+  await expect(field).toHaveValue('12')
+  await field.fill('')
+  await save.click()
+  await expect(card.getByText('Длительность не указана',{exact:true})).toBeVisible()
+  await expect(mark).toHaveCount(0)
+  expect(attempts).toEqual([
+    {operation_id:expect.any(String),expected_revision:1,minutes:12},
+    {operation_id:expect.any(String),expected_revision:2,minutes:null},
+  ])
+  const after = (await (await page.request.get(dayPath)).json()).completion
+  expect(after).toEqual({...original,revision:3})
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('replays lost minutes response on its original day and rereads a newer value', async ({page},testInfo) => {
+  const {name,id,headers}=await seedRoutineOrder(page,testInfo.project.name,'Повтор длительности')
+  const firstDay='2008-07-30'
+  const otherDay='2008-07-31'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(firstDay)
+  const saved=await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:firstDay,
+  }})
+  expect(saved.ok()).toBe(true)
+  const completionId=(await saved.json()).result_id
+  const path=`/api/activity/routine-completions/${completionId}/minutes`
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  const attempts: unknown[]=[]
+  await page.route(`**${path}`,async route=>{
+    attempts.push(route.request().postDataJSON())
+    const response=await route.fetch()
+    expect(response.ok()).toBe(true)
+    if(attempts.length===1) await route.abort('failed')
+    else {
+      expect(await response.json()).toMatchObject({result_id:completionId,revision:2,replayed:true})
+      await route.fulfill({response})
+    }
+  })
+  await card.getByText(name,{exact:true}).click()
+  await card.getByRole('button',{name:'Добавить минуты',exact:true}).click()
+  await card.getByLabel('Минуты (необязательно)',{exact:true}).fill('12')
+  await card.getByRole('button',{name:'Сохранить минуты',exact:true}).click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить сохранение минут')
+  const newer=await page.request.put(path,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:2,minutes:21,
+  }})
+  expect(newer.ok()).toBe(true)
+  await date.fill(otherDay)
+  await card.getByRole('button',{name:`Повторить сохранение минут за ${firstDay}`,exact:true}).click()
+  await expect(card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})).toBeEnabled()
+  await expect(date).toHaveValue(otherDay)
+  expect(attempts).toEqual([{operation_id:expect.any(String),expected_revision:1,minutes:12},attempts[0]])
+  await date.fill(firstDay)
+  await expect(card.getByText('Длительность: 21 мин',{exact:true})).toBeVisible()
+  const current = await page.request.get(`/api/activity/routines/${id}/completion?day=${firstDay}`)
+  expect(await current.json()).toMatchObject({completion:{id:completionId,revision:3,minutes:21}})
+})
