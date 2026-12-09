@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { RoutineCreate } from './RoutineCreate'
 
 const kinds = [
   ['repetitions', 'Повторения'],
@@ -129,7 +130,7 @@ function ExerciseCatalog({ version, csrfToken }: { version: number; csrfToken: (
     return () => controller.abort()
   }, [attempt, version])
 
-  return <section className="exercise-catalog" aria-labelledby="exercise-catalog-heading">
+  return <><section className="exercise-catalog" aria-labelledby="exercise-catalog-heading">
     <h4 id="exercise-catalog-heading" tabIndex={-1} ref={heading}>Каталог упражнений</h4>
     {state.state === 'loading' && <p role="status">Загружаем упражнения…</p>}
     {state.state === 'error' && <>
@@ -173,6 +174,8 @@ function ExerciseCatalog({ version, csrfToken }: { version: number; csrfToken: (
         </li>)}
       </ul>)}
   </section>
+    <RoutineCreate exercises={state.state === 'ready' ? state.rows : null} csrfToken={csrfToken} />
+  </>
 }
 
 export function ExerciseCreate({ csrfToken }: { csrfToken: () => Promise<string> }) {
