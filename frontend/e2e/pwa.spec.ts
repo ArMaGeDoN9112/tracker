@@ -61,3 +61,66 @@ test('home-screen launch keeps access private and opens the quick actions', asyn
   await expect(habitsShortcut).toBeVisible()
   expect(await relaunched.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0)
 })
+
+test('startup retries a lost session check without reloading or opening private data early', async ({ context, page }) => {
+  await page.goto('/')
+  await page.getByLabel('Логин').fill('synthetic-owner')
+  await page.getByLabel('Пароль').fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Календарь', exact: true, level: 1 })).toBeVisible()
+
+  const relaunched = await context.newPage()
+  const apiRequests: string[] = []
+  relaunched.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) {
+      apiRequests.push(`${request.method()} ${new URL(request.url()).pathname}`)
+    }
+  })
+  let attempts = 0
+  let release!: () => void
+  const allowed = new Promise<void>(resolve => { release = resolve })
+  await relaunched.route('**/api/auth/session', async route => {
+    attempts += 1
+    if (attempts === 1) return route.abort('internetdisconnected')
+    if (attempts === 2) return route.fulfill({ status: 503 })
+    await allowed
+    await route.continue()
+  })
+  await relaunched.goto('/')
+  let navigations = 0
+  relaunched.on('framenavigated', frame => { if (frame === relaunched.mainFrame()) navigations += 1 })
+  const retry = relaunched.getByRole('button', { name: 'Повторить подключение', exact: true })
+  const calendar = relaunched.getByRole('heading', { name: 'Календарь', exact: true, level: 1 })
+  await expect(retry).toBeVisible()
+  expect(apiRequests).toEqual(['GET /api/auth/session'])
+  await expect(calendar).toHaveCount(0)
+
+  await retry.click()
+  await expect.poll(() => attempts).toBe(2)
+  await expect(retry).toBeFocused()
+  await expect(calendar).toHaveCount(0)
+
+  try {
+    await retry.press('Enter')
+    await expect(relaunched.getByRole('status')).toHaveText('Проверяем вход…')
+    await expect(calendar).toHaveCount(0)
+    await expect.poll(() => apiRequests.length).toBe(3)
+    expect(apiRequests).toEqual(Array(3).fill('GET /api/auth/session'))
+  } finally {
+    release()
+  }
+  await expect(calendar).toBeFocused()
+  await expect(relaunched.getByRole('button', { name: /Записать сахар/ })).toBeVisible()
+  expect(navigations).toBe(0)
+  expect(apiRequests.every(request => request.startsWith('GET '))).toBe(true)
+})
+
+test('startup retry opens the login form when there is no session', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.abort('internetdisconnected'), { times: 1 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Повторить подключение', exact: true }).click()
+  await expect(page.getByLabel('Логин')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeEnabled()
+  await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})

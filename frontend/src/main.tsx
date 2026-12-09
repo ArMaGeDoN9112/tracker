@@ -56,7 +56,11 @@ function App() {
     return () => window.removeEventListener('popstate', pop)
   }, [])
   const [login, setLogin] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [sessionPhase, setSessionPhase] = useState<'checking' | 'unavailable' | 'checked'>('checking')
+  const [sessionAttempt, setSessionAttempt] = useState(0)
+  const loading = sessionPhase === 'checking'
+  const retryButton = useRef<HTMLButtonElement>(null)
+  const usernameInput = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [username, setUsername] = useState('')
@@ -78,14 +82,32 @@ function App() {
   setAccess(login !== null, expired)
 
   useEffect(() => {
-    fetch('/api/auth/session', { cache: 'no-store' })
-      .then(async response => {
-        if (response.ok) { setRoute(current => ({ ...readRoute(), temporary: current.temporary })); setLogin((await response.json()).login) }
-        else if (response.status !== 401) throw new Error()
-      })
-      .catch(() => setError('Не удалось подключиться. Повторите попытку.'))
-      .finally(() => setLoading(false))
-  }, [])
+    const controller = new AbortController()
+    async function checkSession() {
+      try {
+        const response = await fetch('/api/auth/session', { cache: 'no-store', signal: controller.signal })
+        if (response.status !== 401) {
+          if (!response.ok) throw new Error()
+          const result: { login?: unknown } = await response.json()
+          if (typeof result.login !== 'string' || !result.login) throw new Error()
+          if (controller.signal.aborted) return
+          setRoute(current => ({ ...readRoute(), temporary: current.temporary }))
+          setLogin(result.login)
+        }
+        if (!controller.signal.aborted) setSessionPhase('checked')
+      } catch {
+        if (!controller.signal.aborted) setSessionPhase('unavailable')
+      }
+    }
+    void checkSession()
+    return () => controller.abort()
+  }, [sessionAttempt])
+
+  useEffect(() => {
+    if (!sessionAttempt || login) return
+    if (sessionPhase === 'unavailable') retryButton.current?.focus()
+    if (sessionPhase === 'checked') usernameInput.current?.focus()
+  }, [login, sessionAttempt, sessionPhase])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -175,11 +197,17 @@ function App() {
         {pages.length > 0 && <nav className="basal-nav section-nav" aria-label={group === 'diary' ? 'Страницы диабета' : group === 'nutrition' ? 'Страницы питания' : 'Страницы трекеров'}>
           {pages.map(([section, label]) => <a key={section} href={routeUrl({ ...route, section })} aria-current={route.section === section ? 'page' : undefined} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) { event.preventDefault(); navigate({ ...route, section }) } }}>{label}</a>)}
         </nav>}
+      </> : sessionPhase === 'unavailable' ? <>
+        <p role="alert" className="error">Не удалось проверить вход. Проверьте подключение и повторите попытку.</p>
+        <button type="button" ref={retryButton} onClick={() => {
+          setSessionPhase('checking')
+          setSessionAttempt(attempt => attempt + 1)
+        }}>Повторить подключение</button>
       </> : <>
         <p className="muted">Ваши записи доступны только после входа.</p>
         <form onSubmit={submit} aria-busy={busy}>
           <label htmlFor="login">Логин</label>
-          <input id="login" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+          <input id="login" ref={usernameInput} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
             required value={username} onChange={e => setUsername(e.target.value)} />
           <label htmlFor="password">Пароль</label>
           <input id="password" name="password" type="password" autoComplete="current-password"
@@ -195,8 +223,8 @@ function App() {
         <a href={routeUrl({ ...route, section: 'settings' })} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) { event.preventDefault(); navigate({ ...route, section: 'settings' }) } }}>Проверить резервирование</a>
       </aside>}
       <div id="global-undo" hidden={!login} />
-      {!loading && <Nutrition authorized={login !== null} visible={route.section === 'nutrition'} summaryVisible={route.section === 'nutrition-summary'} catalogVisible={route.section === 'catalog'} day={route.day} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'nutrition-summary' : currentRoute.current.section }, !currentRoute.current.day)} onInput={() => navigate({ ...currentRoute.current, section: 'nutrition' })} csrfToken={privateCsrfToken} />}
-      {!loading && <Diary active={login !== null} section={route.section} day={route.day} temporary={route.temporary} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'charts' : currentRoute.current.section }, !currentRoute.current.day)} onNutrition={day => navigate({ ...currentRoute.current, day, section: 'nutrition-summary' })} onView={temporary => navigate({ ...route, temporary })} csrfToken={privateCsrfToken} />}
+      {sessionPhase === 'checked' && <Nutrition authorized={login !== null} visible={route.section === 'nutrition'} summaryVisible={route.section === 'nutrition-summary'} catalogVisible={route.section === 'catalog'} day={route.day} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'nutrition-summary' : currentRoute.current.section }, !currentRoute.current.day)} onInput={() => navigate({ ...currentRoute.current, section: 'nutrition' })} csrfToken={privateCsrfToken} />}
+      {sessionPhase === 'checked' && <Diary active={login !== null} section={route.section} day={route.day} temporary={route.temporary} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'charts' : currentRoute.current.section }, !currentRoute.current.day)} onNutrition={day => navigate({ ...currentRoute.current, day, section: 'nutrition-summary' })} onView={temporary => navigate({ ...route, temporary })} csrfToken={privateCsrfToken} />}
       {!loading && login && route.section === 'habits' && <Habits csrfToken={privateCsrfToken} trackingDate={trackingDate} openBooks={event => {
         if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
           event.preventDefault()
