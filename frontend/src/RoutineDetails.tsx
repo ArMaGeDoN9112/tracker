@@ -7,7 +7,47 @@ type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
   | { action: 'update_routine_completion_minutes'; day: string; completionId: string; body: MinutesInput }
 type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
-type Completion = { id: string; revision: number; minutes: number | null }
+type ExerciseKind = 'repetitions' | 'time' | 'check'
+type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
+type Completion = { id: string; revision: number; minutes: number | null; snapshotItems: SnapshotItem[] | null }
+
+const snapshotLabels: Record<ExerciseKind, { kind: string; unit: string }> = {
+  repetitions: { kind: 'Повторения', unit: 'повт.' },
+  time: { kind: 'Время', unit: 'сек' },
+  check: { kind: 'Отметка', unit: '' },
+}
+
+function isSnapshotItem(value: unknown): value is SnapshotItem {
+  if (typeof value !== 'object' || value === null
+    || !('name' in value) || typeof value.name !== 'string' || value.name.trim() === ''
+    || !('kind' in value) || (value.kind !== 'repetitions' && value.kind !== 'time' && value.kind !== 'check')
+    || !('planned_count' in value)) return false
+  const plan = value.planned_count
+  return plan === null || (value.kind !== 'check' && typeof plan === 'number'
+    && Number.isSafeInteger(plan) && plan >= 1 && plan <= 1_000_000)
+}
+
+function snapshotItems(value: unknown, routineId: string): SnapshotItem[] | null {
+  if (typeof value !== 'object' || value === null || !('routine_id' in value) || value.routine_id !== routineId
+    || !('items' in value) || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100
+    || !value.items.every(isSnapshotItem)) return null
+  return value.items
+}
+
+function CompletionSnapshot({ items }: { items: SnapshotItem[] | null }) {
+  return <details>
+    <summary>Состав на момент выполнения</summary>
+    {items === null ? <p className="muted">Сохранённый состав недоступен.</p>
+      : <ol aria-label="Состав на момент выполнения">{items.map((item, index) => {
+        const label = snapshotLabels[item.kind]
+        return <li key={index}>
+          <span>{item.name}</span>
+          <span className="muted"> · {label.kind}{item.planned_count === null ? ''
+            : ` · План: ${item.planned_count} ${label.unit}`}</span>
+        </li>
+      })}</ol>}
+  </details>
+}
 type MinutesDraft = { key: string; value: string }
 const completionPath = '/api/activity/routine-completions'
 const labels = {
@@ -96,7 +136,10 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             || (record.minutes !== null && (!Number.isInteger(record.minutes)
               || record.minutes < 1 || record.minutes > 1440))))) throw new Error()
         if (!controller.signal.aborted) setRead(record === null ? {key, state: 'empty'}
-          : {key, state: 'marked', completion: {id: record.id, revision: record.revision, minutes: record.minutes}})
+          : {key, state: 'marked', completion: {
+            id: record.id, revision: record.revision, minutes: record.minutes,
+            snapshotItems: snapshotItems(record.snapshot, routineId),
+          }})
       } catch {
         if (!controller.signal.aborted) setRead({key, state: 'error'})
       }
@@ -181,6 +224,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   }
 
   return <details onToggle={event => {
+    if (event.target !== event.currentTarget) return
     const next = event.currentTarget.open
     if (next && !open) setAttempt(n => n + 1)
     if (!next) { setConfirmKey(null); setDraft(null) }
@@ -196,6 +240,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           <p role="status">Комплекс выполнен</p>
           <p>{current.completion.minutes === null ? 'Длительность не указана'
             : `Длительность: ${current.completion.minutes} мин`}</p>
+          <CompletionSnapshot key={`${day}/${current.completion.id}`} items={current.completion.snapshotItems} />
         </>}
         {current?.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить отметку комплекса.</p>

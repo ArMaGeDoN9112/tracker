@@ -82,7 +82,7 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   await region.getByText(name,{exact:true}).click()
   const saved = region.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem').filter({hasText:name})
   await expect(saved).toHaveCount(1)
-  await expect(saved.getByRole('list',{name:'Состав комплекса'}).getByRole('listitem')).toHaveText([
+  await expect(saved.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')).toHaveText([
     `${exercises[1].name} · 40 сек`, exercises[0].name, exercises[2].name,
   ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -139,7 +139,7 @@ test('reorders saved exercises with keyboard or touch without writing a discarde
   expect(stored?.revision).toBe(2)
   await page.reload()
   await card.getByText(name,{exact:true}).click()
-  await expect(card.getByRole('list',{name:'Состав комплекса'}).getByRole('listitem')).toHaveText([
+  await expect(card.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')).toHaveText([
     original[2],original[0],original[1],
   ])
 })
@@ -169,7 +169,7 @@ test('keeps stale routine draft visible without overwriting a newer edit', async
   await form.getByRole('button',{name:'Закрыть черновик и обновить список'}).click()
   await expect(form).toHaveCount(0)
   await card.getByText(name,{exact:true}).click()
-  await expect(card.getByRole('list',{name:'Состав комплекса'}).getByRole('listitem')).toHaveText([
+  await expect(card.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')).toHaveText([
     `${entries[0].name} · 12 сек`,entries[1].name,`${entries[0].name} · 30 сек`,
   ])
   expect(updates).toHaveLength(1)
@@ -581,4 +581,56 @@ test('shows independent weekly activity totals and updates recorded minutes with
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
   await expect(routines.getByText(/0 мин/)).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('shows the saved exercise order, labels and plans separately from the changed template', async ({page},info) => {
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Исторический состав')
+  const day=info.project.name==='phone'?'2007-04-03':'2007-03-03'
+  const other=info.project.name==='phone'?'2007-04-04':'2007-03-04'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,
+  }})).ok()).toBe(true)
+  const renamed=`${entries[0].name} (новое имя)`
+  expect((await page.request.put(`/api/activity/exercises/${entries[0].id}/name`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,name:renamed,
+  }})).ok()).toBe(true)
+  expect((await page.request.put(`/api/activity/routines/${id}/items`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,items:[items[2],items[1],items[0]],
+  }})).ok()).toBe(true)
+
+  await page.reload()
+  await date.fill(day)
+  await expect(date).toHaveValue(day)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const writes:string[]=[]
+  page.on('request',request=>{
+    if (new URL(request.url()).pathname.startsWith('/api/activity/')&&request.method()!=='GET') writes.push(request.method())
+  })
+  const trigger=card.getByText('Состав на момент выполнения',{exact:true})
+  const frozen=card.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+  const current=card.getByRole('list',{name:'Текущий состав комплекса',exact:true})
+  await expect(trigger).toBeVisible()
+  await expect(frozen).toHaveCount(0)
+  await trigger.click()
+  await expect(frozen.getByRole('listitem')).toHaveText([
+    `${entries[0].name} · Время · План: 30 сек`,
+    `${entries[1].name} · Отметка`,
+    `${entries[0].name} · Время · План: 12 сек`,
+  ])
+  await expect(current.getByRole('listitem')).toHaveText([
+    `${renamed} · 12 сек`,entries[1].name,`${renamed} · 30 сек`,
+  ])
+  await expect(card.getByRole('button',{name:'Добавить минуты',exact:true})).toBeVisible()
+  await date.fill(other)
+  await expect(card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})).toBeVisible()
+  await expect(trigger).toHaveCount(0)
+  await date.fill(day)
+  await trigger.click()
+  await expect(frozen.getByRole('listitem')).toHaveCount(3)
+  expect(writes).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

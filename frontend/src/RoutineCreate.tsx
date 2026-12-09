@@ -216,7 +216,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
         <RoutineDetails name={row.name} routineId={row.id} day={day} refreshVersion={refreshVersion}
           csrfToken={csrfToken} onCompletionChanged={onCompletionChanged}>
-          <ol aria-label="Состав комплекса">{row.items.map((item, i) =>
+          <p className="muted">Текущий состав комплекса</p>
+          <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
           <RoutineOrder row={row} byId={byId} csrfToken={csrfToken} active={editing === row.id}
             unavailable={open || (editing !== null && editing !== row.id)}
