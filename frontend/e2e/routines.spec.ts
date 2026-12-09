@@ -761,3 +761,92 @@ test('refreshes the failed habit catalog from the selected day without writing a
   await expect(page.getByLabel('День по Москве:')).toHaveValue(today)
   expect(writes).toEqual([])
 })
+
+test('links only the confirmed habit, replays a lost response and removes only its own mark', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Явное сохранение связи')
+  const today=(await (await page.request.get('/api/habits/marks')).json()).day as string
+  const yesterday=new Date(Date.parse(today)-86_400_000).toISOString().slice(0,10)
+  const habitName='Одинаковое название '+info.project.name
+  async function add(description:string) {
+    const response=await page.request.post('/api/habits',{headers,data:{
+      operation_id:crypto.randomUUID(),name:habitName,description,kind:'check',
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const manual=await add('Ручная')
+  const linked=await add('Для комплекса')
+  const attempts:unknown[]=[]
+  await page.route('**/api/activity/routine-completions',async route=>{
+    if(route.request().method()!=='POST')return route.continue()
+    attempts.push(route.request().postDataJSON())
+    const response=await route.fetch()
+    if(attempts.length===1) {
+      expect(response.status()).toBe(409)
+      return route.fulfill({response})
+    }
+    expect(response.ok()).toBe(true)
+    if(attempts.length===2)return route.abort('failed')
+    expect(await response.json()).toMatchObject({replayed:true})
+    return route.fulfill({response})
+  })
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  await expect(date).toHaveValue(today)
+  const card=page.getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const trigger=card.getByText('Привычки для связи с комплексом',{exact:true})
+  const picker=card.getByLabel('Доступная привычка')
+  const save=card.getByRole('button',{name:'Отметить комплекс и привычку',exact:true})
+  const routineRead=async (day=today)=>(await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)).json()
+  const ownMarks=async (day=today)=>{
+    const data=await (await page.request.get(`/api/habits/marks?day=${day}`)).json()
+    return data.marks.filter((mark:{habit_id:string})=>[manual,linked].includes(mark.habit_id))
+      .map((mark:{habit_id:string;status:string})=>[mark.habit_id,mark.status]).sort()
+  }
+  await trigger.click()
+  await expect(save).toBeDisabled()
+  await picker.selectOption(manual)
+  expect(attempts).toEqual([])
+  expect((await page.request.post(`/api/habits/${manual}/marks`,{headers,data:{
+    operation_id:crypto.randomUUID(),day:today,status:'not_done',expected_revision:0,
+  }})).ok()).toBe(true)
+  await save.click()
+  await expect(card.getByRole('alert')).toHaveText('У этой привычки уже есть отметка. Она не изменена.')
+  expect((await routineRead()).completion).toBeNull()
+  expect(await ownMarks()).toEqual([[manual,'not_done']])
+  await trigger.click()
+  await expect(picker.locator(`option[value="${manual}"]`)).toHaveCount(0)
+  await picker.selectOption(linked)
+  expect(attempts).toHaveLength(1)
+  await save.click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить отметку')
+  await date.fill(yesterday)
+  const retry=card.getByRole('button',{name:`Повторить отметку комплекса и привычки за ${today}`,exact:true})
+  await retry.click()
+  await expect(card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})).toBeEnabled()
+  await expect(date).toHaveValue(yesterday)
+  expect(await ownMarks(yesterday)).toEqual([])
+  expect((await routineRead(yesterday)).completion).toBeNull()
+  expect(attempts).toEqual([
+    {operation_id:expect.any(String),routine_id:id,day:today,habit_id:manual},
+    {operation_id:expect.any(String),routine_id:id,day:today,habit_id:linked},
+    attempts[1],
+  ])
+  expect((await routineRead()).completion).toMatchObject({habit_id:linked,revision:1})
+  expect(await ownMarks()).toEqual([[manual,'not_done'],[linked,'done']].sort())
+  await date.fill(today)
+  const habits=page.getByRole('list',{name:'Список привычек на день'})
+  const habit=(description:string)=>habits.getByRole('listitem')
+    .filter({has:page.getByText(habitName,{exact:true})})
+    .filter({has:page.getByText(description,{exact:true})}).getByRole('status')
+  await expect(habit('Для комплекса')).toHaveText('Выполнено')
+  const remove=card.getByRole('button',{name:'Снять отметку комплекса',exact:true})
+  await remove.click()
+  await card.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(habit('Для комплекса')).toHaveText('Нет записи')
+  await expect(habit('Ручная')).toHaveText('Не выполнено')
+  expect(await ownMarks()).toEqual([[manual,'not_done']])
+  expect((await routineRead()).completion).toBeNull()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

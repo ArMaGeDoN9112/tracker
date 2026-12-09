@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { privateFetch } from './access'
 
-type MarkInput = { operation_id: string; routine_id: string; day: string }
+type MarkInput = { operation_id: string; routine_id: string; day: string; habit_id?: string }
 type CancelInput = { operation_id: string; completion_id: string; expected_revision: number }
 type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
@@ -52,8 +52,12 @@ export type RoutineHabitChoices =
   | {state: 'loading' | 'error'}
   | {state: 'ready'; options: {id: string; label: string}[]}
 
-function RoutineHabitPicker({choices}: {choices: RoutineHabitChoices}) {
+function RoutineHabitPicker({choices, onSave}: {
+  choices: RoutineHabitChoices
+  onSave: (habitId: string) => void
+}) {
   const [picked, setPicked] = useState('')
+  const selected = choices.state === 'ready' && choices.options.some(item => item.id === picked) ? picked : ''
   return <details onToggle={event => {
     if (!event.currentTarget.open) setPicked('')
   }}>
@@ -61,14 +65,19 @@ function RoutineHabitPicker({choices}: {choices: RoutineHabitChoices}) {
     {choices.state === 'error' ? <p>Не удалось загрузить доступные привычки. Обновите день, чтобы повторить.</p>
       : choices.state !== 'ready' ? <p>Проверяем привычки за выбранный день…</p>
       : choices.options.length === 0 ? <p>Нет доступных привычек с отметкой за выбранный день.</p>
-      : <label>Доступная привычка
-        <select style={{maxWidth: '100%'}} value={choices.options.some(item => item.id === picked) ? picked : ''}
-          onChange={event => setPicked(event.currentTarget.value)}>
-          <option value="">Не выбрана</option>
-          {choices.options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
-      </label>}
-    <p className="muted">Выбор пока не сохраняется. Быстрая отметка не связывает привычку.</p>
+      : <form onSubmit={event => {
+        event.preventDefault()
+        if (selected) onSave(selected)
+      }}>
+        <label>Доступная привычка
+          <select style={{maxWidth: '100%'}} value={selected} onChange={event => setPicked(event.currentTarget.value)}>
+            <option value="">Не выбрана</option>
+            {choices.options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="secondary" disabled={!selected}>Отметить комплекс и привычку</button>
+      </form>}
+    <p className="muted">Быстрая отметка не связывает привычку.</p>
   </details>
 }
 type MinutesDraft = { key: string; value: string }
@@ -183,6 +192,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     let refreshHabits = false
     const cancel = input.action === 'cancel_routine_completion'
     const minutes = input.action === 'update_routine_completion_minutes'
+    const linked = input.action === 'complete_routine' && input.body.habit_id !== undefined
     const endpoint = minutes ? `${completionPath}/${encodeURIComponent(input.completionId)}/minutes`
       : cancel ? `${completionPath}/cancel` : completionPath
     try {
@@ -201,12 +211,20 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           || (input.action !== 'complete_routine' && (receipt.result_id !== (
             input.action === 'cancel_routine_completion' ? input.body.completion_id : input.completionId)
             || receipt.revision !== input.body.expected_revision + 1))) throw new Error()
-        refreshHabits = cancel
+        refreshHabits = cancel || linked
       } else if (response.status === 409 || ((cancel || minutes) && response.status === 404)) {
         const conflict = await response.json()
         if (cancel || minutes) {
           refreshHabits = true
           setError({day: input.day, text: 'Отметка уже изменилась. Проверьте обновлённое состояние.'})
+        } else if (linked) {
+          refreshHabits = true
+          const text = conflict?.code === 'routine_habit_day_occupied'
+            ? 'У этой привычки уже есть отметка. Она не изменена.'
+            : conflict?.code === 'routine_already_completed'
+              ? 'Комплекс уже отмечен. Выбранная привычка не изменена.'
+              : 'Связанная отметка не сохранена. Проверьте обновлённое состояние.'
+          setError({day: input.day, text})
         } else if (conflict?.code !== 'routine_already_completed') {
           setError({day: input.day, text: 'Не удалось сохранить отметку. Проверьте обновлённое состояние.'})
         }
@@ -256,7 +274,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   }}><summary>{name}</summary>
     {day && <div>
       {saving ? <p role="status">
-        {labels[saving.action].saving}
+        {saving.action === 'complete_routine' && saving.body.habit_id
+          ? 'Сохраняем отметку комплекса и привычки' : labels[saving.action].saving}
         {saving.day !== day ? ` за ${saving.day}` : ''}…
       </p> : !pending && <>
         {!current && <p role="status">Загружаем отметку комплекса…</p>}
@@ -277,7 +296,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       {(pending || error?.day === day) && error && <p role="alert" className="error">{error.text}</p>}
       {pending
         ? <button type="button" disabled={saving !== null} onClick={() => void send(pending)}>
-          {labels[pending.action].retry}
+          {pending.action === 'complete_routine' && pending.body.habit_id
+            ? 'Повторить отметку комплекса и привычки' : labels[pending.action].retry}
           {pending.day !== day ? ` за ${pending.day}` : ''}
         </button>
         : !saving && (current?.state === 'empty'
@@ -286,7 +306,10 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
               action: 'complete_routine', day,
               body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
             })}>Отметить выполнение комплекса</button>
-            <RoutineHabitPicker key={day} choices={habitChoices} />
+            <RoutineHabitPicker key={day} choices={habitChoices} onSave={habit_id => void send({
+              action: 'complete_routine', day,
+              body: {operation_id: crypto.randomUUID(), routine_id: routineId, day, habit_id},
+            })} />
           </>
           : current?.state === 'marked' && <>
             <button type="button" ref={editButton} className="secondary" hidden={confirming || editing}
