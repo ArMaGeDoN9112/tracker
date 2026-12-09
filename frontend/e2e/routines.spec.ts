@@ -315,3 +315,111 @@ test('reads an existing mark when another client completes the same routine firs
   const current = await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)
   expect(await current.json()).toMatchObject({completion:{id:idFromOtherClient,minutes:12}})
 })
+
+test('confirms removal of one linked routine mark without changing the neighbor or same-name manual habit', async ({page}, testInfo) => {
+  const {name,id,headers} = await seedRoutineOrder(page,testInfo.project.name,'Подтверждённое снятие')
+  const date = page.getByLabel('День по Москве:')
+  const today = (await (await page.request.get('/api/habits/marks')).json()).day as string
+  const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0,10)
+  const linkedName = `Связь комплекса ${testInfo.project.name}`
+  const createHabit = async (label: string) => {
+    const response = await page.request.post('/api/habits',{headers,data:{
+      operation_id:crypto.randomUUID(),name:label,kind:'check',
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const linked = await createHabit(linkedName)
+  const manual = await createHabit(name)
+  const manualMark = await page.request.post(`/api/habits/${manual}/marks`,{headers,data:{
+    operation_id:crypto.randomUUID(),day:today,status:'not_done',expected_revision:0,
+  }})
+  expect(manualMark.ok()).toBe(true)
+  const complete = async (day: string, habit_id?: string) => {
+    const response = await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,habit_id,
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const otherId = await complete(yesterday)
+  const originalId = await complete(today,linked)
+  await page.reload()
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  const habits = page.getByRole('list',{name:'Список привычек на день'})
+  const habitStatus = (label: string) => habits.getByRole('listitem')
+    .filter({has:page.getByText(label,{exact:true})}).getByRole('status')
+  await card.getByText(name,{exact:true}).click()
+  const remove = card.getByRole('button',{name:'Снять отметку комплекса',exact:true})
+  const confirm = card.getByRole('button',{name:'Подтвердить снятие',exact:true})
+  const keep = card.getByRole('button',{name:'Оставить отметку',exact:true})
+  await expect(habitStatus(linkedName)).toHaveText('Выполнено')
+  await expect(habitStatus(name)).toHaveText('Не выполнено')
+  const attempts: unknown[] = []
+  await page.route('**/api/activity/routine-completions/cancel',async route => {
+    attempts.push(route.request().postDataJSON())
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    if (attempts.length === 1) await route.abort('failed')
+    else {
+      expect(await response.json()).toMatchObject({result_id:originalId,replayed:true})
+      await route.fulfill({response})
+    }
+  })
+  await remove.click()
+  await expect(keep).toBeFocused()
+  await keep.click()
+  await expect(remove).toBeFocused()
+  expect(attempts).toEqual([])
+  await remove.click()
+  await date.fill(yesterday)
+  await expect(confirm).toHaveCount(0)
+  await expect(remove).toBeEnabled()
+  await date.fill(today)
+  await expect(remove).toBeEnabled()
+  await remove.click()
+  await confirm.click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить снятие')
+  await card.getByRole('button',{name:'Повторить снятие отметки комплекса',exact:true}).click()
+  await expect(card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})).toBeEnabled()
+  await expect(habitStatus(linkedName)).toHaveText('Нет записи')
+  await expect(habitStatus(name)).toHaveText('Не выполнено')
+  expect(attempts).toEqual([
+    {operation_id:expect.any(String),completion_id:originalId,expected_revision:1}, attempts[0],
+  ])
+  const other = await page.request.get(`/api/activity/routines/${id}/completion?day=${yesterday}`)
+  expect(await other.json()).toMatchObject({completion:{id:otherId}})
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('a stale removal confirmation does not cancel a replacement completion', async ({page}, testInfo) => {
+  const {name,id,headers} = await seedRoutineOrder(page,testInfo.project.name,'Замена отметки')
+  const day = '2008-07-26'
+  const date = page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const complete = async () => {
+    const response = await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,minutes:12,
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const original = await complete()
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const remove = card.getByRole('button',{name:'Снять отметку комплекса',exact:true})
+  await remove.click()
+  const other = await page.request.post('/api/activity/routine-completions/cancel',{headers,data:{
+    operation_id:crypto.randomUUID(),completion_id:original,expected_revision:1,
+  }})
+  expect(other.ok()).toBe(true)
+  const replacement = await complete()
+  await card.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(card.getByRole('alert')).toContainText('Отметка уже изменилась')
+  await expect(card.getByRole('status')).toHaveText('Комплекс выполнен')
+  await expect(remove).toBeEnabled()
+  const read = await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)
+  expect(await read.json()).toMatchObject({completion:{id:replacement,minutes:12}})
+})

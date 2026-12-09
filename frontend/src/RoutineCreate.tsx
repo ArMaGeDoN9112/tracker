@@ -35,7 +35,8 @@ function unit(kind: Exercise['kind']) {
   return kind === 'time' ? 'сек' : kind === 'repetitions' ? 'повт.' : null
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken }: {
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionRemoved }: {
+  onCompletionRemoved: () => void
   day: string
   refreshVersion: number
   exercises: readonly Exercise[] | null
@@ -213,7 +214,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken }: {
     </>}
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
-        <RoutineDetails name={row.name} routineId={row.id} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken}>
+        <RoutineDetails name={row.name} routineId={row.id} day={day} refreshVersion={refreshVersion}
+          csrfToken={csrfToken} onCompletionRemoved={onCompletionRemoved}>
           <ol aria-label="Состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
           <RoutineOrder row={row} byId={byId} csrfToken={csrfToken} active={editing === row.id}

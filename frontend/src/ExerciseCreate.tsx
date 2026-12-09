@@ -27,9 +27,14 @@ function isExerciseCard(row: unknown): row is ExerciseCard {
     && Number.isSafeInteger(row.revision) && row.revision >= 1
 }
 
-type ActivityDay = { day: string; refreshVersion: number; csrfToken: () => Promise<string> }
+type ActivityDay = {
+  day: string
+  refreshVersion: number
+  csrfToken: () => Promise<string>
+  onCompletionRemoved: () => void
+}
 
-function ExerciseCatalog({ version, day, refreshVersion, csrfToken }: ActivityDay & { version: number }) {
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionRemoved }: ActivityDay & { version: number }) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -177,11 +182,11 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken }: ActivityDa
       </ul>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
-      day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} />
+      day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionRemoved={onCompletionRemoved} />
   </>
 }
 
-export function ExerciseCreate({ day, refreshVersion, csrfToken }: ActivityDay) {
+export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionRemoved }: ActivityDay) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ExerciseKind>('repetitions')
@@ -282,6 +287,7 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken }: ActivityDay) 
         ? 'Повторить сохранение упражнения' : 'Сохранить упражнение'}</button>
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
-    <ExerciseCatalog version={catalogVersion} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} />
+    <ExerciseCatalog version={catalogVersion} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken}
+      onCompletionRemoved={onCompletionRemoved} />
   </section>
 }
