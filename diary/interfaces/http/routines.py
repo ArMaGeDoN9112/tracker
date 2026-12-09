@@ -2,7 +2,10 @@ from typing import Callable
 
 from fastapi import FastAPI
 
-from diary.application.routines import CompleteRoutine, CreateRoutine, ListRoutines, RoutineCompletionInput, RoutineInput
+from diary.application.routines import (
+    CancelRoutineCompletion, CancelRoutineCompletionInput, CompleteRoutine, CreateRoutine, ListRoutines,
+    RoutineCompletionInput, RoutineInput,
+)
 from diary.domain.routines import RoutineDefinition, RoutineRecord
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
 
@@ -20,7 +23,7 @@ def routine_output(record: RoutineRecord) -> RoutineOutput:
 
 def register_routines(
     app: FastAPI, create: CreateRoutine, list_routines: ListRoutines,
-    complete: CompleteRoutine, clock: Callable[[], int],
+    complete: CompleteRoutine, cancel: CancelRoutineCompletion, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/activity/routines", response_model=list[RoutineOutput])
     def read_routines() -> list[RoutineOutput]:
@@ -35,4 +38,9 @@ def register_routines(
     @app.post("/api/activity/routine-completions", response_model=ReceiptOutput)
     def complete_routine(payload: RoutineCompletionInput) -> ReceiptOutput:
         result = complete.execute(payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.post("/api/activity/routine-completions/cancel", response_model=ReceiptOutput)
+    def cancel_routine_completion(payload: CancelRoutineCompletionInput) -> ReceiptOutput:
+        result = cancel.execute(payload)
         return receipt_output(result.receipt, result.replayed, clock())

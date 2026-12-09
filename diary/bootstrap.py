@@ -253,7 +253,7 @@ def register_exercises_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_routines_http(app: FastAPI, engine: Engine) -> None:
-    from diary.application.routines import CompleteRoutine, CreateRoutine, ListRoutines
+    from diary.application.routines import CancelRoutineCompletion, CompleteRoutine, CreateRoutine, ListRoutines
     from diary.infrastructure.routines import routine_uow
     from diary.interfaces.http.routines import register_routines
 
@@ -263,5 +263,6 @@ def register_routines_http(app: FastAPI, engine: Engine) -> None:
     register_routines(
         app, CreateRoutine(lambda: routine_uow(engine, write=True), now_ms, new_id),
         ListRoutines(lambda: routine_uow(engine)),
-        CompleteRoutine(lambda: routine_uow(engine, write=True), now_ms, new_id), now_ms,
+        CompleteRoutine(lambda: routine_uow(engine, write=True), now_ms, new_id),
+        CancelRoutineCompletion(lambda: routine_uow(engine, write=True), now_ms), now_ms,
     )

@@ -5,10 +5,10 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
-from diary.application.errors import ApplicationError, NotFound
+from diary.application.errors import ApplicationError, NotFound, RevisionConflict
 from diary.application.habits import HabitStore, InvalidHabitValue, MarkDay, moscow_day, require_active_day
 from diary.application.operations import (
-    OperationAction, OperationInput, ReceiptResult, ReceiptStore, replay_receipt, save_receipt,
+    OperationAction, OperationInput, ReceiptResult, ReceiptStore, RevisionInput, replay_receipt, save_receipt,
 )
 from diary.domain.exercises import ExerciseKind
 from diary.domain.habits import HabitKind
@@ -23,6 +23,8 @@ class RoutineStore(Protocol):
     def all(self) -> list[RoutineRecord]: ...
     def snapshot(self, routine_id: str) -> RoutineSnapshot | None: ...
     def has_completion(self, routine_id: str, day: date) -> bool: ...
+    def active_completion_revision(self, completion_id: str) -> int | None: ...
+    def cancel_completion(self, completion_id: str, now: int, revision: int) -> None: ...
     def add_completion(self, completion: RoutineCompletion) -> None: ...
     def add(self, routine: RoutineRecord) -> None: ...
     def exercise_kinds(self, ids: set[str]) -> dict[str, ExerciseKind]: ...
@@ -169,5 +171,39 @@ class CompleteRoutine:
                                            habit_id=payload.habit_id, snapshot=snapshot, created_at=now)
             uow.routines.add_completion(completion)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized, completion.id, 1, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+class CancelRoutineCompletionInput(RevisionInput):
+    completion_id: str = Field(json_schema_extra={"format": "uuid"})
+
+    @field_validator("completion_id")
+    @classmethod
+    def normalize_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+
+@dataclass
+class CancelRoutineCompletion:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, payload: CancelRoutineCompletionInput) -> ReceiptResult:
+        action = OperationAction.CANCEL_ROUTINE_COMPLETION
+        normalized = payload.model_dump(mode="json", exclude={"operation_id"})
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            revision = uow.routines.active_completion_revision(payload.completion_id)
+            if revision is None:
+                raise NotFound("Действующая отметка комплекса не найдена.")
+            if revision != payload.expected_revision:
+                raise RevisionConflict("Обновите день, чтобы получить текущую редакцию отметки.")
+            now = self.clock()
+            uow.routines.cancel_completion(payload.completion_id, now, revision + 1)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
+                                   payload.completion_id, revision + 1, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

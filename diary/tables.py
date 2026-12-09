@@ -174,4 +174,5 @@ routine_completion = table(
     "routine_completion",
     column("id", Text), column("routine_id", Text), column("day", Text),
     column("minutes", Integer), column("habit_id", Text), column("snapshot", Text), column("created_at", BigInteger),
+    column("cancelled_at", BigInteger), column("revision", Integer),
 )

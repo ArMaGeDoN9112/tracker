@@ -146,6 +146,14 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     linked_habit = linked_habit_response.json()["result_id"]
     completion = {"operation_id": str(uuid4()), "day": marks_day, "minutes": 9,
                   "routine_id": definition.json()["result_id"], "habit_id": linked_habit}
+    mistake = completion | {"operation_id": str(uuid4())}
+    accepted_mistake = client.post(completion_url, json=mistake)
+    assert accepted_mistake.status_code == 200
+    cancel_url = f"{completion_url}/cancel"
+    cancel = {"operation_id": str(uuid4()), "completion_id": accepted_mistake.json()["result_id"],
+              "expected_revision": 1}
+    cancelled = client.post(cancel_url, json=cancel)
+    assert cancelled.status_code == 200
     accepted_completion = client.post(completion_url, json=completion)
     assert accepted_completion.status_code == 200
     expected = client.get("/api/export").json()
@@ -208,6 +216,9 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         completion_replay = restored.post(completion_url, json=completion)
         assert completion_replay.status_code == 200
         assert completion_replay.json() == accepted_completion.json() | {"replayed": True}
+        assert restored.post(cancel_url, json=cancel).json() == cancelled.json() | {"replayed": True}
+        assert restored.post(completion_url, json=mistake).json() == accepted_mistake.json() | {"replayed": True}
+        assert restored.get(f"/api/habits/marks?day={marks_day}").json() == expected_marks
         routine_replay = restored.post(routine_url, json=routine)
         assert routine_replay.status_code == 200 and routine_replay.json()["replayed"] is True
         exercise_replay = restored.post(exercise_url, json=exercise)
@@ -254,7 +265,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "031_routine_habit_link"
+    assert manifest["schema_version"] == "032_routine_completion_cancel"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

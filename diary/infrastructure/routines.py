@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
@@ -64,6 +64,7 @@ class SqliteRoutines:
     def has_completion(self, routine_id: str, day: date) -> bool:
         statement = select(routine_completion.c.id).where(
             routine_completion.c.routine_id == routine_id, routine_completion.c.day == day.isoformat(),
+            routine_completion.c.cancelled_at.is_(None),
         )
         return self.connection.execute(statement).scalar_one_or_none() is not None
 
@@ -74,8 +75,21 @@ class SqliteRoutines:
             created_at=completion.created_at,
         ))
 
+    def active_completion_revision(self, completion_id: str) -> int | None:
+        statement = select(routine_completion.c.revision).where(
+            routine_completion.c.id == completion_id, routine_completion.c.cancelled_at.is_(None),
+        )
+        return self.connection.execute(statement).scalar_one_or_none()
+
+    def cancel_completion(self, completion_id: str, now: int, revision: int) -> None:
+        self.connection.execute(update(routine_completion).where(routine_completion.c.id == completion_id).values(
+            cancelled_at=now, revision=revision,
+        ))
+
     def completions(self) -> list[RoutineCompletion]:
-        rows = self.connection.execute(select(routine_completion).order_by(
+        rows = self.connection.execute(select(routine_completion).where(
+            routine_completion.c.cancelled_at.is_(None),
+        ).order_by(
             routine_completion.c.day, routine_completion.c.routine_id,
         ))
         return [

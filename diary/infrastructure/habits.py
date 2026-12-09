@@ -72,7 +72,10 @@ class SqliteHabits:
         query = select(
             routine_completion.c.id, routine_completion.c.habit_id, routine_completion.c.day,
             routine_completion.c.created_at.label("updated_at"),
-        ).where(routine_completion.c.day == day.isoformat(), routine_completion.c.habit_id.is_not(None))
+        ).where(
+            routine_completion.c.day == day.isoformat(), routine_completion.c.habit_id.is_not(None),
+            routine_completion.c.cancelled_at.is_(None),
+        )
         return [
             HabitMark(id=row.id, habit_id=row.habit_id, day=date.fromisoformat(row.day), status=done,
                       revision=1, updated_at=row.updated_at)
@@ -82,6 +85,7 @@ class SqliteHabits:
     def has_linked_mark(self, habit_id: str, day: date) -> bool:
         query = select(routine_completion.c.id).where(
             routine_completion.c.habit_id == habit_id, routine_completion.c.day == day.isoformat(),
+            routine_completion.c.cancelled_at.is_(None),
         )
         return self.connection.execute(query).scalar_one_or_none() is not None
 
@@ -125,6 +129,7 @@ class SqliteHabits:
         ).where(
             routine_completion.c.habit_id.is_not(None),
             routine_completion.c.day.between(start.isoformat(), end.isoformat()),
+            routine_completion.c.cancelled_at.is_(None),
         )
         return [MarkedHabitDay.model_validate(row) for row in self.connection.execute(union_all(query, linked)).mappings()]
 
