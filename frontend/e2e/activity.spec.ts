@@ -136,14 +136,17 @@ test('creates all three kinds of exercise, cancels a draft, and leaves the day u
   await exercises.getByRole('button', { name: 'Отмена', exact: true }).click()
   await expect(add).toBeFocused()
   expect(await list()).toEqual(before)
-  for (const mode of ['repetitions', 'time', 'check']) {
+  for (const mode of ['repetitions', 'time', 'check'] as const) {
     await add.click()
     await expect(name).toHaveValue('')
     await expect(kind).toHaveValue('repetitions')
     await name.fill(`   ${title} ${mode}   `)
     await kind.selectOption(mode)
     await save.click()
-    await expect(exercises.getByRole('status')).toHaveText('Упражнение добавлено.')
+    await expect(exercises.getByText('Упражнение добавлено.', { exact: true })).toBeVisible()
+    const row = exercises.getByRole('list', { name: 'Сохранённые упражнения' })
+      .getByRole('listitem').filter({ has: page.getByText(`${title} ${mode}`, { exact: true }) })
+    await expect(row).toContainText({ repetitions: 'Повторения', time: 'Время', check: 'Отметка' }[mode])
   }
   expect((await list()).filter(row => row.name.startsWith(title)).map(row => [row.name, row.kind])).toEqual(
     ['repetitions', 'time', 'check'].map(mode => [`${title} ${mode}`, mode]),
@@ -180,11 +183,42 @@ test('replays an exercise save with the same operation after the server saves bu
   await expect(date).toBeEnabled()
   await date.fill('2008-02-29')
   await exercises.getByRole('button', { name: 'Повторить сохранение упражнения' }).click()
-  await expect(exercises.getByRole('status')).toHaveText('Упражнение добавлено.')
+  await expect(exercises.getByText('Упражнение добавлено.', { exact: true })).toBeVisible()
   expect(attempts).toEqual([expect.objectContaining({ name: title, kind: 'check' }), attempts[0]])
   const count = await page.evaluate(async name => {
     const rows: { name: string }[] = await (await fetch('/api/activity/exercises')).json()
     return rows.filter(row => row.name === name).length
   }, title)
   expect(count).toBe(1)
+  await expect(exercises.getByRole('list', { name: 'Сохранённые упражнения' })
+    .getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })).toHaveCount(1)
+})
+
+test('exercise catalog distinguishes loading, failure and empty; retry only reads', async ({ page }) => {
+  let release!: () => void
+  const allowed = new Promise<void>(resolve => { release = resolve })
+  const requests: string[] = []
+  await page.route(/\/api\/activity\/exercises$/, async route => {
+    requests.push(route.request().method())
+    if (requests.length === 1) {
+      await allowed
+      return route.fulfill({ status: 503 })
+    }
+    return route.fulfill({ json: [] })
+  })
+  const { date } = await openHabits(page)
+  const catalog = page.getByRole('region', { name: 'Каталог упражнений', exact: true })
+  try {
+    await expect(catalog.getByRole('status')).toHaveText('Загружаем упражнения…')
+    await expect(catalog.getByText('Упражнений пока нет.')).toHaveCount(0)
+  } finally { release() }
+  await expect(catalog.getByRole('alert')).toHaveText('Не удалось загрузить каталог упражнений.')
+  await expect(catalog.getByRole('list')).toHaveCount(0)
+  await expect(date).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Добавить упражнение' })).toBeEnabled()
+  await catalog.getByRole('button', { name: 'Повторить загрузку упражнений' }).click()
+  await expect(catalog.getByRole('status')).toHaveText('Упражнений пока нет.')
+  await expect(catalog.getByRole('heading', { name: 'Каталог упражнений' })).toBeFocused()
+  await expect(catalog.getByRole('alert')).toHaveCount(0)
+  expect(requests).toEqual(['GET', 'GET'])
 })

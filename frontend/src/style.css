@@ -738,3 +738,10 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 
 .exercise-create form:not([hidden]) { display:grid; gap:6px; margin-top:8px; }
 .exercise-create p { margin:8px 0 0; overflow-wrap:anywhere; }
+.exercise-catalog { margin-top:12px; }
+.exercise-catalog h4 { margin:0; }
+.exercise-catalog button { min-height:44px; margin-top:8px; }
+.exercise-catalog ul { list-style:none; margin:4px 0 0; padding:0; }
+.exercise-catalog li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; padding:8px 0; border-top:1px solid var(--border); }
+.exercise-catalog li strong { min-width:0; overflow-wrap:anywhere; }
+.exercise-catalog li span { flex-shrink:0; }
