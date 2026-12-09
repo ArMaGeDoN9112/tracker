@@ -837,3 +837,42 @@ test('expands period pages by book, independently of daily totals and catalogue 
   await summary.getByText('Чтение по дням', { exact: true }).click()
   await expect(summary.getByRole('list', { name: 'Дни чтения' }).getByRole('listitem')).toHaveCount(30)
 })
+
+test('ranks period books by descending pages and keeps ties and daily totals stable', async ({page},info) => {
+  await openBooks(page)
+  const first=await newBook(page)
+  const second=await newBook(page)
+  const third=await newBook(page)
+  const month=info.project.name==='phone'?'04':'02'
+  const earlier=`1996-${month}-03`
+  const day=`1996-${month}-20`
+  const date=page.getByLabel('День чтения по Москве',{exact:true})
+  const ids=new Map<string,string>()
+  for (const [when,book,count] of [[earlier,first,'19'],[day,first,'4'],[day,second,'7'],[day,third,'7']]) {
+    await date.fill(when)
+    const [id]=await bookPicker(page).selectOption({label:book})
+    ids.set(book,id)
+    await pages(page).fill(count)
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${count} стр.`,{exact:true})).toBeVisible()
+  }
+  await expect(page.getByText('За день: 18 стр.',{exact:true})).toBeVisible()
+  const linked=[second,third].sort((a,b)=>ids.get(a)! < ids.get(b)! ? -1 : 1)
+  const equal=linked.map(book=>`${book}: 7 стр.`)
+  await page.getByRole('link',{name:'Привычки',exact:true}).click()
+  const summary=page.getByRole('region',{name:'Сводка чтения',exact:true})
+  await summary.getByRole('button',{name:'Сводка чтения',exact:true}).click()
+  await summary.getByRole('button',{name:'Итоги по книгам',exact:true}).click()
+  const rows=summary.getByRole('list',{name:'Страницы по книгам за период'}).getByRole('listitem')
+  await expect(rows).toHaveText([...equal,`${first}: 4 стр.`])
+  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+  await expect(summary.getByText('Всего: 37 стр.',{exact:true})).toBeVisible()
+  await expect(rows).toHaveText([`${first}: 23 стр.`,...equal])
+  await summary.getByText('Чтение по дням',{exact:true}).click()
+  const dayRow=summary.getByRole('list',{name:'Дни чтения',exact:true}).getByRole('listitem')
+    .filter({has:page.getByRole('button',{name:`Открыть день чтения 20.${month}.1996`,exact:true})})
+  await expect(dayRow.getByText('18 стр.',{exact:true})).toBeVisible()
+  await summary.getByRole('button',{name:'7 дней',exact:true}).click()
+  await expect(rows).toHaveText([...equal,`${first}: 4 стр.`])
+  await expect(summary.getByText('Всего: 18 стр.',{exact:true})).toBeVisible()
+})

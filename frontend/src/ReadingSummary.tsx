@@ -47,8 +47,10 @@ function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
       setAttempt(value => value + 1)
     }}>Повторить загрузку названий книг</button>
   </>
+  // Sort a copy; equal totals retain the API’s stable order.
+  const ordered = [...totals].sort((a, b) => b.pages - a.pages)
   return <ul className="habit-summary-list reading-book-totals" aria-label="Страницы по книгам за период">
-    {totals.map(total => {
+    {ordered.map(total => {
       const book = labels.books.get(total.book_id)
       return <li key={total.book_id}>
         {book ? `${book.title} · ${book.author}` : 'Название книги недоступно'}: {pages(total.pages)} стр.
