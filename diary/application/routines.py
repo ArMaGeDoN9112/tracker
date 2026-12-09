@@ -6,7 +6,7 @@ from diary.application.operations import (
     OperationAction, OperationInput, ReceiptResult, ReceiptStore, replay_receipt, save_receipt,
 )
 from diary.domain.exercises import ExerciseKind
-from diary.domain.routines import RoutineDefinition, RoutineRecord
+from diary.domain.routines import RoutineDefinition, RoutineRecord, RoutineSnapshot
 
 
 class RoutineInput(RoutineDefinition, OperationInput):
@@ -15,6 +15,7 @@ class RoutineInput(RoutineDefinition, OperationInput):
 
 class RoutineStore(Protocol):
     def all(self) -> list[RoutineRecord]: ...
+    def snapshot(self, routine_id: str) -> RoutineSnapshot | None: ...
     def add(self, routine: RoutineRecord) -> None: ...
     def exercise_kinds(self, ids: set[str]) -> dict[str, ExerciseKind]: ...
 

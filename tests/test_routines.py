@@ -122,3 +122,54 @@ def test_routine_migration_preserves_existing_exercises_and_receipts(tmp_path):
             "operation_id": str(uuid4()), "name": "Новый комплекс",
             "items": [{"exercise_id": saved.json()["result_id"], "planned_count": 12}],
         }).status_code == 200
+
+
+def test_snapshot_is_ordered_and_does_not_follow_catalog_renames(diary):
+    from pydantic import ValidationError
+
+    from diary.infrastructure.routines import routine_uow
+
+    client, database = diary
+    a = create_exercise(client, "time")["result_id"]
+    b = create_exercise(client, "check")["result_id"]
+    request = {
+        "operation_id": str(uuid4()), "name": "Утренняя зарядка", "items": [
+            {"exercise_id": a, "planned_count": 40},
+            {"exercise_id": b},
+            {"exercise_id": a, "planned_count": 20},
+        ],
+    }
+    created = client.post(URL, json=request)
+    assert created.status_code == 200
+    ident = created.json()["result_id"]
+    engine = database_engine(database)
+    try:
+        with routine_uow(engine) as uow:
+            snapshot = uow.routines.snapshot(ident)
+            assert uow.routines.snapshot(str(uuid4())) is None
+        assert snapshot is not None
+        assert snapshot.name == "Утренняя зарядка"
+        assert [(i.exercise_id, i.name, i.kind.value, i.planned_count) for i in snapshot.items] == [
+            (a, "Тестовое упражнение: time", "time", 40),
+            (b, "Тестовое упражнение: check", "check", None),
+            (a, "Тестовое упражнение: time", "time", 20),
+        ]
+        with pytest.raises(ValidationError, match="frozen_instance"):
+            setattr(snapshot.items[0], "name", "Не должно измениться")
+        with pytest.raises(ValidationError, match="frozen_instance"):
+            setattr(snapshot, "items", ())
+        raw = snapshot.model_dump_json()
+        renamed = client.put(f"{EXERCISES}/{a}/name", json={
+            "operation_id": str(uuid4()), "name": "Новое название", "expected_revision": 1,
+        })
+        assert renamed.status_code == 200
+        with routine_uow(engine) as uow:
+            newer = uow.routines.snapshot(ident)
+        assert newer is not None
+        assert [i.name for i in newer.items] == [
+            "Новое название", "Тестовое упражнение: check", "Новое название",
+        ]
+        assert snapshot.model_dump_json() == raw
+        assert type(snapshot).model_validate_json(raw) == snapshot
+    finally:
+        engine.dispose()

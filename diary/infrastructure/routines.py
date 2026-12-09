@@ -9,7 +9,7 @@ from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
-from diary.domain.routines import RoutineItem, RoutineRecord
+from diary.domain.routines import RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import exercise, routine, routine_item
 
@@ -34,6 +34,29 @@ class SqliteRoutines:
             RoutineRecord.model_validate(dict(row) | {"items": groups.get(row["id"], [])})
             for row in self.connection.execute(select(routine).order_by(routine.c.created_at, routine.c.id)).mappings()
         ]
+
+    def snapshot(self, routine_id: str) -> RoutineSnapshot | None:
+        statement = (
+            select(routine.c.name.label("routine_name"), exercise.c.id.label("exercise_id"),
+                   exercise.c.name.label("name"), exercise.c.kind, routine_item.c.planned_count)
+            .select_from(
+                routine.join(routine_item, routine.c.id == routine_item.c.routine_id)
+                .join(exercise, routine_item.c.exercise_id == exercise.c.id)
+            )
+            .where(routine.c.id == routine_id)
+            .order_by(routine_item.c.position)
+        )
+        rows = self.connection.execute(statement).all()
+        if not rows:
+            return None
+        return RoutineSnapshot(
+            routine_id=routine_id,
+            name=rows[0].routine_name,
+            items=tuple(RoutineSnapshotItem(
+                exercise_id=row.exercise_id, name=row.name, kind=ExerciseKind(row.kind),
+                planned_count=row.planned_count,
+            ) for row in rows),
+        )
 
     def add(self, record: RoutineRecord) -> None:
         self.connection.execute(insert(routine).values(record.model_dump(exclude={"items"})))

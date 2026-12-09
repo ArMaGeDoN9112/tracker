@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from diary.domain.exercises import ExerciseKind, ExerciseName
+
 
 class RoutineItem(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -24,3 +26,18 @@ class RoutineRecord(RoutineDefinition):
     id: str
     created_at: int
     revision: int = Field(default=1, ge=1)
+
+
+class RoutineSnapshotItem(RoutineItem):
+    model_config = ConfigDict(frozen=True)
+    name: ExerciseName
+    kind: ExerciseKind
+
+
+class RoutineSnapshot(BaseModel):
+    """Value copy of the definition, independent of later catalog edits."""
+
+    model_config = ConfigDict(frozen=True)
+    routine_id: str
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    items: tuple[RoutineSnapshotItem, ...] = Field(min_length=1, max_length=100)
