@@ -222,3 +222,75 @@ test('exercise catalog distinguishes loading, failure and empty; retry only read
   await expect(catalog.getByRole('alert')).toHaveCount(0)
   expect(requests).toEqual(['GET', 'GET'])
 })
+
+test('renames from the catalog without overwriting a newer title or duplicating a saved rename', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  const { date, card } = await openHabits(page)
+  await date.fill('2008-03-02')
+  const oldName = `До правки ${testInfo.project.name}`
+  const newerName = `Из другой вкладки ${testInfo.project.name}`
+  const newName = (testInfo.project.name === 'phone' ? 'Я' : 'Ж').repeat(120)
+  const exercises = page.getByRole('region', { name: 'Упражнения', exact: true })
+  const catalog = exercises.getByRole('region', { name: 'Каталог упражнений', exact: true })
+  const edit = catalog.getByRole('button', { name: `Переименовать: ${oldName}`, exact: true })
+
+  await exercises.getByRole('button', { name: 'Добавить упражнение' }).click()
+  await exercises.getByLabel('Название упражнения').fill(oldName)
+  await exercises.getByLabel('Способ учёта').selectOption('time')
+  await exercises.getByRole('button', { name: 'Сохранить упражнение', exact: true }).click()
+  await edit.click()
+  const input = catalog.getByLabel('Новое название')
+  const save = catalog.getByRole('button', { name: 'Сохранить название', exact: true })
+  await expect(input).toHaveValue(oldName)
+  await expect(input).toBeFocused()
+  await input.fill('Не сохранять')
+  await catalog.getByRole('button', { name: 'Отменить переименование' }).click()
+  await expect(edit).toBeVisible()
+  await edit.click()
+  await expect(input).toHaveValue(oldName)
+
+  const list = async () => await (await page.request.get('/api/activity/exercises')).json() as
+    { id: string; name: string; kind: string; revision: number }[]
+  const exercise = (await list()).find(row => row.name === oldName)!
+  expect(exercise).toBeDefined()
+  const path = `/api/activity/exercises/${exercise.id}/name`
+  const { csrf_token } = await (await page.request.get('/api/auth/csrf')).json()
+  const changed = await page.request.put(path, {
+    headers: { Origin: 'https://localhost:5173', 'X-CSRF-Token': csrf_token },
+    data: { operation_id: crypto.randomUUID(), expected_revision: 1, name: newerName },
+  })
+  expect(changed.ok()).toBe(true)
+
+  const attempts: unknown[] = []
+  await page.route(`**${path}`, async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length !== 2) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await input.fill(newName)
+  await save.click()
+  await expect(catalog.getByText(`Текущее название: ${newerName}`)).toBeVisible()
+  await expect(input).toHaveValue(newName)
+  await expect(save).toBeDisabled()
+  expect((await list()).find(row => row.id === exercise.id)?.name).toBe(newerName)
+  await catalog.getByRole('button', { name: 'Продолжить с текущей версией' }).click()
+  expect(attempts).toHaveLength(1)
+  await save.click()
+  await expect(catalog.getByRole('alert')).toHaveText('Не удалось подтвердить сохранение. Повторите тот же запрос.')
+  await expect(input).toBeDisabled()
+  await catalog.getByRole('button', { name: 'Повторить переименование' }).click()
+  await expect(catalog.getByText('Название упражнения изменено.')).toBeVisible()
+  expect(attempts).toEqual([
+    expect.objectContaining({ expected_revision: 1, name: newName }),
+    expect.objectContaining({ expected_revision: 2, name: newName }),
+    attempts[1],
+  ])
+  expect((await list()).find(row => row.id === exercise.id)).toMatchObject({
+    name: newName, kind: 'time', revision: 3,
+  })
+  await expect(catalog.getByRole('button', { name: `Переименовать: ${newName}`, exact: true })).toBeVisible()
+  await expect(date).toHaveValue('2008-03-02')
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

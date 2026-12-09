@@ -8,8 +8,9 @@ const kinds = [
 ] as const
 
 type ExerciseKind = typeof kinds[number][0]
-type ExerciseCard = { id: string; name: string; kind: ExerciseKind }
-type ExerciseWrite = Omit<ExerciseCard, 'id'> & { operation_id: string }
+type ExerciseCard = { id: string; name: string; kind: ExerciseKind; revision: number }
+type ExerciseWrite = Pick<ExerciseCard, 'name' | 'kind'> & { operation_id: string }
+type RenameWrite = { operation_id: string; expected_revision: number; name: string }
 type CatalogState = { state: 'loading' | 'error' } | { state: 'ready'; rows: ExerciseCard[] }
 
 function exerciseLabel(kind: unknown) {
@@ -21,12 +22,94 @@ function isExerciseCard(row: unknown): row is ExerciseCard {
     && 'id' in row && typeof row.id === 'string' && row.id !== ''
     && 'name' in row && typeof row.name === 'string'
     && 'kind' in row && exerciseLabel(row.kind) !== undefined
+    && 'revision' in row && typeof row.revision === 'number'
+    && Number.isSafeInteger(row.revision) && row.revision >= 1
 }
 
-function ExerciseCatalog({ version }: { version: number }) {
+function ExerciseCatalog({ version, csrfToken }: { version: number; csrfToken: () => Promise<string> }) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const busy = useRef(false)
+  const [editing, setEditing] = useState<ExerciseCard | null>(null)
+  const [draft, setDraft] = useState('')
+  const [pending, setPending] = useState<RenameWrite | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const latest = conflict && state.state === 'ready'
+    ? state.rows.find(row => row.id === editing?.id) : undefined
+
+  useEffect(() => {
+    if (editing) field.current?.focus()
+  }, [editing])
+
+  function refresh() {
+    setState({ state: 'loading' })
+    setAttempt(n => n + 1)
+  }
+
+  function closeEditor() {
+    setEditing(null)
+    setDraft('')
+    setConflict(false)
+    setError('')
+    heading.current?.focus()
+  }
+
+  async function rename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editing || conflict || busy.current) return
+    const name = draft.trim()
+    if (!pending && (!name || [...name].length > 120)) {
+      setError('Введите название от 1 до 120 символов.')
+      field.current?.focus()
+      return
+    }
+    const input = pending ?? { operation_id: crypto.randomUUID(), expected_revision: editing.revision, name }
+    busy.current = true
+    setSaving(true)
+    setError('')
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch(`/api/activity/exercises/${encodeURIComponent(editing.id)}/name`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(input),
+      })
+      if (response.ok) {
+        const receipt = await response.json()
+        if (receipt?.operation_id !== input.operation_id || receipt.action !== 'rename_exercise'
+          || receipt.result_id !== editing.id) throw new Error()
+        setPending(null)
+        setSaved(true)
+        closeEditor()
+        refresh()
+      } else if (response.status === 409) {
+        setPending(null)
+        setConflict(true)
+        setError('Не удалось сохранить название. Сверьте его с текущим названием в каталоге.')
+        refresh()
+      } else if (!pending && [400, 403, 404, 422].includes(response.status)) {
+        setError(response.status === 404 ? 'Упражнение или редактирование уже недоступно.'
+          : 'Название не сохранено. Проверьте данные и попробуйте ещё раз.')
+      } else {
+        throw new Error()
+      }
+    } catch {
+      const uncertain = sent || pending !== null
+      if (uncertain) setPending(input)
+      setError(uncertain ? 'Не удалось подтвердить сохранение. Повторите тот же запрос.'
+        : 'Не удалось подключиться. Попробуйте ещё раз.')
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,13 +136,41 @@ function ExerciseCatalog({ version }: { version: number }) {
       <p role="alert" className="error">Не удалось загрузить каталог упражнений.</p>
       <button type="button" className="secondary" onClick={() => {
         heading.current?.focus()
-        setAttempt(n => n + 1)
+        refresh()
       }}>Повторить загрузку упражнений</button>
     </>}
+    {saved && <p role="status">Название упражнения изменено.</p>}
+    {editing && <form onSubmit={rename} aria-label="Переименование упражнения">
+      <label htmlFor="exercise-rename">Новое название</label>
+      <input id="exercise-rename" ref={field} value={draft} disabled={saving || pending !== null}
+        onChange={event => setDraft(event.currentTarget.value)} />
+      {error && <p role="alert" className="error">{error}</p>}
+      {latest && <>
+        <p>Текущее название: <strong>{latest.name}</strong></p>
+        <button type="button" className="secondary" onClick={() => {
+          setEditing(latest)
+          setConflict(false)
+          setError('')
+          field.current?.focus()
+        }}>Продолжить с текущей версией</button>
+      </>}
+      {conflict && state.state === 'ready' && !latest && <p>Упражнение больше не найдено в каталоге.</p>}
+      <button type="submit" disabled={saving || conflict}>{saving ? 'Сохраняем…' : pending
+        ? 'Повторить переименование' : 'Сохранить название'}</button>
+      <button type="button" className="secondary" disabled={saving || pending !== null}
+        onClick={closeEditor}>Отменить переименование</button>
+    </form>}
     {state.state === 'ready' && (state.rows.length === 0
       ? <p className="muted" role="status">Упражнений пока нет.</p>
       : <ul aria-label="Сохранённые упражнения">
-        {state.rows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span></li>)}
+        {state.rows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span>
+          <button type="button" className="secondary" disabled={editing !== null}
+            aria-label={`Переименовать: ${row.name}`} onClick={() => {
+              setSaved(false)
+              setEditing(row)
+              setDraft(row.name)
+            }}>Переименовать</button>
+        </li>)}
       </ul>)}
   </section>
 }
@@ -165,6 +276,6 @@ export function ExerciseCreate({ csrfToken }: { csrfToken: () => Promise<string>
         ? 'Повторить сохранение упражнения' : 'Сохранить упражнение'}</button>
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
-    <ExerciseCatalog version={catalogVersion} />
+    <ExerciseCatalog version={catalogVersion} csrfToken={csrfToken} />
   </section>
 }
