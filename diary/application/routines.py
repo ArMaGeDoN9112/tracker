@@ -45,6 +45,8 @@ class RoutineStore(Protocol):
     def has_completion(self, routine_id: str, day: date) -> bool: ...
     def active_completion_revision(self, completion_id: str) -> int | None: ...
     def cancel_completion(self, completion_id: str, now: int, revision: int) -> None: ...
+    def update_completion_minutes(self, completion_id: str, minutes: RoutineDuration | None,
+                                  revision: int) -> None: ...
     def add_completion(self, completion: RoutineCompletion) -> None: ...
     def add(self, routine: RoutineRecord) -> None: ...
     def revision(self, routine_id: str) -> int | None: ...
@@ -299,5 +301,36 @@ class CancelRoutineCompletion:
             uow.routines.cancel_completion(payload.completion_id, now, revision + 1)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
                                    payload.completion_id, revision + 1, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+class RoutineCompletionMinutesInput(RevisionInput):
+    minutes: RoutineDuration | None
+
+
+@dataclass
+class UpdateRoutineCompletionMinutes:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, completion_id: UUID, payload: RoutineCompletionMinutesInput) -> ReceiptResult:
+        identifier = str(completion_id)
+        action = OperationAction.UPDATE_ROUTINE_COMPLETION_MINUTES
+        normalized: dict[str, object] = {
+            "completion_id": identifier, **payload.model_dump(mode="json", exclude={"operation_id"}),
+        }
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            revision = uow.routines.active_completion_revision(identifier)
+            if revision is None:
+                raise NotFound("Действующая отметка комплекса не найдена.")
+            if revision != payload.expected_revision:
+                raise RevisionConflict("Обновите день, чтобы получить текущую редакцию отметки.")
+            uow.routines.update_completion_minutes(identifier, payload.minutes, revision + 1)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
+                                   identifier, revision + 1, self.clock())
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)

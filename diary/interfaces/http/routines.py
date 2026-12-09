@@ -9,7 +9,8 @@ from diary.application.habits import MarkDay
 from diary.application.routines import (
     CancelRoutineCompletion, CancelRoutineCompletionInput, CompleteRoutine, CreateRoutine,
     GetRoutineCompletionDay, GetRoutineCompletionSummary, ListRoutines, RoutineCompletionInput,
-    RoutineCompletionSummary, RoutineInput, RoutineItemsInput, UpdateRoutineItems,
+    RoutineCompletionMinutesInput, RoutineCompletionSummary, RoutineInput, RoutineItemsInput,
+    UpdateRoutineCompletionMinutes, UpdateRoutineItems,
 )
 from diary.domain.routines import RoutineDefinition, RoutineDuration, RoutineRecord, RoutineSnapshot
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
@@ -44,7 +45,8 @@ def routine_output(record: RoutineRecord) -> RoutineOutput:
 def register_routines(
     app: FastAPI, create: CreateRoutine, list_routines: ListRoutines,
     complete: CompleteRoutine, cancel: CancelRoutineCompletion, summary: GetRoutineCompletionSummary,
-    update_items: UpdateRoutineItems, completion_day: GetRoutineCompletionDay, clock: Callable[[], int],
+    update_items: UpdateRoutineItems, completion_day: GetRoutineCompletionDay,
+    update_minutes: UpdateRoutineCompletionMinutes, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/activity/routines", response_model=list[RoutineOutput])
     def read_routines() -> list[RoutineOutput]:
@@ -86,4 +88,9 @@ def register_routines(
     @app.post("/api/activity/routine-completions/cancel", response_model=ReceiptOutput)
     def cancel_routine_completion(payload: CancelRoutineCompletionInput) -> ReceiptOutput:
         result = cancel.execute(payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+    @app.put("/api/activity/routine-completions/{completion_id}/minutes", response_model=ReceiptOutput)
+    def replace_completion_minutes(completion_id: UUID, payload: RoutineCompletionMinutesInput) -> ReceiptOutput:
+        result = update_minutes.execute(completion_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())

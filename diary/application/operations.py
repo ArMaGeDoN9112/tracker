@@ -14,6 +14,7 @@ class OperationAction(StrEnum):
     CREATE_ROUTINE = "create_routine"
     COMPLETE_ROUTINE = "complete_routine"
     CANCEL_ROUTINE_COMPLETION = "cancel_routine_completion"
+    UPDATE_ROUTINE_COMPLETION_MINUTES = "update_routine_completion_minutes"
     CREATE_EXERCISE = "create_exercise"
     RENAME_EXERCISE = "rename_exercise"
     SET_WALK_DAY = "set_walk_day"

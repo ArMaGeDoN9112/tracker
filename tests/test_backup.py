@@ -156,12 +156,19 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert cancelled.status_code == 200
     accepted_completion = client.post(completion_url, json=completion)
     assert accepted_completion.status_code == 200
+    minutes_path = f"{completion_url}/{accepted_completion.json()['result_id']}/minutes"
+    minutes_edit = {"operation_id": str(uuid4()), "expected_revision": 1, "minutes": 17}
+    edited = client.put(minutes_path, json=minutes_edit)
+    assert edited.status_code == 200 and edited.json()["revision"] == 2
+    routine_day_path = f"{routine_url}/{definition.json()['result_id']}/completion"
+    expected_completion = client.get(routine_day_path, params={"day": marks_day}).json()
+    assert expected_completion["completion"]["minutes"] == 17 and expected_completion["completion"]["revision"] == 2
     expected = client.get("/api/export").json()
     assert {row["kind"] for row in expected["exercises"]} == {"time", "check"}
     assert expected["routines"][0]["items"] == items
     assert [row["day"] for row in expected["walk_marks"]] == ["2000-01-02"]
     recorded, = expected["routine_completions"]
-    assert recorded["minutes"] == 9 and recorded["snapshot"]["items"][1]["name"] == "Планка до снимка"
+    assert recorded["minutes"] == 17 and recorded["snapshot"]["items"][1]["name"] == "Планка до снимка"
     assert recorded["habit_id"] == linked_habit
     assert not any(row["habit_id"] == linked_habit for row in expected["habit_marks"])
     expected_marks = client.get("/api/habits/marks", params={"day": marks_day}).json()
@@ -176,6 +183,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert client.post(completion_url, json=completion | {
         "operation_id": str(uuid4()), "day": "2000-01-03", "habit_id": None,
     }).status_code == 200
+    after_backup_edit = {"operation_id": str(uuid4()), "expected_revision": 2, "minutes": None}
+    assert client.put(minutes_path, json=after_backup_edit).json()["revision"] == 3
     assert client.put(walk_path, json=walked | {
         "operation_id": str(uuid4()), "walked": False, "expected_revision": 1,
     }).status_code == 200
@@ -216,6 +225,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         completion_replay = restored.post(completion_url, json=completion)
         assert completion_replay.status_code == 200
         assert completion_replay.json() == accepted_completion.json() | {"replayed": True}
+        assert restored.put(minutes_path, json=minutes_edit).json() == edited.json() | {"replayed": True}
+        assert restored.get(routine_day_path, params={"day": marks_day}).json() == expected_completion
         assert restored.post(cancel_url, json=cancel).json() == cancelled.json() | {"replayed": True}
         assert restored.post(completion_url, json=mistake).json() == accepted_mistake.json() | {"replayed": True}
         assert restored.get(f"/api/habits/marks?day={marks_day}").json() == expected_marks

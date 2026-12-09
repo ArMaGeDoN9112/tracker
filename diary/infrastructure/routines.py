@@ -12,7 +12,7 @@ from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineCompletionTotals, RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
 from diary.domain.routines import (
-    RoutineCompletion, RoutineCompletionRecord, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot,
+    RoutineCompletion, RoutineCompletionRecord, RoutineDuration, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot,
     RoutineSnapshotItem,
 )
 from diary.infrastructure.habits import SqliteHabits
@@ -114,6 +114,11 @@ class SqliteRoutines:
         self.connection.execute(update(routine_completion).where(routine_completion.c.id == completion_id).values(
             cancelled_at=now, revision=revision,
         ))
+
+    def update_completion_minutes(self, completion_id: str, minutes: RoutineDuration | None, revision: int) -> None:
+        self.connection.execute(update(routine_completion).where(
+            routine_completion.c.id == completion_id, routine_completion.c.cancelled_at.is_(None),
+        ).values(minutes=minutes, revision=revision))
 
     def completions(self) -> list[RoutineCompletion]:
         rows = self.connection.execute(select(routine_completion).where(
