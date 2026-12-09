@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
-import { RoutineDetails } from './RoutineDetails'
+import { RoutineDetails, type RoutineHabitChoices } from './RoutineDetails'
 
 type Exercise = { id: string; name: string; kind: 'repetitions' | 'time' | 'check' }
 type RoutineItem = { exercise_id: string; planned_count: number | null }
@@ -35,7 +35,8 @@ function unit(kind: Exercise['kind']) {
   return kind === 'time' ? 'сек' : kind === 'repetitions' ? 'повт.' : null
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged }: {
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, habitChoices }: {
+  habitChoices: RoutineHabitChoices
   onCompletionChanged: (refreshHabits: boolean) => void
   day: string
   refreshVersion: number
@@ -214,7 +215,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     </>}
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
-        <RoutineDetails name={row.name} routineId={row.id} day={day} refreshVersion={refreshVersion}
+        <RoutineDetails name={row.name} routineId={row.id} day={day} habitChoices={habitChoices} refreshVersion={refreshVersion}
           csrfToken={csrfToken} onCompletionChanged={onCompletionChanged}>
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>

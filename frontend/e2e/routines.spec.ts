@@ -634,3 +634,79 @@ test('shows the saved exercise order, labels and plans separately from the chang
   expect(writes).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('offers only eligible day habits, distinguishes equal names, and never saves the choice', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Выбор привычки')
+  const today=(await (await page.request.get('/api/habits/marks')).json()).day as string
+  async function add(name:string,description:string,kind='check') {
+    const result=await page.request.post('/api/habits',{headers,data:{
+      operation_id:crypto.randomUUID(),name,description,kind,...(kind==='quantity'?{unit:'раз'}:{}),
+    }})
+    expect(result.ok()).toBe(true)
+    return (await result.json()).result_id as string
+  }
+  const same='Тест выбора '+info.project.name
+  const first=await add(same,'Вариант А')
+  const second=await add(same,'Вариант Б')
+  const qty=await add(same+' количество','','quantity')
+  const archived=await add(same+' архив','')
+  const paused=await add(same+' пауза','')
+  const occupied=await add(same+' занята','')
+  expect((await page.request.post(`/api/habits/${occupied}/marks`,{headers,data:{
+    operation_id:crypto.randomUUID(),day:today,status:'not_done',expected_revision:0,
+  }})).ok()).toBe(true)
+  let fail=false
+  await page.route('**/api/habits/lifecycle?day=*',async route=>{
+    if(fail)return route.fulfill({status:503})
+    const response=await route.fetch()
+    const result=await response.json()
+    for(const entry of result.habits){
+      if(entry.habit_id===archived)entry.status='archived'
+      if(entry.habit_id===paused)entry.status='paused'
+    }
+    await route.fulfill({response,json:result})
+  })
+  const writes:unknown[]=[]
+  page.on('request',req=>{
+    if(new URL(req.url()).pathname.startsWith('/api/')&&req.method()!=='GET'
+      && !req.url().includes('/auth/'))writes.push(req.postDataJSON())
+  })
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  await expect(date).toHaveValue(today)
+  const card=page.getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const trigger=card.getByText('Привычки для связи с комплексом',{exact:true})
+  const picker=card.getByLabel('Доступная привычка')
+  const quick=card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await trigger.click()
+  await expect(picker.locator(`option[value="${first}"]`)).toHaveText(/Вариант А/)
+  await expect(picker.locator(`option[value="${second}"]`)).toHaveText(/Вариант Б/)
+  for(const excluded of [qty,archived,paused,occupied]){
+    await expect(picker.locator(`option[value="${excluded}"]`)).toHaveCount(0)
+  }
+  await expect(picker).toHaveValue('')
+  await picker.selectOption(second)
+  await expect(picker).toHaveValue(second)
+  expect(writes).toEqual([])
+  await date.fill('2006-01-02')
+  await trigger.click()
+  await expect(picker.locator(`option[value="${second}"]`)).toHaveCount(0)
+  await expect(quick).toBeEnabled()
+  fail=true
+  await date.fill(today)
+  await trigger.click()
+  await expect(card.getByText('Не удалось загрузить доступные привычки.',{exact:false})).toBeVisible()
+  await expect(quick).toBeEnabled()
+  fail=false
+  await page.getByRole('button',{name:'Обновить',exact:true}).click()
+  await trigger.click()
+  await expect(picker).toHaveValue('')
+  await picker.selectOption(first)
+  expect(writes).toEqual([])
+  await quick.click()
+  await expect(card.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  expect(writes).toEqual([expect.objectContaining({routine_id:id,day:today})])
+  expect(writes[0]).not.toHaveProperty('habit_id')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

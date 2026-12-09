@@ -6,6 +6,7 @@ import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
 import { WalkMark } from './WalkMark'
 import { ExerciseCreate } from './ExerciseCreate'
+import type { RoutineHabitChoices } from './RoutineDetails'
 import { localMinute } from './time'
 import { TrackingDayControls } from './TrackingDayControls'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
@@ -62,6 +63,30 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null || lifecycleLocked
   const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
   const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
+  let routineHabits: RoutineHabitChoices = {state: 'loading'}
+  if (list.state === 'error' || lifecycle.current?.state === 'error' || marks.state === 'error') {
+    routineHabits = {state: 'error'}
+  } else if (list.state === 'ready') {
+    const checkHabits = list.habits.filter(habit => habit.kind === 'check')
+    if (checkHabits.length === 0) routineHabits = {state: 'ready', options: []}
+    else if (states?.day === selectedDay && lifecycle.fresh && !lifecycleLocked && !savingMark && !pendingMark
+      && marks.state === 'ready' && marks.data.day === selectedDay) {
+      const occupied = new Set(marks.data.marks.map(mark => mark.habit_id))
+      const names = new Map<string, number>()
+      for (const habit of checkHabits) names.set(habit.name, (names.get(habit.name) ?? 0) + 1)
+      const seen = new Map<string, number>()
+      const options = checkHabits.flatMap(habit => {
+        const index = (seen.get(habit.name) ?? 0) + 1
+        seen.set(habit.name, index)
+        if (stateById.get(habit.id)?.status !== 'active' || occupied.has(habit.id)) return []
+        const duplicate = (names.get(habit.name) ?? 0) > 1
+        return [{id: habit.id, label: duplicate
+          ? `${habit.name} (${index})${habit.description ? ` · ${habit.description}` : ''}`
+          : habit.name}]
+      })
+      routineHabits = {state: 'ready', options}
+    }
+  }
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
   const archiveOpen = showArchived && archived > 0
   const query = searchKey(search)
@@ -177,7 +202,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
-      <ExerciseCreate csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
+      <ExerciseCreate habitChoices={routineHabits} csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
         onCompletionChanged={refreshHabits => {
           setRoutineSummaryVersion(current => current + 1)
           if (refreshHabits) refreshMarks()

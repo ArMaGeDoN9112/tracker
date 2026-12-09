@@ -48,6 +48,29 @@ function CompletionSnapshot({ items }: { items: SnapshotItem[] | null }) {
       })}</ol>}
   </details>
 }
+export type RoutineHabitChoices =
+  | {state: 'loading' | 'error'}
+  | {state: 'ready'; options: {id: string; label: string}[]}
+
+function RoutineHabitPicker({choices}: {choices: RoutineHabitChoices}) {
+  const [picked, setPicked] = useState('')
+  return <details onToggle={event => {
+    if (!event.currentTarget.open) setPicked('')
+  }}>
+    <summary>Привычки для связи с комплексом</summary>
+    {choices.state === 'error' ? <p>Не удалось загрузить доступные привычки. Обновите день, чтобы повторить.</p>
+      : choices.state !== 'ready' ? <p>Проверяем привычки за выбранный день…</p>
+      : choices.options.length === 0 ? <p>Нет доступных привычек с отметкой за выбранный день.</p>
+      : <label>Доступная привычка
+        <select style={{maxWidth: '100%'}} value={choices.options.some(item => item.id === picked) ? picked : ''}
+          onChange={event => setPicked(event.currentTarget.value)}>
+          <option value="">Не выбрана</option>
+          {choices.options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>}
+    <p className="muted">Выбор пока не сохраняется. Быстрая отметка не связывает привычку.</p>
+  </details>
+}
 type MinutesDraft = { key: string; value: string }
 const completionPath = '/api/activity/routine-completions'
 const labels = {
@@ -71,7 +94,8 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, children }: {
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, habitChoices, children }: {
+  habitChoices: RoutineHabitChoices
   name: string
   routineId: string
   day: string
@@ -257,10 +281,13 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           {pending.day !== day ? ` за ${pending.day}` : ''}
         </button>
         : !saving && (current?.state === 'empty'
-          ? <button type="button" onClick={() => void send({
-            action: 'complete_routine', day,
-            body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
-          })}>Отметить выполнение комплекса</button>
+          ? <>
+            <button type="button" onClick={() => void send({
+              action: 'complete_routine', day,
+              body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
+            })}>Отметить выполнение комплекса</button>
+            <RoutineHabitPicker key={day} choices={habitChoices} />
+          </>
           : current?.state === 'marked' && <>
             <button type="button" ref={editButton} className="secondary" hidden={confirming || editing}
               onClick={() => {
