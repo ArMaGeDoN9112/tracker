@@ -3,13 +3,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitStore
 from diary.application.operations import ReceiptStore
-from diary.application.routines import RoutineStore, RoutineUow
+from diary.application.routines import RoutineCompletionTotals, RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
 from diary.domain.routines import RoutineCompletion, RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
 from diary.infrastructure.habits import SqliteHabits
@@ -60,6 +60,17 @@ class SqliteRoutines:
                 planned_count=row.planned_count,
             ) for row in rows),
         )
+
+    def completion_totals(self, start: date, end: date) -> RoutineCompletionTotals:
+        statement = select(
+            func.count().label("completions"),
+            func.count(routine_completion.c.minutes).label("completions_with_minutes"),
+            func.sum(routine_completion.c.minutes).label("total_minutes"),
+        ).select_from(routine_completion).where(
+            routine_completion.c.cancelled_at.is_(None),
+            routine_completion.c.day.between(start.isoformat(), end.isoformat()),
+        )
+        return RoutineCompletionTotals.model_validate(self.connection.execute(statement).mappings().one())
 
     def has_completion(self, routine_id: str, day: date) -> bool:
         statement = select(routine_completion.c.id).where(

@@ -3,7 +3,7 @@ from datetime import date
 from typing import Callable, ContextManager, Protocol
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from diary.application.errors import ApplicationError, NotFound, RevisionConflict
 from diary.application.habits import HabitStore, InvalidHabitValue, MarkDay, moscow_day, require_active_day
@@ -19,9 +19,21 @@ class RoutineInput(RoutineDefinition, OperationInput):
     pass
 
 
+class RoutineCompletionTotals(BaseModel):
+    completions: int
+    completions_with_minutes: int
+    total_minutes: int | None
+
+
+class RoutineCompletionSummary(RoutineCompletionTotals):
+    start: date
+    end: date
+
+
 class RoutineStore(Protocol):
     def all(self) -> list[RoutineRecord]: ...
     def snapshot(self, routine_id: str) -> RoutineSnapshot | None: ...
+    def completion_totals(self, start: date, end: date) -> RoutineCompletionTotals: ...
     def has_completion(self, routine_id: str, day: date) -> bool: ...
     def active_completion_revision(self, completion_id: str) -> int | None: ...
     def cancel_completion(self, completion_id: str, now: int, revision: int) -> None: ...
@@ -85,6 +97,33 @@ class InvalidRoutinePlan(ApplicationError):
 
     def __init__(self) -> None:
         super().__init__("Для упражнения с отметкой плановое количество не задаётся.")
+
+
+class FutureRoutineSummaryEnd(ApplicationError):
+    code = "validation"
+    field = "end"
+
+    def __init__(self) -> None:
+        super().__init__("Окончание сводки не может быть позже сегодня по Москве.")
+
+
+@dataclass
+class GetRoutineCompletionSummary:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, days: int, end: date | None) -> RoutineCompletionSummary:
+        today = moscow_day(self.clock())
+        last = end if end is not None else today
+        if last > today:
+            raise FutureRoutineSummaryEnd()
+        first = date.fromordinal(max(1, last.toordinal() - (days - 1)))
+        with self.uow() as uow:
+            totals = uow.routines.completion_totals(first, last)
+        return RoutineCompletionSummary(
+            start=first, end=last, completions=totals.completions,
+            completions_with_minutes=totals.completions_with_minutes, total_minutes=totals.total_minutes,
+        )
 
 
 class RoutineCompletionInput(OperationInput):
