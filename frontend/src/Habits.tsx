@@ -37,6 +37,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
   const [walkLocked, setWalkLocked] = useState(false)
+  const [routineSummaryVersion, setRoutineSummaryVersion] = useState(0)
   const [linkedMarksVersion, setLinkedMarksVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<HabitDraft>(empty)
@@ -171,13 +172,16 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         day={selectedDay} today={today} locked={dayLocked}
         onSelect={day => { quantity.cancelEdit(); selectDay(day) }}
         onRefresh={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setLinkedMarksVersion(current => current + 1) }} />}
-      {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion}
+      {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
         dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
       <ExerciseCreate csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
-        onCompletionRemoved={refreshMarks} />
+        onCompletionChanged={refreshHabits => {
+          setRoutineSummaryVersion(current => current + 1)
+          if (refreshHabits) refreshMarks()
+        }} />
       {hasHabits && selectedDay && <HabitSummary day={selectedDay}
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
         dayLocked={dayLocked || !today} openDay={day => {

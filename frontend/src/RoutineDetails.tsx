@@ -31,13 +31,13 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionRemoved, children }: {
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, children }: {
   name: string
   routineId: string
   day: string
   refreshVersion: number
   csrfToken: () => Promise<string>
-  onCompletionRemoved: () => void
+  onCompletionChanged: (refreshHabits: boolean) => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -112,6 +112,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     setConfirmKey(null)
     setError(null)
     let uncertain = pending !== null
+    let sent = false
+    let refreshHabits = false
     const cancel = input.action === 'cancel_routine_completion'
     const minutes = input.action === 'update_routine_completion_minutes'
     const endpoint = minutes ? `${completionPath}/${encodeURIComponent(input.completionId)}/minutes`
@@ -119,6 +121,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     try {
       const csrf = await csrfToken()
       uncertain = true
+      sent = true
       const response = await privateFetch(endpoint, {
         method: minutes ? 'PUT' : 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
@@ -131,11 +134,11 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           || (input.action !== 'complete_routine' && (receipt.result_id !== (
             input.action === 'cancel_routine_completion' ? input.body.completion_id : input.completionId)
             || receipt.revision !== input.body.expected_revision + 1))) throw new Error()
-        if (cancel) onCompletionRemoved()
+        refreshHabits = cancel
       } else if (response.status === 409 || ((cancel || minutes) && response.status === 404)) {
         const conflict = await response.json()
         if (cancel || minutes) {
-          onCompletionRemoved()
+          refreshHabits = true
           setError({day: input.day, text: 'Отметка уже изменилась. Проверьте обновлённое состояние.'})
         } else if (conflict?.code !== 'routine_already_completed') {
           setError({day: input.day, text: 'Не удалось сохранить отметку. Проверьте обновлённое состояние.'})
@@ -159,6 +162,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       setPending(uncertain ? input : null)
       setSaving(null)
       busy.current = false
+      if (sent) onCompletionChanged(refreshHabits)
     }
   }
 

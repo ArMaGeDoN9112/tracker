@@ -527,3 +527,58 @@ test('replays lost minutes response on its original day and rereads a newer valu
   const current = await page.request.get(`/api/activity/routines/${id}/completion?day=${firstDay}`)
   expect(await current.json()).toMatchObject({completion:{id:completionId,revision:3,minutes:21}})
 })
+
+test('shows independent weekly activity totals and updates recorded minutes without inventing zero', async ({page},testInfo) => {
+  const {name,id,headers}=await seedRoutineOrder(page,testInfo.project.name,'Итоги активности')
+  if (testInfo.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const desktop=testInfo.project.name==='desktop'
+  const day=desktop?'2007-10-12':'2007-11-12'
+  const earlier=desktop?'2007-10-06':'2007-11-06'
+  const later=desktop?'2007-10-20':'2007-11-20'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:earlier,
+  }})).ok()).toBe(true)
+  const walk=page.getByRole('region',{name:'Прогулка',exact:true})
+  await walk.getByRole('button',{name:'Отметить прогулку',exact:true}).click()
+  await expect(walk.getByRole('status')).toHaveText('Прогулка отмечена')
+  const summary=walk.getByRole('region',{name:'Активность за 7 дней',exact:true})
+  const routines=summary.getByRole('group',{name:'Итоги комплексов'})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок'})
+  let reads=0
+  await page.route('**/api/activity/routine-completions/summary?*',async route=>{
+    expect(route.request().method()).toBe('GET')
+    expect(new URL(route.request().url()).searchParams.get('days')).toBe('7')
+    if (++reads===1) await route.fulfill({status:503})
+    else await route.continue()
+  })
+  await expect(summary.getByRole('button',{name:'Активность за 7 дней'})).toHaveAttribute('aria-expanded','false')
+  expect(reads).toBe(0)
+  await summary.getByRole('button',{name:'Активность за 7 дней'}).click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await expect(routines.getByRole('alert')).toHaveText('Не удалось загрузить сводку комплексов.')
+  await expect(routines.getByText('Выполнено комплексов: 0')).toHaveCount(0)
+  await routines.getByRole('button',{name:'Повторить загрузку сводки комплексов'}).click()
+  await expect(routines.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
+  await expect(routines.getByText('Длительность не указана',{exact:true})).toBeVisible()
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  await card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true}).click()
+  await expect(routines.getByText('Выполнено комплексов: 2',{exact:true})).toBeVisible()
+  await card.getByRole('button',{name:'Добавить минуты',exact:true}).click()
+  await card.getByLabel('Минуты (необязательно)').fill('12')
+  await card.getByRole('button',{name:'Сохранить минуты',exact:true}).click()
+  await expect(routines.getByText('Записано: 12 мин (для 1 из 2 выполнений)',{exact:true})).toBeVisible()
+  await card.getByRole('button',{name:'Снять отметку комплекса',exact:true}).click()
+  await card.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(routines.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
+  await expect(routines.getByText('Длительность не указана',{exact:true})).toBeVisible()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await date.fill(later)
+  await expect(routines.getByText('Выполнено комплексов: 0',{exact:true})).toBeVisible()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(routines.getByText(/0 мин/)).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

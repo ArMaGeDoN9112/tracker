@@ -31,10 +31,10 @@ type ActivityDay = {
   day: string
   refreshVersion: number
   csrfToken: () => Promise<string>
-  onCompletionRemoved: () => void
+  onCompletionChanged: (refreshHabits: boolean) => void
 }
 
-function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionRemoved }: ActivityDay & { version: number }) {
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged }: ActivityDay & { version: number }) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -182,11 +182,11 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
       </ul>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
-      day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionRemoved={onCompletionRemoved} />
+      day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} />
   </>
 }
 
-export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionRemoved }: ActivityDay) {
+export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionChanged }: ActivityDay) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ExerciseKind>('repetitions')
@@ -288,6 +288,6 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionRem
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
     <ExerciseCatalog version={catalogVersion} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken}
-      onCompletionRemoved={onCompletionRemoved} />
+      onCompletionChanged={onCompletionChanged} />
   </section>
 }
