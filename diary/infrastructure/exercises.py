@@ -2,7 +2,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
@@ -23,6 +23,15 @@ class SqliteExercises:
 
     def add(self, record: ExerciseRecord) -> None:
         self.connection.execute(insert(exercise).values(record.model_dump(mode="json")))
+
+    def get(self, identifier: str) -> ExerciseRecord | None:
+        row = self.connection.execute(select(exercise).where(exercise.c.id == identifier)).mappings().one_or_none()
+        return ExerciseRecord.model_validate(row) if row is not None else None
+
+    def update_name(self, record: ExerciseRecord) -> None:
+        self.connection.execute(update(exercise).where(exercise.c.id == record.id).values(
+            name=record.name, revision=record.revision,
+        ))
 
 
 class SqliteExerciseUow:

@@ -242,13 +242,13 @@ def register_reading_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_exercises_http(app: FastAPI, engine: Engine) -> None:
-    from diary.application.exercises import CreateExercise, ListExercises
+    from diary.application.exercises import CreateExercise, ListExercises, RenameExercise
     from diary.infrastructure.exercises import exercise_uow
     from diary.interfaces.http.exercises import register_exercises
 
     register_exercises(
         app, CreateExercise(lambda: exercise_uow(engine, write=True), now_ms, lambda: str(uuid4())),
-        ListExercises(lambda: exercise_uow(engine)), now_ms,
+        ListExercises(lambda: exercise_uow(engine)), RenameExercise(lambda: exercise_uow(engine, write=True), now_ms), now_ms,
     )
 
 

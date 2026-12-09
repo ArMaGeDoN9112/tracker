@@ -10,8 +10,11 @@ class ExerciseKind(StrEnum):
     CHECK = "check"
 
 
+ExerciseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
 class ExerciseDefinition(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    name: ExerciseName
     kind: ExerciseKind
 
 

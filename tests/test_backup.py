@@ -126,6 +126,10 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         "operation_id": str(uuid4()), "name": "Тестовая отметка", "kind": "check",
     })
     assert first.status_code == second.status_code == 200
+    rename_path = f"{exercise_url}/{first.json()['result_id']}/name"
+    rename = {"operation_id": str(uuid4()), "name": "Планка до снимка", "expected_revision": 1}
+    renamed = client.put(rename_path, json=rename)
+    assert renamed.status_code == 200 and renamed.json()["revision"] == 2
     routine_url = "/api/activity/routines"
     items = [
         {"exercise_id": second.json()["result_id"], "planned_count": None},
@@ -148,6 +152,9 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     }).status_code == 200
     assert client.post(exercise_url, json=exercise | {
         "operation_id": str(uuid4()), "name": "Создано после снимка",
+    }).status_code == 200
+    assert client.put(rename_path, json=rename | {
+        "operation_id": str(uuid4()), "name": "Планка после снимка", "expected_revision": 2,
     }).status_code == 200
     assert client.post(routine_url, json=routine | {
         "operation_id": str(uuid4()), "name": "Комплекс после снимка", "items": items[::-1],
@@ -181,6 +188,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert routine_replay.status_code == 200 and routine_replay.json()["replayed"] is True
         exercise_replay = restored.post(exercise_url, json=exercise)
         assert exercise_replay.status_code == 200 and exercise_replay.json()["replayed"] is True
+        rename_replay = restored.put(rename_path, json=rename)
+        assert rename_replay.status_code == 200 and rename_replay.json() == renamed.json() | {"replayed": True}
         assert restored.get(walk_path, params={"day": walked["day"]}).json() == {
             "day": walked["day"], "walked": True, "revision": 1,
         }
