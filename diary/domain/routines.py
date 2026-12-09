@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -31,7 +32,7 @@ class RoutineRecord(RoutineDefinition):
 class RoutineSnapshotItem(RoutineItem):
     model_config = ConfigDict(frozen=True)
     name: ExerciseName
-    kind: ExerciseKind
+    kind: ExerciseKind = Field(strict=False)
 
 
 class RoutineSnapshot(BaseModel):
@@ -41,3 +42,15 @@ class RoutineSnapshot(BaseModel):
     routine_id: str
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     items: tuple[RoutineSnapshotItem, ...] = Field(min_length=1, max_length=100)
+
+
+RoutineDuration = Annotated[int, Field(strict=True, ge=1, le=1440)]
+
+
+class RoutineCompletion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    id: str
+    day: date
+    minutes: RoutineDuration | None
+    snapshot: RoutineSnapshot
+    created_at: int

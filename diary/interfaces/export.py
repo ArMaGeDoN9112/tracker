@@ -10,6 +10,7 @@ from diary.interfaces.http.basal import ScheduleOutput, temporary_output
 from diary.domain.entries import Reason
 from diary.domain.habits import HabitLifecycleStatus
 from diary.domain.precision import rate_string
+from diary.domain.routines import RoutineDuration, RoutineSnapshot
 from diary.interfaces.http.entries import entry_output
 from diary.interfaces.http.outputs import timestamp
 from diary.interfaces.http.meals import MealLineOutput, MealOutput, meal_output
@@ -205,9 +206,18 @@ class ExportRoutine(RoutineOutput):
     revision: int = Field(ge=1)
 
 
+class ExportRoutineCompletion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    day: date
+    minutes: RoutineDuration | None
+    snapshot: RoutineSnapshot
+    created_at: Timestamp
+
+
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[17] = 17
+    schema_version: Literal[18] = 18
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -225,6 +235,7 @@ class FullExport(BaseModel):
     walk_marks: list[ExportWalkMark]
     exercises: list[ExportExercise]
     routines: list[ExportRoutine]
+    routine_completions: list[ExportRoutineCompletion]
     habits: list[ExportHabit]
     habit_marks: list[ExportHabitMark]
     habit_transitions: list[ExportHabitTransition]
@@ -250,6 +261,10 @@ def full_export(data: ExportData) -> FullExport:
                     for mark in data.walk_marks],
         exercises=[ExportExercise.model_validate(exercise_output(record).model_dump()) for record in data.exercises],
         routines=[ExportRoutine.model_validate(routine_output(record).model_dump()) for record in data.routines],
+        routine_completions=[ExportRoutineCompletion(
+            id=record.id, day=record.day, minutes=record.minutes,
+            snapshot=record.snapshot, created_at=timestamp(record.created_at),
+        ) for record in data.routine_completions],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
         habits=[ExportHabit.model_validate(habit_output(record).model_dump()) for record in data.habits],
         habit_transitions=[ExportHabitTransition(

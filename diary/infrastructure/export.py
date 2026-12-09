@@ -35,6 +35,7 @@ class SqliteExport:
         active = {row.id: row.effective_ends_at for row in temporary_basals(self.connection)}
         habits = SqliteHabits(self.connection)
         reading = SqliteReading(self.connection)
+        routines = SqliteRoutines(self.connection)
         return ExportData(
             account=ExportAccountRecord.model_validate(owner),
             settings=WaterSettingsOutput(volumes_ml=json.loads(settings["volumes_ml"]), revision=settings["revision"]),
@@ -52,7 +53,8 @@ class SqliteExport:
             reading_skips=reading.active_skips(),
             walk_marks=SqliteWalks(self.connection).recorded(),
             exercises=SqliteExercises(self.connection).all(),
-            routines=SqliteRoutines(self.connection).all(),
+            routines=routines.all(),
+            routine_completions=routines.completions(),
             habits=habits.all(),
             habit_marks=habits.marks(),
             habit_transitions=habits.transitions(),

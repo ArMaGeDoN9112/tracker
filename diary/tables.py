@@ -168,3 +168,10 @@ routine_item = table(
     "routine_item", column("routine_id", Text), column("position", Integer),
     column("exercise_id", Text), column("planned_count", Integer),
 )
+
+
+routine_completion = table(
+    "routine_completion",
+    column("id", Text), column("routine_id", Text), column("day", Text),
+    column("minutes", Integer), column("snapshot", Text), column("created_at", BigInteger),
+)

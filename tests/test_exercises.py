@@ -49,7 +49,7 @@ def test_exercises_list_replays_export_and_do_not_create_daily_facts(diary):
     expected.sort(key=lambda item: (item["created_at"], item["id"]))
     assert client.get(URL).json() == expected
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 17 and export["exercises"] == expected
+    assert export["schema_version"] == 18 and export["exercises"] == expected
     assert export["habits"] == export["habit_marks"] == export["walk_marks"] == []
     assert "operation_id" not in str(export["exercises"])
 
@@ -157,7 +157,7 @@ def test_rename_only_changes_name_and_revision_and_replays_after_later_edit(diar
     assert client.put(path, json=newer).json()["revision"] == 3
     assert client.put(path, json=rename | {"name": "Подъём корпуса"}).json() == accepted | {"replayed": True}
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 17
+    assert export["schema_version"] == 18
     assert export["exercises"] == client.get(URL).json() == [
         item | {"name": "Новая версия", "revision": 3} if item["id"] == identifier else item
         for item in before

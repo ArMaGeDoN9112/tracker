@@ -50,7 +50,7 @@ def test_routine_order_preserved_and_exports_definitions_without_marks(diary):
     result = client.get(URL)
     assert result.headers["cache-control"] == "no-store" and result.json() == expected
     export = client.get("/api/export").json()
-    assert export["schema_version"] == 17 and export["routines"] == expected
+    assert export["schema_version"] == 18 and export["routines"] == expected
     assert export["habits"] == export["habit_marks"] == export["walk_marks"] == []
     assert len(export["exercises"]) == 3 and "operation_id" not in str(export["routines"])
 

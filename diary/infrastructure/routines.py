@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy import Connection, Engine, insert, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,9 +10,9 @@ from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
-from diary.domain.routines import RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
+from diary.domain.routines import RoutineCompletion, RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import exercise, routine, routine_item
+from diary.tables import exercise, routine, routine_completion, routine_item
 
 
 @dataclass
@@ -57,6 +58,29 @@ class SqliteRoutines:
                 planned_count=row.planned_count,
             ) for row in rows),
         )
+
+    def has_completion(self, routine_id: str, day: date) -> bool:
+        statement = select(routine_completion.c.id).where(
+            routine_completion.c.routine_id == routine_id, routine_completion.c.day == day.isoformat(),
+        )
+        return self.connection.execute(statement).scalar_one_or_none() is not None
+
+    def add_completion(self, completion: RoutineCompletion) -> None:
+        self.connection.execute(insert(routine_completion).values(
+            id=completion.id, routine_id=completion.snapshot.routine_id, day=completion.day.isoformat(),
+            minutes=completion.minutes, snapshot=completion.snapshot.model_dump_json(),
+            created_at=completion.created_at,
+        ))
+
+    def completions(self) -> list[RoutineCompletion]:
+        rows = self.connection.execute(select(routine_completion).order_by(
+            routine_completion.c.day, routine_completion.c.routine_id,
+        ))
+        return [
+            RoutineCompletion(id=row.id, day=date.fromisoformat(row.day), minutes=row.minutes,
+                              snapshot=RoutineSnapshot.model_validate_json(row.snapshot), created_at=row.created_at)
+            for row in rows
+        ]
 
     def add(self, record: RoutineRecord) -> None:
         self.connection.execute(insert(routine).values(record.model_dump(exclude={"items"})))
