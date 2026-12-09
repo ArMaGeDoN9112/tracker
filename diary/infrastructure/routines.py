@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, func, insert, select, update
+from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
@@ -11,7 +11,9 @@ from diary.application.habits import HabitStore
 from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineCompletionTotals, RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
-from diary.domain.routines import RoutineCompletion, RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
+from diary.domain.routines import (
+    RoutineCompletion, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem,
+)
 from diary.infrastructure.habits import SqliteHabits
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import exercise, routine, routine_completion, routine_item
@@ -111,9 +113,21 @@ class SqliteRoutines:
 
     def add(self, record: RoutineRecord) -> None:
         self.connection.execute(insert(routine).values(record.model_dump(exclude={"items"})))
+        self._insert_items(record.id, record.items)
+
+    def revision(self, routine_id: str) -> int | None:
+        statement = select(routine.c.revision).where(routine.c.id == routine_id)
+        return self.connection.execute(statement).scalar_one_or_none()
+
+    def replace_items(self, routine_id: str, items: RoutineItems, revision: int) -> None:
+        self.connection.execute(delete(routine_item).where(routine_item.c.routine_id == routine_id))
+        self._insert_items(routine_id, items)
+        self.connection.execute(update(routine).where(routine.c.id == routine_id).values(revision=revision))
+
+    def _insert_items(self, routine_id: str, items: RoutineItems) -> None:
         self.connection.execute(insert(routine_item), [
-            item.model_dump() | {"routine_id": record.id, "position": position}
-            for position, item in enumerate(record.items)
+            item.model_dump() | {"routine_id": routine_id, "position": position}
+            for position, item in enumerate(items)
         ])
 
 

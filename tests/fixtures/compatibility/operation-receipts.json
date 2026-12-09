@@ -1185,5 +1185,37 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/activity/routines/abc8c970-adc5-457c-94cc-5ecf1b1b85af/items",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000029",
+      "expected_revision": 1,
+      "items": [
+        {
+          "exercise_id": "00000000-0000-4000-8000-000000000016",
+          "planned_count": 42
+        }
+      ]
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000029",
+      "action": "update_routine_items",
+      "request_hash": "9023a99b8d5bd01e1298775932ba1491f428362d60ddd6d7808d4eeec8c3c1a6",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000029",
+      "action": "update_routine_items",
+      "request_hash": "9023a99b8d5bd01e1298775932ba1491f428362d60ddd6d7808d4eeec8c3c1a6",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": 1792400000000
+    }
   }
 ]

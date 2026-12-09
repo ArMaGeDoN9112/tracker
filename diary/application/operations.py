@@ -10,6 +10,7 @@ from diary.application.errors import OperationConflict
 
 
 class OperationAction(StrEnum):
+    UPDATE_ROUTINE_ITEMS = "update_routine_items"
     CREATE_ROUTINE = "create_routine"
     COMPLETE_ROUTINE = "complete_routine"
     CANCEL_ROUTINE_COMPLETION = "cancel_routine_completion"

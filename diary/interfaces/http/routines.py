@@ -1,4 +1,5 @@
 from typing import Annotated, Callable
+from uuid import UUID
 
 from fastapi import FastAPI, Query
 
@@ -7,6 +8,7 @@ from diary.application.habits import MarkDay
 from diary.application.routines import (
     CancelRoutineCompletion, CancelRoutineCompletionInput, CompleteRoutine, CreateRoutine,
     GetRoutineCompletionSummary, ListRoutines, RoutineCompletionInput, RoutineCompletionSummary, RoutineInput,
+    RoutineItemsInput, UpdateRoutineItems,
 )
 from diary.domain.routines import RoutineDefinition, RoutineRecord
 from diary.interfaces.http.outputs import ReceiptOutput, receipt_output, timestamp
@@ -26,7 +28,7 @@ def routine_output(record: RoutineRecord) -> RoutineOutput:
 def register_routines(
     app: FastAPI, create: CreateRoutine, list_routines: ListRoutines,
     complete: CompleteRoutine, cancel: CancelRoutineCompletion, summary: GetRoutineCompletionSummary,
-    clock: Callable[[], int],
+    update_items: UpdateRoutineItems, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/activity/routines", response_model=list[RoutineOutput])
     def read_routines() -> list[RoutineOutput]:
@@ -35,6 +37,12 @@ def register_routines(
     @app.post("/api/activity/routines", response_model=ReceiptOutput)
     def create_routine(payload: RoutineInput) -> ReceiptOutput:
         result = create.execute(payload)
+        return receipt_output(result.receipt, result.replayed, clock())
+
+
+    @app.put("/api/activity/routines/{routine_id}/items", response_model=ReceiptOutput)
+    def replace_routine_items(routine_id: UUID, payload: RoutineItemsInput) -> ReceiptOutput:
+        result = update_items.execute(routine_id, payload)
         return receipt_output(result.receipt, result.replayed, clock())
 
 

@@ -12,11 +12,17 @@ from diary.application.operations import (
 )
 from diary.domain.exercises import ExerciseKind
 from diary.domain.habits import HabitKind
-from diary.domain.routines import RoutineCompletion, RoutineDefinition, RoutineDuration, RoutineRecord, RoutineSnapshot
+from diary.domain.routines import (
+    RoutineCompletion, RoutineDefinition, RoutineDuration, RoutineItems, RoutineRecord, RoutineSnapshot,
+)
 
 
 class RoutineInput(RoutineDefinition, OperationInput):
     pass
+
+
+class RoutineItemsInput(RevisionInput):
+    items: RoutineItems
 
 
 class RoutineCompletionTotals(BaseModel):
@@ -39,6 +45,8 @@ class RoutineStore(Protocol):
     def cancel_completion(self, completion_id: str, now: int, revision: int) -> None: ...
     def add_completion(self, completion: RoutineCompletion) -> None: ...
     def add(self, routine: RoutineRecord) -> None: ...
+    def revision(self, routine_id: str) -> int | None: ...
+    def replace_items(self, routine_id: str, items: RoutineItems, revision: int) -> None: ...
     def exercise_kinds(self, ids: set[str]) -> dict[str, ExerciseKind]: ...
 
 
@@ -75,13 +83,7 @@ class CreateRoutine:
             replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
             if replay is not None:
                 return ReceiptResult(receipt=replay, replayed=True)
-            kinds = uow.routines.exercise_kinds({item.exercise_id for item in payload.items})
-            for item in payload.items:
-                kind = kinds.get(item.exercise_id)
-                if kind is None:
-                    raise NotFound("Упражнение не найдено.")
-                if kind == ExerciseKind.CHECK and item.planned_count is not None:
-                    raise InvalidRoutinePlan()
+            require_valid_items(uow.routines, payload.items)
             now = self.clock()
             routine = RoutineRecord(id=self.new_id(), name=payload.name, items=payload.items, created_at=now)
             uow.routines.add(routine)
@@ -89,6 +91,44 @@ class CreateRoutine:
                                    routine.id, routine.revision, now)
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class UpdateRoutineItems:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, routine_id: UUID, payload: RoutineItemsInput) -> ReceiptResult:
+        identifier = str(routine_id)
+        action = OperationAction.UPDATE_ROUTINE_ITEMS
+        normalized: dict[str, object] = {
+            "routine_id": identifier, **payload.model_dump(mode="json", exclude={"operation_id"}),
+        }
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            revision = uow.routines.revision(identifier)
+            if revision is None:
+                raise NotFound("Комплекс не найден.")
+            if revision != payload.expected_revision:
+                raise RevisionConflict("Комплекс уже изменился. Обновите список перед правкой.")
+            require_valid_items(uow.routines, payload.items)
+            uow.routines.replace_items(identifier, payload.items, revision + 1)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
+                                   identifier, revision + 1, self.clock())
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+def require_valid_items(store: RoutineStore, items: RoutineItems) -> None:
+    kinds = store.exercise_kinds({item.exercise_id for item in items})
+    for item in items:
+        kind = kinds.get(item.exercise_id)
+        if kind is None:
+            raise NotFound("Упражнение не найдено.")
+        if kind == ExerciseKind.CHECK and item.planned_count is not None:
+            raise InvalidRoutinePlan()
 
 
 class InvalidRoutinePlan(ApplicationError):

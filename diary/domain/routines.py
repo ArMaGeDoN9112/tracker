@@ -18,9 +18,12 @@ class RoutineItem(BaseModel):
         return str(UUID(value))
 
 
+RoutineItems = Annotated[list[RoutineItem], Field(min_length=1, max_length=100)]
+
+
 class RoutineDefinition(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-    items: list[RoutineItem] = Field(min_length=1, max_length=100)
+    items: RoutineItems
 
 
 class RoutineRecord(RoutineDefinition):
