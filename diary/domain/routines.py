@@ -52,5 +52,6 @@ class RoutineCompletion(BaseModel):
     id: str
     day: date
     minutes: RoutineDuration | None
+    habit_id: str | None = None
     snapshot: RoutineSnapshot
     created_at: int

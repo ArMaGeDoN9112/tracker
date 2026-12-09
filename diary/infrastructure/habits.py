@@ -3,15 +3,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import Connection, Engine, func, insert, select, update
+from sqlalchemy import Connection, Engine, func, insert, literal, select, update, union_all
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitStore, HabitUow, MarkedHabitDay, QuantityHabitDay
 from diary.application.operations import ReceiptStore
-from diary.domain.habits import HabitMark, HabitQuantity, HabitRecord, HabitTransition
+from diary.domain.habits import HabitMark, HabitMarkStatus, HabitQuantity, HabitRecord, HabitTransition
 from diary.infrastructure.water import SqliteReceipts
-from diary.tables import habit, habit_mark, habit_quantity, habit_transition
+from diary.tables import habit, habit_mark, habit_quantity, habit_transition, routine_completion
 
 
 @dataclass
@@ -67,6 +67,24 @@ class SqliteHabits:
         )).mappings().one_or_none()
         return HabitMark.model_validate(row) if row is not None else None
 
+    def linked_marks(self, day: date) -> list[HabitMark]:
+        done = HabitMarkStatus.DONE
+        query = select(
+            routine_completion.c.id, routine_completion.c.habit_id, routine_completion.c.day,
+            routine_completion.c.created_at.label("updated_at"),
+        ).where(routine_completion.c.day == day.isoformat(), routine_completion.c.habit_id.is_not(None))
+        return [
+            HabitMark(id=row.id, habit_id=row.habit_id, day=date.fromisoformat(row.day), status=done,
+                      revision=1, updated_at=row.updated_at)
+            for row in self.connection.execute(query)
+        ]
+
+    def has_linked_mark(self, habit_id: str, day: date) -> bool:
+        query = select(routine_completion.c.id).where(
+            routine_completion.c.habit_id == habit_id, routine_completion.c.day == day.isoformat(),
+        )
+        return self.connection.execute(query).scalar_one_or_none() is not None
+
     def save_mark(self, mark: HabitMark) -> None:
         if mark.revision == 1:
             self.connection.execute(insert(habit_mark).values(mark.model_dump(mode="json")))
@@ -101,7 +119,14 @@ class SqliteHabits:
         query = select(habit_mark.c.habit_id, habit_mark.c.day, habit_mark.c.status).where(
             habit_mark.c.cleared.is_(False), habit_mark.c.day.between(start.isoformat(), end.isoformat()),
         )
-        return [MarkedHabitDay.model_validate(row) for row in self.connection.execute(query).mappings()]
+        linked = select(
+            routine_completion.c.habit_id, routine_completion.c.day,
+            literal(HabitMarkStatus.DONE.value).label("status"),
+        ).where(
+            routine_completion.c.habit_id.is_not(None),
+            routine_completion.c.day.between(start.isoformat(), end.isoformat()),
+        )
+        return [MarkedHabitDay.model_validate(row) for row in self.connection.execute(union_all(query, linked)).mappings()]
 
     def quantity_days(self, start: date, end: date) -> list[QuantityHabitDay]:
         query = select(

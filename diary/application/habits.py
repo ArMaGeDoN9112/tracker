@@ -37,6 +37,8 @@ class HabitStore(Protocol):
     def transitions(self, end: date | None = None) -> list[HabitTransition]: ...
     def marks(self, day: date, *, include_cleared: bool = False) -> list[HabitMark]: ...
     def mark(self, habit_id: str, day: date) -> HabitMark | None: ...
+    def linked_marks(self, day: date) -> list[HabitMark]: ...
+    def has_linked_mark(self, habit_id: str, day: date) -> bool: ...
     def save_mark(self, mark: HabitMark) -> None: ...
     def quantities(self, day: date, *, include_deleted: bool = False) -> list[HabitQuantity]: ...
     def add_quantity(self, record: HabitQuantity) -> None: ...
@@ -183,13 +185,24 @@ class ListHabitMarks:
     def execute(self, day: date | None) -> HabitMarksDay:
         selected = day if day is not None else moscow_day(self.clock())
         with self.uow() as uow:
-            marks = uow.habits.marks(selected, include_cleared=True)
+            manual = uow.habits.marks(selected, include_cleared=True)
+            linked = uow.habits.linked_marks(selected)
+            projected = {mark.habit_id for mark in linked}
             return HabitMarksDay(
                 day=selected,
-                marks=[mark for mark in marks if not mark.cleared],
+                marks=sorted([*linked, *(mark for mark in manual if not mark.cleared)],
+                             key=lambda mark: mark.habit_id),
                 cleared_marks=[ClearedMarkRevision(habit_id=mark.habit_id, revision=mark.revision)
-                               for mark in marks if mark.cleared],
+                               for mark in manual if mark.cleared and mark.habit_id not in projected],
             )
+
+
+class MarkLinkedToRoutine(ApplicationError):
+    code = "mark_linked_to_routine"
+    field = "status"
+
+    def __init__(self) -> None:
+        super().__init__("День отмечен выполнением комплекса. Ручная отметка его не меняет.")
 
 
 @dataclass
@@ -215,6 +228,8 @@ class SetHabitMark:
             if not moscow_day(record.created_at) <= payload.day <= moscow_day(now):
                 raise InvalidHabitValue("Выберите день от создания привычки до сегодня по Москве.", "day")
             require_active_day(uow.habits, key, payload.day)
+            if uow.habits.has_linked_mark(key, payload.day):
+                raise MarkLinkedToRoutine()
             current = uow.habits.mark(key, payload.day)
             revision = current.revision if current is not None else 0
             if payload.expected_revision != revision:

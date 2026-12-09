@@ -59,6 +59,7 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
             message = {
                 "day": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
                 "routine_id": "Выберите комплекс из каталога.",
+                "habit_id": "Выберите привычку из каталога или оставьте поле пустым.",
                 "minutes": "Введите целое число минут от 1 до 1440 или оставьте поле пустым.",
             }.get(field or "", message)
         if request.url.path == "/api/activity/exercises":

@@ -7,10 +7,12 @@ from sqlalchemy import Connection, Engine, insert, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from diary.application.errors import Unavailable
+from diary.application.habits import HabitStore
 from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
 from diary.domain.routines import RoutineCompletion, RoutineItem, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem
+from diary.infrastructure.habits import SqliteHabits
 from diary.infrastructure.water import SqliteReceipts
 from diary.tables import exercise, routine, routine_completion, routine_item
 
@@ -68,7 +70,7 @@ class SqliteRoutines:
     def add_completion(self, completion: RoutineCompletion) -> None:
         self.connection.execute(insert(routine_completion).values(
             id=completion.id, routine_id=completion.snapshot.routine_id, day=completion.day.isoformat(),
-            minutes=completion.minutes, snapshot=completion.snapshot.model_dump_json(),
+            minutes=completion.minutes, habit_id=completion.habit_id, snapshot=completion.snapshot.model_dump_json(),
             created_at=completion.created_at,
         ))
 
@@ -77,7 +79,7 @@ class SqliteRoutines:
             routine_completion.c.day, routine_completion.c.routine_id,
         ))
         return [
-            RoutineCompletion(id=row.id, day=date.fromisoformat(row.day), minutes=row.minutes,
+            RoutineCompletion(id=row.id, day=date.fromisoformat(row.day), minutes=row.minutes, habit_id=row.habit_id,
                               snapshot=RoutineSnapshot.model_validate_json(row.snapshot), created_at=row.created_at)
             for row in rows
         ]
@@ -94,6 +96,7 @@ class SqliteRoutineUow:
     def __init__(self, connection: Connection) -> None:
         self.connection = connection
         self.routines: RoutineStore = SqliteRoutines(connection)
+        self.habits: HabitStore = SqliteHabits(connection)
         self.receipts: ReceiptStore = SqliteReceipts(connection)
 
     def commit(self) -> None:

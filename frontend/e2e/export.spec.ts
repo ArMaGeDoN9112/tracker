@@ -65,11 +65,18 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
       { exercise_id: time.result_id as string, planned_count: 30 },
     ]
     const routine = await send('/api/activity/routines', { name: 'Тестовый комплекс', items: routineItems })
+    const linkedHabit = await send('/api/habits', { name: 'Связанный комплекс', kind: 'check' })
     const completion = await send('/api/activity/routine-completions', {
-      routine_id: routine.result_id, day: walkDay, minutes: 9,
+      routine_id: routine.result_id, day, minutes: 9, habit_id: linkedHabit.result_id,
     })
+    const dayMarks = await (await fetch(`/api/habits/marks?day=${day}`)).json()
+    const projected = dayMarks.marks.find((record: { id: string }) => record.id === completion.result_id)
+    if (!projected || projected.status !== 'done' || projected.habit_id !== linkedHabit.result_id) {
+      throw new Error('Linked completion not projected on the habit day')
+    }
     return {
       completion: completion.result_id as string, completionAt: completion.completed_at as string,
+      linkedHabit: linkedHabit.result_id as string,
       routine: routine.result_id as string, routineItems,
       walk: walk.result_id as string, walkDay, walkAt: walk.completed_at as string,
       pauseDay: next_effective_day as string, skip: skip.result_id as string, skipDay,
@@ -88,14 +95,15 @@ test('settings download readable full JSON with a privacy warning', async ({ pag
   expect(await download.failure()).toBeNull()
   const path = await download.path()
   const document = JSON.parse(await readFile(path!, 'utf8'))
-  expect(document.schema_version).toBe(18)
+  expect(document.schema_version).toBe(19)
   expect(document.routine_completions).toContainEqual({
-    id: ids.completion, day: ids.walkDay, minutes: 9, created_at: ids.completionAt,
+    id: ids.completion, day: ids.day, minutes: 9, habit_id: ids.linkedHabit, created_at: ids.completionAt,
     snapshot: { routine_id: ids.routine, name: 'Тестовый комплекс', items: [
       { ...ids.routineItems[0], name: 'Тестовая отметка', kind: 'check' },
       { ...ids.routineItems[1], name: 'Тестовое время', kind: 'time' },
     ] },
   })
+  expect(document.habit_marks).not.toContainEqual(expect.objectContaining({ habit_id: ids.linkedHabit }))
   expect(document.routines).toContainEqual(expect.objectContaining({
     id: ids.routine, name: 'Тестовый комплекс', items: ids.routineItems,
   }))

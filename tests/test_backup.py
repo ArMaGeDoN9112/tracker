@@ -139,8 +139,13 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     definition = client.post(routine_url, json=routine)
     assert definition.status_code == 200
     completion_url = "/api/activity/routine-completions"
-    completion = {"operation_id": str(uuid4()), "day": "2000-01-02", "minutes": 9,
-                  "routine_id": definition.json()["result_id"]}
+    linked_habit_response = client.post("/api/habits", json=habit | {
+        "operation_id": str(uuid4()), "name": "Связанный комплекс",
+    })
+    assert linked_habit_response.status_code == 200
+    linked_habit = linked_habit_response.json()["result_id"]
+    completion = {"operation_id": str(uuid4()), "day": marks_day, "minutes": 9,
+                  "routine_id": definition.json()["result_id"], "habit_id": linked_habit}
     accepted_completion = client.post(completion_url, json=completion)
     assert accepted_completion.status_code == 200
     expected = client.get("/api/export").json()
@@ -149,6 +154,11 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert [row["day"] for row in expected["walk_marks"]] == ["2000-01-02"]
     recorded, = expected["routine_completions"]
     assert recorded["minutes"] == 9 and recorded["snapshot"]["items"][1]["name"] == "Планка до снимка"
+    assert recorded["habit_id"] == linked_habit
+    assert not any(row["habit_id"] == linked_habit for row in expected["habit_marks"])
+    expected_marks = client.get("/api/habits/marks", params={"day": marks_day}).json()
+    linked_mark, = [row for row in expected_marks["marks"] if row["habit_id"] == linked_habit]
+    assert linked_mark["id"] == accepted_completion.json()["result_id"] and linked_mark["status"] == "done"
     summary = client.get("/api/glucose-summary?period=week&end=2026-10-19").json()
     day = client.get("/api/day?day=2026-10-19").json()
     nutrition_days = [client.get(f"/api/nutrition-day?day=2026-10-{day}").json() for day in [19, 20]]
@@ -156,7 +166,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     env = repository(tmp_path)
     command(database, "backup", env=env)
     assert client.post(completion_url, json=completion | {
-        "operation_id": str(uuid4()), "day": "2000-01-03",
+        "operation_id": str(uuid4()), "day": "2000-01-03", "habit_id": None,
     }).status_code == 200
     assert client.put(walk_path, json=walked | {
         "operation_id": str(uuid4()), "walked": False, "expected_revision": 1,
@@ -186,7 +196,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert actual == expected
         assert restored.get(exercise_url).json() == expected["exercises"]
         restored_marks = restored.get(f"/api/habits/marks?day={marks_day}").json()
-        assert restored_marks["marks"] == expected["habit_marks"]
+        assert restored_marks == expected_marks
         assert restored.get(f"/api/habits/quantities?day={marks_day}").json()["quantities"] == [
             {key: value for key, value in item.items() if key != "deleted_at"} | {"revision": 2}
             for item in expected["habit_quantities"] if item["deleted_at"] is None
@@ -244,7 +254,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     assert (destination / "recovery.env").read_text() == "DIARY_ORIGIN=https://diary.test\n"
     manifest = json.loads((destination / "manifest.json").read_text())
     assert manifest["release"] == "synthetic-release"
-    assert manifest["schema_version"] == "030_routine_completion"
+    assert manifest["schema_version"] == "031_routine_habit_link"
     assert "uv.lock" in manifest["files"]
     assert len(client.get("/api/export").json()["entries"]) == 3
     assert len(client.get("/api/export").json()["water"]) == 3

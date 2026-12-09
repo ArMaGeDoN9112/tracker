@@ -56,7 +56,7 @@ def test_completion_freezes_plan_and_names_without_marking_habits(diary):
     export = client.get("/api/export").json()
     old, new = export["routine_completions"]
     assert old == {
-        "id": accepted["result_id"], "day": "2026-10-19", "minutes": None, "created_at": accepted["completed_at"],
+        "id": accepted["result_id"], "day": "2026-10-19", "minutes": None, "habit_id": None, "created_at": accepted["completed_at"],
         "snapshot": {"routine_id": routine_id, "name": "Утро", "items": [
             {"exercise_id": time_id, "name": "Тестовое упражнение: time", "kind": "time", "planned_count": 30},
             {"exercise_id": check_id, "name": "Тестовое упражнение: check", "kind": "check", "planned_count": None},

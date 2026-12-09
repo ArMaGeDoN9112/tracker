@@ -211,13 +211,14 @@ class ExportRoutineCompletion(BaseModel):
     id: Identifier
     day: date
     minutes: RoutineDuration | None
+    habit_id: Identifier | None
     snapshot: RoutineSnapshot
     created_at: Timestamp
 
 
 class FullExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[18] = 18
+    schema_version: Literal[19] = 19
     exported_at: Timestamp
     timezone: Literal["Europe/Moscow"] = "Europe/Moscow"
     units: ExportUnits = ExportUnits()
@@ -262,7 +263,7 @@ def full_export(data: ExportData) -> FullExport:
         exercises=[ExportExercise.model_validate(exercise_output(record).model_dump()) for record in data.exercises],
         routines=[ExportRoutine.model_validate(routine_output(record).model_dump()) for record in data.routines],
         routine_completions=[ExportRoutineCompletion(
-            id=record.id, day=record.day, minutes=record.minutes,
+            id=record.id, day=record.day, minutes=record.minutes, habit_id=record.habit_id,
             snapshot=record.snapshot, created_at=timestamp(record.created_at),
         ) for record in data.routine_completions],
         books=[ExportBook.model_validate(book_output(record).model_dump()) for record in data.books],
