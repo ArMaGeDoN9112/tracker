@@ -752,4 +752,5 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .routine-catalog ul,.routine-catalog ol { padding-inline-start:24px; }
 .routine-catalog li { margin-block:6px; }
 .routine-catalog li label { display:grid; }
+.routine-order-actions { display:flex; flex-wrap:wrap; gap:0 8px; }
 .routine-catalog summary { min-height:44px; align-content:center; cursor:pointer; }

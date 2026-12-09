@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test('builds an ordered routine on a phone, retries the same save, and never marks the day', async ({page}, testInfo) => {
   if (testInfo.project.name === 'phone') await page.setViewportSize({width:320,height:720})
@@ -87,3 +87,122 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('reorders saved exercises with keyboard or touch without writing a discarded draft', async ({page}, testInfo) => {
+  const {name, entries, headers, id} = await seedRoutineOrder(page, testInfo.project.name, 'Порядок')
+  const card = page.getByRole('list', {name:'Сохранённые комплексы'})
+    .getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const edit = card.getByRole('button',{name:'Изменить порядок',exact:true})
+  const form = card.getByRole('form',{name:'Порядок упражнений',exact:true})
+  const draft = form.getByRole('list',{name:'Черновик порядка'}).getByRole('listitem')
+  const original = [`${entries[0].name} · 30 сек`,entries[1].name,`${entries[0].name} · 12 сек`]
+  const attempts: unknown[] = []
+  await page.route(`**/api/activity/routines/${id}/items`, async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length !== 1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await edit.click()
+  await expect(form.getByRole('heading')).toBeFocused()
+  await expect(draft.locator('strong')).toHaveText(original)
+  await expect(draft.nth(0).getByRole('button',{name:/вверх/})).toBeDisabled()
+  await expect(draft.nth(2).getByRole('button',{name:/вниз/})).toBeDisabled()
+  const up = draft.nth(1).getByRole('button',{name:/вверх/})
+  if (testInfo.project.name === 'phone') await up.tap()
+  else { await up.focus(); await up.press('Enter') }
+  await expect(draft.nth(0)).toContainText(entries[1].name)
+  await expect(draft.nth(0).getByRole('button',{name:/вниз/})).toBeFocused()
+  await form.getByRole('button',{name:'Отменить правку порядка'}).click()
+  await expect(edit).toBeFocused()
+  expect(attempts).toEqual([])
+  await edit.click()
+  await expect(draft.locator('strong')).toHaveText(original)
+  await draft.nth(2).getByRole('button',{name:/вверх/}).click()
+  await draft.nth(1).getByRole('button',{name:/вверх/}).click()
+  await expect(draft.nth(0)).toContainText('12 сек')
+  await expect(draft.nth(0).getByRole('button',{name:/вниз/})).toBeFocused()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await form.getByRole('button',{name:'Сохранить порядок',exact:true}).click()
+  await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(draft.nth(0).getByRole('button',{name:/вниз/})).toBeDisabled()
+  await form.getByRole('button',{name:'Повторить сохранение порядка'}).click()
+  await expect(page.getByText('Порядок упражнений сохранён.',{exact:true})).toBeVisible()
+  expect(attempts).toEqual([expect.objectContaining({expected_revision:1,items:[
+    {exercise_id:entries[0].id,planned_count:12},
+    {exercise_id:entries[0].id,planned_count:30},
+    {exercise_id:entries[1].id,planned_count:null},
+  ]}),attempts[0]])
+  const stored = ((await (await page.request.get('/api/activity/routines',{headers})).json()) as
+    {id:string;revision:number}[]).find(row => row.id===id)
+  expect(stored?.revision).toBe(2)
+  await page.reload()
+  await card.getByText(name,{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Состав комплекса'}).getByRole('listitem')).toHaveText([
+    original[2],original[0],original[1],
+  ])
+})
+
+test('keeps stale routine draft visible without overwriting a newer edit', async ({page}, testInfo) => {
+  const {name, entries, headers, id, items} = await seedRoutineOrder(page, testInfo.project.name, 'Конфликт')
+  const card = page.getByRole('list', {name:'Сохранённые комплексы'})
+    .getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  await card.getByRole('button',{name:'Изменить порядок',exact:true}).click()
+  const form = card.getByRole('form',{name:'Порядок упражнений',exact:true})
+  const draft = form.getByRole('list',{name:'Черновик порядка'}).getByRole('listitem')
+  await draft.nth(1).getByRole('button',{name:/вверх/}).click()
+  const updates: unknown[] = []
+  const path = `/api/activity/routines/${id}/items`
+  expect((await page.request.put(path,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,items:items.slice().reverse(),
+  }})).ok()).toBe(true)
+  await page.route(`**${path}`, async route => {
+    updates.push(route.request().postDataJSON())
+    await route.continue()
+  })
+  await form.getByRole('button',{name:'Сохранить порядок',exact:true}).click()
+  await expect(form.getByRole('alert')).toContainText('Обновите список')
+  await expect(draft.first()).toContainText(entries[1].name)
+  await expect(form.getByRole('button',{name:'Сохранить порядок',exact:true})).toBeDisabled()
+  await form.getByRole('button',{name:'Закрыть черновик и обновить список'}).click()
+  await expect(form).toHaveCount(0)
+  await card.getByText(name,{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Состав комплекса'}).getByRole('listitem')).toHaveText([
+    `${entries[0].name} · 12 сек`,entries[1].name,`${entries[0].name} · 30 сек`,
+  ])
+  expect(updates).toHaveLength(1)
+})
+
+async function seedRoutineOrder(page: Page, device: string, label: string) {
+  if (device === 'phone') await page.setViewportSize({width:320,height:720})
+  await page.goto('/?section=habits')
+  await page.getByLabel('Логин').fill('synthetic-owner')
+  await page.getByLabel('Пароль').fill('😀'.repeat(600))
+  await page.getByRole('button',{name:'Войти',exact:true}).click()
+  await expect(page.getByLabel('День по Москве:')).toBeVisible()
+  const headers = {Origin:'https://localhost:5173',
+    'X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
+  const entries = []
+  for (const [prefix, kind] of [['Планка','time'],['Растяжка','check']]) {
+    const name = `${prefix} • ${label} ${device}`
+    const response = await page.request.post('/api/activity/exercises',{headers,data:{
+      operation_id:crypto.randomUUID(),name,kind,
+    }})
+    expect(response.ok()).toBe(true)
+    entries.push({name,id:(await response.json()).result_id as string})
+  }
+  const name = `Комплекс • ${label} ${device}`
+  const items = [
+    {exercise_id:entries[0].id,planned_count:30},
+    {exercise_id:entries[1].id,planned_count:null},
+    {exercise_id:entries[0].id,planned_count:12},
+  ]
+  const response = await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name,items,
+  }})
+  expect(response.ok()).toBe(true)
+  await page.reload()
+  return {name,entries,headers,items,id:(await response.json()).result_id as string}
+}

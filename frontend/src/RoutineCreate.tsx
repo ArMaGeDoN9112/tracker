@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 
 type Exercise = { id: string; name: string; kind: 'repetitions' | 'time' | 'check' }
 type RoutineItem = { exercise_id: string; planned_count: number | null }
-type SavedRoutine = { id: string; name: string; items: RoutineItem[] }
+type SavedRoutine = { id: string; name: string; revision: number; items: RoutineItem[] }
 type RoutineWrite = { operation_id: string; name: string; items: RoutineItem[] }
+type OrderWrite = { operation_id: string; expected_revision: number; items: RoutineItem[] }
 type DraftItem = { key: number; exercise: Exercise; count: string }
 type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: SavedRoutine[] }
 const path = '/api/activity/routines'
@@ -23,7 +24,10 @@ function isSavedRoutine(value: unknown): value is SavedRoutine {
   return typeof value === 'object' && value !== null
     && 'id' in value && typeof value.id === 'string'
     && 'name' in value && typeof value.name === 'string'
-    && 'items' in value && Array.isArray(value.items) && value.items.every(isRoutineItem)
+    && 'revision' in value && typeof value.revision === 'number'
+    && Number.isSafeInteger(value.revision) && value.revision >= 1
+    && 'items' in value && Array.isArray(value.items) && value.items.length >= 1
+    && value.items.length <= 100 && value.items.every(isRoutineItem)
 }
 
 function unit(kind: Exercise['kind']) {
@@ -36,6 +40,8 @@ export function RoutineCreate({ exercises, csrfToken }: {
 }) {
   const [state, setState] = useState<RoutineState>({state: 'loading'})
   const [reload, setReload] = useState(0)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [orderSaved, setOrderSaved] = useState(false)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [exerciseId, setExerciseId] = useState('')
@@ -154,11 +160,12 @@ export function RoutineCreate({ exercises, csrfToken }: {
   return <section className="routine-catalog" aria-labelledby="routine-catalog-heading">
     <h4 id="routine-catalog-heading" ref={heading} tabIndex={-1}>Комплексы упражнений</h4>
     <button ref={trigger} type="button" className="secondary" aria-expanded={open} aria-controls="routine-create"
-      onClick={() => {
+      disabled={editing !== null} onClick={() => {
         if (!open) { setSaved(false); setOpen(true) }
         else if (!busy.current && !pending) close()
       }}>Создать комплекс</button>
     {saved && <p role="status">Комплекс сохранён.</p>}
+    {orderSaved && <p role="status">Порядок упражнений сохранён.</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
       <label htmlFor="routine-name">Название комплекса</label>
       <input id="routine-name" ref={nameInput} value={name} disabled={locked} onChange={event => setName(event.currentTarget.value)} />
@@ -204,13 +211,174 @@ export function RoutineCreate({ exercises, csrfToken }: {
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
         <details><summary>{row.name}</summary>
-          <ol aria-label="Состав комплекса">{row.items.map((item, i) => {
-            const exercise = byId.get(item.exercise_id)
-            const label = exercise ? unit(exercise.kind) : null
-            return <li key={i}>{exercise?.name ?? 'Упражнение из каталога'}
-              {item.planned_count !== null && label && ` · ${item.planned_count} ${label}`}</li>
-          })}</ol>
+          <ol aria-label="Состав комплекса">{row.items.map((item, i) =>
+            <li key={i}>{itemText(item, byId)}</li>)}</ol>
+          <RoutineOrder row={row} byId={byId} csrfToken={csrfToken} active={editing === row.id}
+            unavailable={open || (editing !== null && editing !== row.id)}
+            onStart={() => { setOrderSaved(false); setSaved(false); setEditing(row.id) }}
+            onClose={refresh => {
+              setEditing(null)
+              if (refresh) { heading.current?.focus(); setReload(current => current + 1) }
+            }}
+            onSaved={(items, revision, replayed) => {
+              if (replayed) {
+                heading.current?.focus()
+                setReload(current => current + 1)
+              }
+              setState(current => current.state === 'ready'
+                ? {state: 'ready', rows: current.rows.map(item => item.id === row.id ? {...item, items, revision} : item)}
+                : current)
+              setOrderSaved(true)
+              setEditing(null)
+            }} />
         </details>
       </li>)}</ul>)}
   </section>
+}
+
+function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {
+  const exercise = byId.get(item.exercise_id)
+  const label = exercise ? unit(exercise.kind) : null
+  return (exercise?.name ?? 'Упражнение из каталога')
+    + (item.planned_count !== null && label ? ` · ${item.planned_count} ${label}` : '')
+}
+
+function RoutineOrder({row, byId, active, unavailable, csrfToken, onStart, onClose, onSaved}: {
+  row: SavedRoutine
+  byId: ReadonlyMap<string, Exercise>
+  active: boolean
+  unavailable: boolean
+  csrfToken: () => Promise<string>
+  onStart: () => void
+  onClose: (refresh: boolean) => void
+  onSaved: (items: RoutineItem[], revision: number, replayed: boolean) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (!active && restoreFocus.current) {
+      trigger.current?.focus()
+      restoreFocus.current = false
+    }
+  }, [active])
+  return <>
+    <button ref={trigger} type="button" className="secondary" disabled={unavailable}
+      aria-expanded={active} aria-controls={active ? `routine-order-${row.id}` : undefined}
+      aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>Изменить порядок</button>
+    {active && <RoutineOrderDraft row={row} byId={byId} csrfToken={csrfToken}
+      onClose={refresh => { restoreFocus.current = !refresh; onClose(refresh) }}
+      onSaved={(items, revision, replayed) => { restoreFocus.current = !replayed; onSaved(items, revision, replayed) }} />}
+  </>
+}
+
+function RoutineOrderDraft({row, byId, csrfToken, onClose, onSaved}: {
+  row: SavedRoutine
+  byId: ReadonlyMap<string, Exercise>
+  csrfToken: () => Promise<string>
+  onClose: (refresh: boolean) => void
+  onSaved: (items: RoutineItem[], revision: number, replayed: boolean) => void
+}) {
+  const [order, setOrder] = useState(() => row.items.map((_, index) => index))
+  const [pending, setPending] = useState<OrderWrite | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [stale, setStale] = useState(false)
+  const [error, setError] = useState('')
+  const busy = useRef(false)
+  const formHeading = useRef<HTMLHeadingElement>(null)
+  const buttons = useRef(new Map<string, HTMLButtonElement>())
+  const nextFocus = useRef<string | null>(null)
+  const locked = saving || pending !== null || stale
+  const changed = order.some((key, index) => row.items[key].exercise_id !== row.items[index].exercise_id
+    || row.items[key].planned_count !== row.items[index].planned_count)
+
+  useLayoutEffect(() => { formHeading.current?.focus() }, [])
+  useLayoutEffect(() => {
+    if (nextFocus.current !== null) {
+      buttons.current.get(nextFocus.current)?.focus()
+      nextFocus.current = null
+    }
+  }, [order])
+
+  function move(index: number, step: -1 | 1) {
+    const target = index + step
+    if (locked || target < 0 || target >= order.length) return
+    const next = [...order]
+    const key = order[index]
+    next[index] = next[target]
+    next[target] = key
+    const edge = target + step < 0 || target + step >= order.length
+    nextFocus.current = `${key}:${edge ? -step : step}`
+    setOrder(next)
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current || stale || (!pending && !changed)) return
+    const input: OrderWrite = pending ?? {
+      operation_id: crypto.randomUUID(), expected_revision: row.revision, items: order.map(key => row.items[key]),
+    }
+    busy.current = true
+    setSaving(true)
+    setError('')
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch(`${path}/${encodeURIComponent(row.id)}/items`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify(input),
+      })
+      if (response.ok) {
+        const receipt = await response.json()
+        if (receipt?.operation_id !== input.operation_id || receipt.action !== 'update_routine_items'
+          || receipt.result_id !== row.id || receipt.revision !== input.expected_revision + 1
+          || typeof receipt.replayed !== 'boolean') throw new Error()
+        onSaved(input.items, receipt.revision, receipt.replayed)
+      } else if (response.status === 409) {
+        setPending(null)
+        setStale(true)
+        setError('Не удалось сохранить порядок. Обновите список комплексов перед новой правкой.')
+      } else if (!pending && [400, 403, 404, 422].includes(response.status)) {
+        setError('Порядок не сохранён. Проверьте состав и попробуйте ещё раз.')
+      } else {
+        throw new Error()
+      }
+    } catch {
+      if (sent || pending) {
+        setPending(input)
+        setError('Не удалось подтвердить сохранение. Повторите тот же запрос.')
+      } else {
+        setError('Не удалось подключиться. Попробуйте ещё раз.')
+      }
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  const id = `routine-order-${row.id}`
+  return <form id={id} aria-labelledby={`${id}-heading`} onSubmit={submit}>
+    <h5 id={`${id}-heading`} ref={formHeading} tabIndex={-1}>Порядок упражнений</h5>
+    <ol aria-label="Черновик порядка">{order.map((key, index) => <li key={key}>
+      <strong>{itemText(row.items[key], byId)}</strong>
+      <div className="routine-order-actions">
+        {([-1, 1] as const).map(step => {
+          const direction = step < 0 ? 'вверх' : 'вниз'
+          const refKey = `${key}:${step}`
+          return <button key={step} ref={element => {
+            if (element) buttons.current.set(refKey, element)
+            else buttons.current.delete(refKey)
+          }} type="button" className="secondary" disabled={locked || index + step < 0 || index + step >= order.length}
+            aria-label={`Переместить упражнение ${index + 1} ${direction}`}
+            onClick={() => move(index, step)}>{step < 0 ? 'Вверх' : 'Вниз'}</button>
+        })}
+      </div>
+    </li>)}</ol>
+    {error && <p role="alert" className="error">{error}</p>}
+    <button type="submit" disabled={saving || stale || (!pending && !changed)}>{saving ? 'Сохраняем…' : pending
+      ? 'Повторить сохранение порядка' : 'Сохранить порядок'}</button>
+    <button type="button" className="secondary" disabled={saving || pending !== null}
+      onClick={() => onClose(stale)}>{stale ? 'Закрыть черновик и обновить список' : 'Отменить правку порядка'}</button>
+  </form>
 }
