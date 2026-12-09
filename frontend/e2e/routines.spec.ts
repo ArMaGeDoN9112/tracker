@@ -206,3 +206,112 @@ async function seedRoutineOrder(page: Page, device: string, label: string) {
   await page.reload()
   return {name,entries,headers,items,id:(await response.json()).result_id as string}
 }
+
+test('marks only one routine and retries the original day after losing the response', async ({page}, testInfo) => {
+  const {name, headers, items, id} = await seedRoutineOrder(page, testInfo.project.name, 'Быстрая отметка')
+  const otherName = `Другой комплекс ${testInfo.project.name}`
+  const otherResponse = await page.request.post('/api/activity/routines', {headers, data:{
+    name:otherName, items, operation_id:crypto.randomUUID(),
+  }})
+  expect(otherResponse.ok()).toBe(true)
+  const otherId = (await otherResponse.json()).result_id
+  await page.reload()
+  const date = page.getByLabel('День по Москве:')
+  const firstDay = '2008-07-14'
+  const nextDay = '2008-07-15'
+  await date.fill(firstDay)
+  const list = page.getByRole('list',{name:'Сохранённые комплексы'})
+  const card = list.locator('details').filter({has:page.getByText(name,{exact:true})})
+  const other = list.locator('details').filter({has:page.getByText(otherName,{exact:true})})
+  const mark = card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  const markOther = other.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await card.getByText(name,{exact:true}).click()
+  await expect(mark).toBeEnabled()
+  await other.getByText(otherName,{exact:true}).click()
+  await expect(markOther).toBeEnabled()
+  const attempts: unknown[] = []
+  let firstReceiptId: string
+  await page.route('**/api/activity/routine-completions', async route => {
+    attempts.push(route.request().postDataJSON())
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    const receipt = await response.json()
+    if (attempts.length === 1) {
+      firstReceiptId = receipt.result_id
+      await route.abort('failed')
+    } else {
+      expect(receipt).toMatchObject({result_id:firstReceiptId,replayed:true})
+      await route.fulfill({response})
+    }
+  })
+  await mark.click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await date.fill(nextDay)
+  await card.getByRole('button',{name:`Повторить отметку комплекса за ${firstDay}`,exact:true}).click()
+  await expect(mark).toBeEnabled()
+  await expect(markOther).toBeEnabled()
+  await expect(date).toHaveValue(nextDay)
+  expect(attempts).toEqual([
+    {operation_id:expect.any(String),routine_id:id,day:firstDay}, attempts[0],
+  ])
+  const otherState = await page.request.get(`/api/activity/routines/${otherId}/completion?day=${firstDay}`)
+  expect(await otherState.json()).toMatchObject({completion:null})
+  const neighbor = await page.request.get(`/api/activity/routines/${id}/completion?day=${nextDay}`)
+  expect(await neighbor.json()).toMatchObject({completion:null})
+  const original = await page.request.get(`/api/activity/routines/${id}/completion?day=${firstDay}`)
+  expect(await original.json()).toMatchObject({completion:{id:firstReceiptId!,minutes:null,habit_id:null}})
+  await date.fill(firstDay)
+  await expect(card.getByRole('status')).toHaveText('Комплекс выполнен')
+  await expect(mark).toHaveCount(0)
+  await expect(markOther).toBeEnabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('retries an unavailable routine day read without writing a mark', async ({page}, testInfo) => {
+  const {name, id} = await seedRoutineOrder(page, testInfo.project.name, 'Повтор чтения отметки')
+  const date = page.getByLabel('День по Москве:')
+  await date.fill('2008-07-17')
+  let reads = 0
+  let writes = 0
+  await page.route(`**/api/activity/routines/${id}/completion?day=*`, async route => {
+    reads++
+    if (reads === 1) await route.fulfill({status:503})
+    else await route.continue()
+  })
+  await page.route('**/api/activity/routine-completions', async route => {
+    writes++
+    await route.continue()
+  })
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось загрузить')
+  const mark = card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await expect(mark).toHaveCount(0)
+  await card.getByRole('button',{name:'Повторить загрузку отметки комплекса',exact:true}).click()
+  await expect(mark).toBeEnabled()
+  expect(reads).toBe(2)
+  expect(writes).toBe(0)
+})
+
+test('reads an existing mark when another client completes the same routine first', async ({page}, testInfo) => {
+  const {name, id, headers} = await seedRoutineOrder(page, testInfo.project.name, 'Параллельная отметка')
+  const day = '2008-07-18'
+  await page.getByLabel('День по Москве:').fill(day)
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const mark = card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await expect(mark).toBeEnabled()
+  const saved = await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,minutes:12,
+  }})
+  expect(saved.ok()).toBe(true)
+  const idFromOtherClient = (await saved.json()).result_id
+  await mark.click()
+  await expect(card.getByRole('status')).toHaveText('Комплекс выполнен')
+  await expect(card.getByRole('alert')).toHaveCount(0)
+  await expect(mark).toHaveCount(0)
+  const current = await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)
+  expect(await current.json()).toMatchObject({completion:{id:idFromOtherClient,minutes:12}})
+})

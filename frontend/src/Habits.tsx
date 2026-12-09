@@ -176,7 +176,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
-      <ExerciseCreate csrfToken={csrfToken} />
+      <ExerciseCreate csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion} />
       {hasHabits && selectedDay && <HabitSummary day={selectedDay}
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
         dayLocked={dayLocked || !today} openDay={day => {

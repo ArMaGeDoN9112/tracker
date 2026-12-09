@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { RoutineDetails } from './RoutineDetails'
 
 type Exercise = { id: string; name: string; kind: 'repetitions' | 'time' | 'check' }
 type RoutineItem = { exercise_id: string; planned_count: number | null }
@@ -34,7 +35,9 @@ function unit(kind: Exercise['kind']) {
   return kind === 'time' ? 'сек' : kind === 'repetitions' ? 'повт.' : null
 }
 
-export function RoutineCreate({ exercises, csrfToken }: {
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken }: {
+  day: string
+  refreshVersion: number
   exercises: readonly Exercise[] | null
   csrfToken: () => Promise<string>
 }) {
@@ -210,7 +213,7 @@ export function RoutineCreate({ exercises, csrfToken }: {
     </>}
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
-        <details><summary>{row.name}</summary>
+        <RoutineDetails name={row.name} routineId={row.id} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken}>
           <ol aria-label="Состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
           <RoutineOrder row={row} byId={byId} csrfToken={csrfToken} active={editing === row.id}
@@ -231,7 +234,7 @@ export function RoutineCreate({ exercises, csrfToken }: {
               setOrderSaved(true)
               setEditing(null)
             }} />
-        </details>
+        </RoutineDetails>
       </li>)}</ul>)}
   </section>
 }

@@ -27,7 +27,9 @@ function isExerciseCard(row: unknown): row is ExerciseCard {
     && Number.isSafeInteger(row.revision) && row.revision >= 1
 }
 
-function ExerciseCatalog({ version, csrfToken }: { version: number; csrfToken: () => Promise<string> }) {
+type ActivityDay = { day: string; refreshVersion: number; csrfToken: () => Promise<string> }
+
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken }: ActivityDay & { version: number }) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -174,11 +176,12 @@ function ExerciseCatalog({ version, csrfToken }: { version: number; csrfToken: (
         </li>)}
       </ul>)}
   </section>
-    <RoutineCreate exercises={state.state === 'ready' ? state.rows : null} csrfToken={csrfToken} />
+    <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
+      day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} />
   </>
 }
 
-export function ExerciseCreate({ csrfToken }: { csrfToken: () => Promise<string> }) {
+export function ExerciseCreate({ day, refreshVersion, csrfToken }: ActivityDay) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ExerciseKind>('repetitions')
@@ -279,6 +282,6 @@ export function ExerciseCreate({ csrfToken }: { csrfToken: () => Promise<string>
         ? 'Повторить сохранение упражнения' : 'Сохранить упражнение'}</button>
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
-    <ExerciseCatalog version={catalogVersion} csrfToken={csrfToken} />
+    <ExerciseCatalog version={catalogVersion} day={day} refreshVersion={refreshVersion} csrfToken={csrfToken} />
   </section>
 }
