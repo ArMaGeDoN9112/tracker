@@ -710,3 +710,54 @@ test('offers only eligible day habits, distinguishes equal names, and never save
   expect(writes[0]).not.toHaveProperty('habit_id')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('refreshes the failed habit catalog from the selected day without writing a mark', async ({page},info) => {
+  const {name,items,headers}=await seedRoutineOrder(page,info.project.name,'Повтор каталога привычек')
+  const today=(await (await page.request.get('/api/habits/marks')).json()).day as string
+  async function add(label:string) {
+    const response=await page.request.post('/api/habits',{headers,data:{
+      operation_id:crypto.randomUUID(),name:label,kind:'check',
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const eligible=await add('Можно выбрать '+info.project.name)
+  const linked=await add('Уже связана '+info.project.name)
+  const other=await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:'Другое выполнение '+info.project.name,items,
+  }})
+  expect(other.ok()).toBe(true)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:(await other.json()).result_id,day:today,habit_id:linked,
+  }})).ok()).toBe(true)
+  let unavailable=true
+  await page.route(url=>url.pathname==='/api/habits',route=>{
+    if(unavailable&&route.request().method()==='GET')return route.fulfill({status:503})
+    return route.continue()
+  })
+  const writes:string[]=[]
+  page.on('request',req=>{
+    if(/^\/api\/(activity|habits)(\/|$)/.test(new URL(req.url()).pathname)&&req.method()!=='GET')writes.push(req.method())
+  })
+  await page.reload()
+  const card=page.getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const trigger=card.getByText('Привычки для связи с комплексом',{exact:true})
+  const quick=card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await trigger.click()
+  await expect(card.getByText(/Обновите день, чтобы повторить/)).toBeVisible()
+  await expect(quick).toBeEnabled()
+  unavailable=false
+  const retry=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/habits'
+    && response.request().method()==='GET' && response.ok())
+  await page.getByRole('group',{name:'День привычек',exact:true}).getByRole('button',{name:'Обновить',exact:true}).click()
+  await retry
+  await trigger.click()
+  const picker=card.getByLabel('Доступная привычка')
+  await expect(picker.locator(`option[value="${eligible}"]`)).toHaveCount(1)
+  await expect(picker.locator(`option[value="${linked}"]`)).toHaveCount(0)
+  await expect(picker).toHaveValue('')
+  await expect(quick).toBeEnabled()
+  await expect(page.getByLabel('День по Москве:')).toHaveValue(today)
+  expect(writes).toEqual([])
+})

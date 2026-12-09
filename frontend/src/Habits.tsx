@@ -196,7 +196,14 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {today && <TrackingDayControls inputId="habit-day" label="День по Москве:" groupLabel="День привычек"
         day={selectedDay} today={today} locked={dayLocked}
         onSelect={day => { quantity.cancelEdit(); selectDay(day) }}
-        onRefresh={() => { refreshMarks(); quantity.refresh(); lifecycle.refresh(); setLinkedMarksVersion(current => current + 1) }} />}
+        onRefresh={() => {
+          refreshMarks()
+          quantity.refresh()
+          // Retry the catalog too when the routine picker could not load it.
+          if (list.state === 'error') refresh()
+          else lifecycle.refresh()
+          setLinkedMarksVersion(current => current + 1)
+        }} />}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
         dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
