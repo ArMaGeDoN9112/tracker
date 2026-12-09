@@ -58,3 +58,7 @@ class RoutineCompletion(BaseModel):
     habit_id: str | None = None
     snapshot: RoutineSnapshot
     created_at: int
+
+
+class RoutineCompletionRecord(RoutineCompletion):
+    revision: int = Field(ge=1)

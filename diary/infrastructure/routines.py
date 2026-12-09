@@ -12,7 +12,8 @@ from diary.application.operations import ReceiptStore
 from diary.application.routines import RoutineCompletionTotals, RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
 from diary.domain.routines import (
-    RoutineCompletion, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot, RoutineSnapshotItem,
+    RoutineCompletion, RoutineCompletionRecord, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot,
+    RoutineSnapshotItem,
 )
 from diary.infrastructure.habits import SqliteHabits
 from diary.infrastructure.water import SqliteReceipts
@@ -73,6 +74,21 @@ class SqliteRoutines:
             routine_completion.c.day.between(start.isoformat(), end.isoformat()),
         )
         return RoutineCompletionTotals.model_validate(self.connection.execute(statement).mappings().one())
+
+    def active_completion(self, routine_id: str, day: date) -> RoutineCompletionRecord | None:
+        statement = select(routine_completion).where(
+            routine_completion.c.routine_id == routine_id,
+            routine_completion.c.day == day.isoformat(),
+            routine_completion.c.cancelled_at.is_(None),
+        )
+        row = self.connection.execute(statement).one_or_none()
+        if row is None:
+            return None
+        return RoutineCompletionRecord(
+            id=row.id, day=date.fromisoformat(row.day), minutes=row.minutes, habit_id=row.habit_id,
+            snapshot=RoutineSnapshot.model_validate_json(row.snapshot), created_at=row.created_at,
+            revision=row.revision,
+        )
 
     def has_completion(self, routine_id: str, day: date) -> bool:
         statement = select(routine_completion.c.id).where(

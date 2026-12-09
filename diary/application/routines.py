@@ -13,7 +13,8 @@ from diary.application.operations import (
 from diary.domain.exercises import ExerciseKind
 from diary.domain.habits import HabitKind
 from diary.domain.routines import (
-    RoutineCompletion, RoutineDefinition, RoutineDuration, RoutineItems, RoutineRecord, RoutineSnapshot,
+    RoutineCompletion, RoutineCompletionRecord, RoutineDefinition, RoutineDuration, RoutineItems, RoutineRecord,
+    RoutineSnapshot,
 )
 
 
@@ -40,6 +41,7 @@ class RoutineStore(Protocol):
     def all(self) -> list[RoutineRecord]: ...
     def snapshot(self, routine_id: str) -> RoutineSnapshot | None: ...
     def completion_totals(self, start: date, end: date) -> RoutineCompletionTotals: ...
+    def active_completion(self, routine_id: str, day: date) -> RoutineCompletionRecord | None: ...
     def has_completion(self, routine_id: str, day: date) -> bool: ...
     def active_completion_revision(self, completion_id: str) -> int | None: ...
     def cancel_completion(self, completion_id: str, now: int, revision: int) -> None: ...
@@ -145,6 +147,19 @@ class FutureRoutineSummaryEnd(ApplicationError):
 
     def __init__(self) -> None:
         super().__init__("Окончание сводки не может быть позже сегодня по Москве.")
+
+
+@dataclass
+class GetRoutineCompletionDay:
+    uow: RoutineUowFactory
+
+    def execute(self, routine_id: UUID, day: date) -> RoutineCompletionRecord | None:
+        identifier = str(routine_id)
+        with self.uow() as uow:
+            completion = uow.routines.active_completion(identifier, day)
+            if completion is None and uow.routines.revision(identifier) is None:
+                raise NotFound("Комплекс не найден.")
+            return completion
 
 
 @dataclass
