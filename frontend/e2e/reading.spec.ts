@@ -156,6 +156,59 @@ test('filters only reading day details and keeps the entry draft and totals', as
   expect(writes).toBe(1)
 })
 
+test('counts visible reading records, including after deleting the last matching record', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const day = testInfo.project.name === 'phone' ? '2000-09-19' : '2000-09-18'
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  await date.fill(day)
+  await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  for (const [book, amount, cumulative] of [[first, '3', 3], [first, '4', 7], [second, '5', 12]] as const) {
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(amount)
+    await save(page).click()
+    await expect(page.getByText(`За день: ${cumulative} стр.`, { exact: true })).toBeVisible()
+  }
+
+  const details = page.locator('.reading-totals details')
+  const rows = page.getByRole('list', { name: 'Записи чтения' }).locator('li > span')
+  const filter = page.getByLabel('Фильтр записей по книге', { exact: true })
+  const count = (visible: number, total: number) => details.getByText(`Показано записей: ${visible} из ${total}.`, { exact: true })
+  const openDetails = async () => {
+    if (await details.getAttribute('open') === null) await details.locator('summary').click()
+  }
+
+  await openDetails()
+  await expect(count(3, 3)).toBeVisible()
+  await pages(page).fill('9')
+  await filter.selectOption({ label: first })
+  await expect(count(2, 3)).toBeVisible()
+  await expect(rows).toHaveText([`${first}: 4 стр.`, `${first}: 3 стр.`])
+  await expect(page.getByText('За день: 12 стр.', { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${first}: 7 стр.`, { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${second}: 5 стр.`, { exact: true })).toBeVisible()
+
+  for (const [amount, remainder, visible, total] of [[4, 8, 1, 2], [3, 5, 0, 1]] as const) {
+    await page.getByRole('button', { name: `Удалить запись чтения: ${first} (${amount} стр.)`, exact: true }).click()
+    await page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true }).click()
+    await expect(page.getByText(`За день: ${remainder} стр.`, { exact: true })).toBeVisible()
+    await openDetails()
+    await expect(filter.locator('option:checked')).toHaveText(first)
+    await expect(count(visible, total)).toBeVisible()
+  }
+
+  await expect(rows).toHaveCount(0)
+  await expect(details.getByText('За этот день нет записей по выбранной книге.', { exact: true })).toBeVisible()
+  await filter.selectOption('')
+  await expect(count(1, 1)).toBeVisible()
+  await expect(rows).toHaveText([`${second}: 5 стр.`])
+  await expect(totals(page).getByRole('listitem')).toHaveText([`${second}: 5 стр.`])
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(second)
+  await expect(pages(page)).toHaveValue('9')
+  await expect(date).toHaveValue(day)
+})
+
 test('retries the same reading entry after a lost response and keeps its date fixed', async ({ page }) => {
   await openBooks(page)
   const book = await newBook(page)

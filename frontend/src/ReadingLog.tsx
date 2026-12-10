@@ -253,6 +253,7 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
             {entryBooks.map(id => <option key={id} value={id}>{label(id)}</option>)}
           </select>
         </>}
+        <p className="muted" role="status">Показано записей: {format(visibleEntries.length)} из {format(entries.length)}.</p>
         {visibleEntries.length === 0 && <p role="status">За этот день нет записей по выбранной книге.</p>}
         <ul aria-label="Записи чтения">{visibleEntries.map(entry =>
           <li key={entry.id}>
