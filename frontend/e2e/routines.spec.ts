@@ -270,6 +270,101 @@ test('leaves a stale plan visible and loads the newer template without overwriti
   ])
 })
 
+
+test('appends a duplicate with its own plan without changing the saved completion', async ({page},info) => {
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Добавление позиции')
+  const day='2007-04-06'
+  await page.getByLabel('День по Москве:').fill(day)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,
+  }})).ok()).toBe(true)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const current=card.getByRole('list',{name:'Текущий состав комплекса'}).getByRole('listitem')
+  const edit=card.getByRole('button',{name:'Добавить упражнение',exact:true})
+  const form=card.getByRole('form',{name:'Добавление упражнения'})
+  const select=form.getByLabel('Упражнение из каталога')
+  const count=form.getByLabel('План 4 (сек, необязательно)',{exact:true})
+  const save=form.getByRole('button',{name:'Сохранить добавление',exact:true})
+  const writes:unknown[]=[]
+  await page.route(`**/api/activity/routines/${id}/items`,async route=>{
+    writes.push(route.request().postDataJSON())
+    await route.continue()
+  })
+  await edit.click()
+  await expect(form.getByRole('heading')).toBeFocused()
+  await expect(save).toBeDisabled()
+  await select.selectOption(entries[0].id)
+  await count.fill('20')
+  await form.getByRole('button',{name:'Отменить добавление',exact:true}).click()
+  await expect(edit).toBeFocused()
+  await expect(current).toHaveCount(3)
+  expect(writes).toEqual([])
+
+  await edit.click()
+  await expect(select).toHaveValue('')
+  await select.selectOption(entries[0].id)
+  await count.fill('1000001')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('целое число')
+  await expect(count).toBeFocused()
+  expect(writes).toEqual([])
+  await count.fill('20')
+  await save.click()
+  await expect(edit).toBeFocused()
+  await expect(current).toHaveText([
+    `${entries[0].name} · 30 сек`,entries[1].name,`${entries[0].name} · 12 сек`,`${entries[0].name} · 20 сек`,
+  ])
+  expect(writes).toEqual([{
+    operation_id:expect.any(String),expected_revision:1,items:[...items,{exercise_id:entries[0].id,planned_count:20}],
+  }])
+  await card.getByText('Состав на момент выполнения',{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Состав на момент выполнения'}).getByRole('listitem')).toHaveText([
+    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Время · План: 12 сек`,
+  ])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('appends a check-only position without a plan and stops at 100 items', async ({page},info) => {
+  const {name,id,headers,entries,items}=await seedRoutineOrder(page,info.project.name,'Предел комплекса')
+  const before=Array.from({length:99},()=>items[0])
+  expect((await page.request.put(`/api/activity/routines/${id}/items`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,items:before,
+  }})).ok()).toBe(true)
+  await page.reload()
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const edit=card.getByRole('button',{name:'Добавить упражнение',exact:true})
+  const form=card.getByRole('form',{name:'Добавление упражнения'})
+  const select=form.getByLabel('Упражнение из каталога')
+  const save=form.getByRole('button',{name:'Сохранить добавление',exact:true})
+  const writes:unknown[]=[]
+  await page.route(`**/api/activity/routines/${id}/items`,async route=>{
+    writes.push(route.request().postDataJSON())
+    await route.continue()
+  })
+  await edit.click()
+  await select.selectOption(entries[0].id)
+  await form.getByLabel('План 100 (сек, необязательно)',{exact:true}).fill('30')
+  await select.selectOption(entries[1].id)
+  await expect(form.getByRole('textbox')).toHaveCount(0)
+  await save.click()
+  const current=card.getByRole('list',{name:'Текущий состав комплекса'}).getByRole('listitem')
+  await expect(current).toHaveCount(100)
+  await expect(current.last()).toHaveText(entries[1].name)
+  expect(writes).toEqual([{
+    operation_id:expect.any(String),expected_revision:2,items:[...before,items[1]],
+  }])
+  await edit.click()
+  await expect(form.getByText('В комплексе уже 100 упражнений. Добавить ещё нельзя.')).toBeVisible()
+  await expect(select).toHaveCount(0)
+  await expect(save).toBeDisabled()
+  await form.getByRole('button',{name:'Отменить добавление',exact:true}).click()
+  expect(writes).toHaveLength(1)
+})
+
 async function seedRoutineOrder(page: Page, device: string, label: string, withReps = false) {
   if (device === 'phone') await page.setViewportSize({width:320,height:720})
   await page.goto('/?section=habits')

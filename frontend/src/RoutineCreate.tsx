@@ -7,11 +7,29 @@ type RoutineItem = { exercise_id: string; planned_count: number | null }
 type SavedRoutine = { id: string; name: string; revision: number; items: RoutineItem[] }
 type RoutineWrite = { operation_id: string; name: string; items: RoutineItem[] }
 type ItemsWrite = { operation_id: string; expected_revision: number; items: RoutineItem[] }
-type EditMode = 'order' | 'plan'
+type EditMode = 'order' | 'plan' | 'append'
 type DraftItem = { key: number; exercise: Exercise; count: string }
 type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: SavedRoutine[] }
 const path = '/api/activity/routines'
 const maxPlan = 1_000_000
+const maxItems = 100
+const itemEdits = {
+  order: {
+    trigger: 'Изменить порядок', title: 'Порядок упражнений', saved: 'Порядок упражнений сохранён.',
+    save: 'Сохранить порядок', retry: 'Повторить сохранение порядка', cancel: 'Отменить правку порядка',
+    stale: 'Не удалось сохранить порядок.', rejected: 'Порядок не сохранён. Проверьте состав и попробуйте ещё раз.',
+  },
+  plan: {
+    trigger: 'Изменить план', title: 'План упражнений', saved: 'План упражнений сохранён.',
+    save: 'Сохранить план', retry: 'Повторить сохранение плана', cancel: 'Отменить правку плана',
+    stale: 'Не удалось сохранить план.', rejected: 'План не сохранён. Проверьте значения и попробуйте ещё раз.',
+  },
+  append: {
+    trigger: 'Добавить упражнение', title: 'Добавление упражнения', saved: 'Упражнение добавлено в комплекс.',
+    save: 'Сохранить добавление', retry: 'Повторить сохранение добавления', cancel: 'Отменить добавление',
+    stale: 'Не удалось добавить упражнение.', rejected: 'Упражнение не добавлено. Проверьте выбор и попробуйте ещё раз.',
+  },
+} satisfies Record<EditMode, Record<string, string>>
 
 function isRoutineItem(value: unknown): value is RoutineItem {
   return typeof value === 'object' && value !== null
@@ -29,7 +47,7 @@ function isSavedRoutine(value: unknown): value is SavedRoutine {
     && 'revision' in value && typeof value.revision === 'number'
     && Number.isSafeInteger(value.revision) && value.revision >= 1
     && 'items' in value && Array.isArray(value.items) && value.items.length >= 1
-    && value.items.length <= 100 && value.items.every(isRoutineItem)
+    && value.items.length <= maxItems && value.items.every(isRoutineItem)
 }
 
 function unit(kind: Exercise['kind']) {
@@ -99,7 +117,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   }
 
   function add() {
-    if (!selected || locked || items.length >= 100) return
+    if (!selected || locked || items.length >= maxItems) return
     const key = ++nextId.current
     setItems(rows => [...rows, {key, exercise: selected, count: ''}])
     setExerciseId('')
@@ -116,7 +134,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         nameInput.current?.focus()
         return
       }
-      if (!items.length || items.length > 100) {
+      if (!items.length || items.length > maxItems) {
         setError('Добавьте от 1 до 100 упражнений.')
         return
       }
@@ -175,12 +193,12 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         else if (!busy.current && !pending) close()
       }}>Создать комплекс</button>
     {saved && <p role="status">Комплекс сохранён.</p>}
-    {editSaved && <p role="status">{editSaved === 'order' ? 'Порядок упражнений сохранён.' : 'План упражнений сохранён.'}</p>}
+    {editSaved && <p role="status">{itemEdits[editSaved].saved}</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
       <label htmlFor="routine-name">Название комплекса</label>
       <input id="routine-name" ref={nameInput} value={name} disabled={locked} onChange={event => setName(event.currentTarget.value)} />
       <label htmlFor="routine-exercise">Упражнение из каталога</label>
-      <select id="routine-exercise" value={selected?.id ?? ''} disabled={locked || !exercises?.length || items.length >= 100}
+      <select id="routine-exercise" value={selected?.id ?? ''} disabled={locked || !exercises?.length || items.length >= maxItems}
         onChange={event => setExerciseId(event.currentTarget.value)}>
         <option value="">Выберите упражнение</option>
         {exercises?.map(row => <option key={row.id} value={row.id}>
@@ -189,7 +207,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       </select>
       {exercises?.length === 0 && <p>Сначала добавьте упражнение в каталог.</p>}
       {exercises === null && <p>Упражнения пока недоступны. После загрузки каталога можно продолжить.</p>}
-      <button type="button" className="secondary" disabled={locked || !selected || items.length >= 100}
+      <button type="button" className="secondary" disabled={locked || !selected || items.length >= maxItems}
         onClick={add}>Добавить в комплекс</button>
       {items.length > 0 && <ol aria-label="Состав нового комплекса">{items.map((item, index) => {
         const label = unit(item.exercise.kind)
@@ -225,13 +243,13 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
-          {(['order', 'plan'] as const).map(mode => {
+          {(['order', 'plan', 'append'] as const).map(mode => {
             if (mode === 'plan' && !row.items.some(item => {
               const exercise = byId.get(item.exercise_id)
               return exercise && unit(exercise.kind) !== null
             }) && !(editing?.id === row.id && editing.mode === mode)) return null
             const active = editing?.id === row.id && editing.mode === mode
-            return <RoutineItemsEditor key={mode} mode={mode} row={row} byId={byId} csrfToken={csrfToken}
+            return <RoutineItemsEditor key={mode} mode={mode} row={row} byId={byId} catalogUnavailable={exercises === null} csrfToken={csrfToken}
               active={active} unavailable={open || (editing !== null && !active)}
               onStart={() => { setEditSaved(null); setSaved(false); setEditing({id: row.id, mode}) }}
               onClose={refresh => {
@@ -263,10 +281,11 @@ function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {
     + (item.planned_count !== null && label ? ` · ${item.planned_count} ${label}` : '')
 }
 
-function RoutineItemsEditor({mode, row, byId, active, unavailable, csrfToken, onStart, onClose, onSaved}: {
+function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavailable, csrfToken, onStart, onClose, onSaved}: {
   mode: EditMode
   row: SavedRoutine
   byId: ReadonlyMap<string, Exercise>
+  catalogUnavailable: boolean
   active: boolean
   unavailable: boolean
   csrfToken: () => Promise<string>
@@ -285,17 +304,18 @@ function RoutineItemsEditor({mode, row, byId, active, unavailable, csrfToken, on
   return <>
     <button ref={trigger} type="button" className="secondary" disabled={unavailable}
       aria-expanded={active} aria-controls={active ? `routine-${mode}-${row.id}` : undefined}
-      aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>{mode === 'order' ? 'Изменить порядок' : 'Изменить план'}</button>
-    {active && <RoutineItemsDraft mode={mode} row={row} byId={byId} csrfToken={csrfToken}
+      aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>{itemEdits[mode].trigger}</button>
+    {active && <RoutineItemsDraft mode={mode} row={row} byId={byId} catalogUnavailable={catalogUnavailable} csrfToken={csrfToken}
       onClose={refresh => { restoreFocus.current = !refresh; onClose(refresh) }}
       onSaved={(items, revision, replayed) => { restoreFocus.current = !replayed; onSaved(items, revision, replayed) }} />}
   </>
 }
 
-function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
+function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onClose, onSaved}: {
   mode: EditMode
   row: SavedRoutine
   byId: ReadonlyMap<string, Exercise>
+  catalogUnavailable: boolean
   csrfToken: () => Promise<string>
   onClose: (refresh: boolean) => void
   onSaved: (items: RoutineItem[], revision: number, replayed: boolean) => void
@@ -306,6 +326,8 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
     const exercise = byId.get(item.exercise_id)
     return mode === 'plan' && exercise ? unit(exercise.kind) : null
   }))
+  const [exerciseId, setExerciseId] = useState('')
+  const [count, setCount] = useState('')
   const [pending, setPending] = useState<ItemsWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
@@ -315,12 +337,18 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const nextFocus = useRef<string | null>(null)
   const locked = saving || pending !== null || stale
+  const labels = itemEdits[mode]
+  const atLimit = row.items.length >= maxItems
+  const selected = mode === 'append' && !atLimit ? byId.get(exerciseId) : undefined
+  const appendUnit = selected ? unit(selected.kind) : null
+  const appendInvalid = appendUnit !== null && invalidPlan(count)
   const badPlan = plans.findIndex((count, i) => planUnits[i] !== null && invalidPlan(count))
   const nextItems = order.map(key => planUnits[key] === null ? row.items[key] : {
     exercise_id: row.items[key].exercise_id, planned_count: plans[key] === '' ? null : +plans[key],
   })
-  const changed = badPlan !== -1 || nextItems.some((item, index) => item.exercise_id !== row.items[index].exercise_id
-    || item.planned_count !== row.items[index].planned_count)
+  const changed = mode === 'append' ? selected !== undefined
+    : badPlan !== -1 || nextItems.some((item, index) => item.exercise_id !== row.items[index].exercise_id
+      || item.planned_count !== row.items[index].planned_count)
 
   useLayoutEffect(() => { formHeading.current?.focus() }, [])
   useLayoutEffect(() => {
@@ -345,13 +373,16 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy.current || stale || (!pending && !changed)) return
-    if (!pending && badPlan !== -1) {
+    if (!pending && (badPlan !== -1 || appendInvalid)) {
       setError('Укажите целое число от 1 до 1 000 000 или оставьте поле пустым.')
-      event.currentTarget.querySelector<HTMLInputElement>(`[data-plan-position="${badPlan}"]`)?.focus()
+      event.currentTarget.querySelector<HTMLInputElement>(`[data-plan-position="${mode === 'append' ? row.items.length : badPlan}"]`)?.focus()
       return
     }
     const input: ItemsWrite = pending ?? {
-      operation_id: crypto.randomUUID(), expected_revision: row.revision, items: nextItems,
+      operation_id: crypto.randomUUID(), expected_revision: row.revision,
+      items: selected ? [...row.items, {
+        exercise_id: selected.id, planned_count: appendUnit !== null && count !== '' ? +count : null,
+      }] : nextItems,
     }
     busy.current = true
     setSaving(true)
@@ -374,12 +405,9 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
       } else if (response.status === 409) {
         setPending(null)
         setStale(true)
-        setError(mode === 'order'
-          ? 'Не удалось сохранить порядок. Обновите список комплексов перед новой правкой.'
-          : 'Не удалось сохранить план. Обновите список комплексов перед новой правкой.')
+        setError(`${labels.stale} Обновите список комплексов перед новой правкой.`)
       } else if (!pending && [400, 403, 404, 422].includes(response.status)) {
-        setError(mode === 'order' ? 'Порядок не сохранён. Проверьте состав и попробуйте ещё раз.'
-          : 'План не сохранён. Проверьте значения и попробуйте ещё раз.')
+        setError(labels.rejected)
       } else {
         throw new Error()
       }
@@ -398,8 +426,30 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
 
   const id = `routine-${mode}-${row.id}`
   return <form id={id} aria-labelledby={`${id}-heading`} onSubmit={submit}>
-    <h5 id={`${id}-heading`} ref={formHeading} tabIndex={-1}>{mode === 'order' ? 'Порядок упражнений' : 'План упражнений'}</h5>
-    <ol aria-label={mode === 'order' ? 'Черновик порядка' : 'Черновик плана'}>{order.map((key, index) => <li key={key}>
+    <h5 id={`${id}-heading`} ref={formHeading} tabIndex={-1}>{labels.title}</h5>
+    {mode === 'append' ? <>
+      {atLimit ? <p>В комплексе уже 100 упражнений. Добавить ещё нельзя.</p> : <>
+        <p>Упражнение будет добавлено в конец комплекса.</p>
+        <label htmlFor={`${id}-exercise`}>Упражнение из каталога</label>
+        <select id={`${id}-exercise`} value={selected?.id ?? ''} disabled={locked || byId.size === 0}
+          onChange={event => {
+            setExerciseId(event.currentTarget.value)
+            setCount('')
+            setError('')
+          }}>
+          <option value="">Выберите упражнение</option>
+          {[...byId.values()].map(exercise => <option key={exercise.id} value={exercise.id}>
+            {exercise.name} ({unit(exercise.kind) ?? 'отметка'})
+          </option>)}
+        </select>
+        {byId.size === 0 && <p>{catalogUnavailable ? 'Каталог упражнений пока недоступен.'
+          : 'Сначала добавьте упражнение в каталог.'}</p>}
+        {appendUnit && <label>План {row.items.length + 1} ({appendUnit}, необязательно)
+          <input data-plan-position={row.items.length} inputMode="numeric" value={count} disabled={locked}
+            onChange={event => setCount(event.currentTarget.value)} />
+        </label>}
+      </>}
+    </> : <ol aria-label={mode === 'order' ? 'Черновик порядка' : 'Черновик плана'}>{order.map((key, index) => <li key={key}>
       <strong>{mode === 'plan' && planUnits[key] !== null
         ? (byId.get(row.items[key].exercise_id)?.name ?? 'Упражнение из каталога')
         : itemText(row.items[key], byId)}</strong>
@@ -421,13 +471,12 @@ function RoutineItemsDraft({mode, row, byId, csrfToken, onClose, onSaved}: {
             onClick={() => move(index, step)}>{step < 0 ? 'Вверх' : 'Вниз'}</button>
         })}
       </div>}
-    </li>)}</ol>
+    </li>)}</ol>}
     {error && <p role="alert" className="error">{error}</p>}
     <button type="submit" disabled={saving || stale || (!pending && !changed)}>{saving ? 'Сохраняем…' : pending
-      ? (mode === 'order' ? 'Повторить сохранение порядка' : 'Повторить сохранение плана')
-      : (mode === 'order' ? 'Сохранить порядок' : 'Сохранить план')}</button>
+      ? labels.retry : labels.save}</button>
     <button type="button" className="secondary" disabled={saving || pending !== null}
       onClick={() => onClose(stale)}>{stale ? 'Закрыть черновик и обновить список'
-        : (mode === 'order' ? 'Отменить правку порядка' : 'Отменить правку плана')}</button>
+        : labels.cancel}</button>
   </form>
 }
