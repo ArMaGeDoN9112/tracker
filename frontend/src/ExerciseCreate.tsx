@@ -15,6 +15,8 @@ type ExerciseWrite = Pick<ExerciseCard, 'name' | 'kind'> & { operation_id: strin
 type RenameWrite = { operation_id: string; expected_revision: number; name: string }
 type CatalogState = { state: 'loading' | 'error' } | { state: 'ready'; rows: ExerciseCard[] }
 
+const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
+
 function exerciseLabel(kind: unknown) {
   return kinds.find(([value]) => value === kind)?.[1]
 }
@@ -40,6 +42,8 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const busy = useRef(false)
   const [editing, setEditing] = useState<ExerciseCard | null>(null)
@@ -49,6 +53,10 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
   const [conflict, setConflict] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const key = searchKey(query)
+  const visibleRows = state.state === 'ready'
+    ? (key ? state.rows.filter(row => searchKey(row.name).includes(key)) : state.rows)
+    : []
   const latest = conflict && state.state === 'ready'
     ? state.rows.find(row => row.id === editing?.id) : undefined
 
@@ -172,16 +180,26 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
     </form>}
     {state.state === 'ready' && (state.rows.length === 0
       ? <p className="muted" role="status">Упражнений пока нет.</p>
-      : <ul aria-label="Сохранённые упражнения">
-        {state.rows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span>
-          <button type="button" className="secondary" disabled={editing !== null}
-            aria-label={`Переименовать: ${row.name}`} onClick={() => {
-              setSaved(false)
-              setEditing(row)
-              setDraft(row.name)
-            }}>Переименовать</button>
-        </li>)}
-      </ul>)}
+      : <>
+        <label className="exercise-search" htmlFor="exercise-search">Поиск упражнений по названию</label>
+        <input id="exercise-search" type="search" ref={search} value={query} autoComplete="off"
+          onChange={event => setQuery(event.currentTarget.value)} />
+        {query !== '' && <button type="button" className="secondary" onClick={() => {
+          setQuery('')
+          search.current?.focus()
+        }}>Очистить поиск упражнений</button>}
+        {visibleRows.length === 0 ? <p className="muted" role="status">Упражнения не найдены.</p>
+          : <ul aria-label="Сохранённые упражнения">
+            {visibleRows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span>
+              <button type="button" className="secondary" disabled={editing !== null}
+                aria-label={`Переименовать: ${row.name}`} onClick={() => {
+                  setSaved(false)
+                  setEditing(row)
+                  setDraft(row.name)
+                }}>Переименовать</button>
+            </li>)}
+          </ul>}
+      </>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
       day={day} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} />

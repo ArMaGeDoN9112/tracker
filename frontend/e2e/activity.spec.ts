@@ -353,3 +353,63 @@ test('switches the walk period, retries the selected range and keeps the selecte
   await clear.click()
   await expect(mark).toBeEnabled()
 })
+
+test('filters only the exercise catalog by Cyrillic name and reevaluates renamed rows', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const {date,card}=await openHabits(page)
+  const headers={Origin:'https://localhost:5173','X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
+  const name=`Подъём • ${info.project.name}`
+  const other=`Выпады для поиска • ${info.project.name}`
+  const renamed=`Ступенька • ${info.project.name}`
+  const seed=async (name:string,kind:string)=>{
+    const response=await page.request.post('/api/activity/exercises',{headers,data:{operation_id:crypto.randomUUID(),name,kind}})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  await seed(name,'time')
+  const otherId=await seed(other,'repetitions')
+  await page.reload()
+  await date.fill('2008-07-26')
+  const catalog=page.getByRole('region',{name:'Каталог упражнений',exact:true})
+  const search=catalog.getByRole('searchbox',{name:'Поиск упражнений по названию'})
+  const rows=catalog.getByRole('list',{name:'Сохранённые упражнения'}).getByRole('listitem')
+  await expect(search).toBeVisible()
+  const requests:string[]=[]
+  await page.route(/\/api\/activity\/(exercises|routines)(?:[/?].*)?$/,route=>{
+    requests.push(route.request().method())
+    return route.continue()
+  })
+  const spelling=`  ПОДЪЕ\u0308М • ${info.project.name.toUpperCase()}  `
+  await search.fill(spelling)
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(name)
+  const routines=page.getByRole('region',{name:'Комплексы упражнений'})
+  await routines.getByRole('button',{name:'Создать комплекс',exact:true}).click()
+  const compose=routines.getByRole('form',{name:'Новый комплекс'})
+  const picker=compose.getByLabel('Упражнение из каталога')
+  await picker.selectOption(otherId)
+  await expect(picker.locator('option:checked')).toContainText(other)
+  await search.fill('неттакогосовпадения')
+  await expect(catalog.getByRole('status')).toHaveText('Упражнения не найдены.')
+  await expect(picker).toHaveValue(otherId)
+  await catalog.getByRole('button',{name:'Очистить поиск упражнений'}).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await expect(rows.filter({hasText:other})).toBeVisible()
+  expect(requests).toEqual([])
+  await compose.getByRole('button',{name:'Отменить создание комплекса'}).click()
+
+  await search.fill(spelling)
+  await catalog.getByRole('button',{name:`Переименовать: ${name}`,exact:true}).click()
+  await catalog.getByLabel('Новое название').fill(renamed)
+  await catalog.getByRole('button',{name:'Сохранить название',exact:true}).click()
+  await expect(catalog.getByText('Упражнения не найдены.',{exact:true})).toBeVisible()
+  await expect(search).toHaveValue(spelling)
+  await search.fill(renamed.toUpperCase())
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText(renamed)
+  await expect(date).toHaveValue('2008-07-26')
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  expect(requests.filter(method=>method!=='GET')).toEqual(['PUT'])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
