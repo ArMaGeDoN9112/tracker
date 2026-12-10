@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { RoutineDetails, type RoutineHabits } from './RoutineDetails'
 
@@ -15,6 +15,7 @@ type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: Sav
 const path = '/api/activity/routines'
 const maxPlan = 1_000_000
 const maxItems = 100
+const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
 const itemEdits = {
   order: {
     trigger: 'Изменить порядок', title: 'Порядок упражнений', saved: 'Порядок упражнений сохранён.',
@@ -75,6 +76,19 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
 }) {
   const [state, setState] = useState<RoutineState>({state: 'loading'})
   const [reload, setReload] = useState(0)
+  const [query, setQuery] = useState('')
+  const [completionEdits, setCompletionEdits] = useState<ReadonlySet<string>>(() => new Set())
+  const search = useRef<HTMLInputElement>(null)
+  const searchTerm = searchKey(query)
+  const completionEditChanged = useCallback((id: string, active: boolean) => {
+    setCompletionEdits(current => {
+      if (current.has(id) === active) return current
+      const next = new Set(current)
+      if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
   const [editing, setEditing] = useState<{ id: string; mode: EditMode } | null>(null)
   const [editSaved, setEditSaved] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -93,6 +107,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
   const selected = byId.get(exerciseId)
+  const matches = (name: string) => !searchTerm || searchKey(name).includes(searchTerm)
+  const pinned = (id: string) => editing?.id === id || completionEdits.has(id)
+  const noneMatch = state.state === 'ready' && !state.rows.some(row => matches(row.name))
+  const hasPinnedOutside = state.state === 'ready' && state.rows.some(row => !matches(row.name) && pinned(row.id))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -250,9 +268,20 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       }}>Повторить загрузку комплексов</button>
     </>}
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
-      : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
+      : <>
+        <label className="routine-search" htmlFor="routine-catalog-search">Поиск комплексов по названию</label>
+        <input id="routine-catalog-search" type="search" ref={search} value={query} autoComplete="off"
+          onChange={event => setQuery(event.currentTarget.value)} />
+        {query !== '' && <button type="button" className="secondary" onClick={() => {
+          setQuery('')
+          search.current?.focus()
+        }}>Очистить поиск комплексов</button>}
+        {noneMatch && <p className="muted" role="status">Комплексы не найдены.</p>}
+        {hasPinnedOutside && <p className="muted">Комплекс с незавершённой правкой или записью остаётся видимым.</p>}
+        <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
+        {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
         <RoutineDetails name={row.name} routineId={row.id} day={day} routineHabits={routineHabits} refreshVersion={refreshVersion}
-          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged}>
+          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}>
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
@@ -263,8 +292,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
             onClose={refresh => {
               setEditing(null)
               if (refresh) { heading.current?.focus(); setReload(current => current + 1) }
+              else if (!matches(row.name) && !completionEdits.has(row.id)) search.current?.focus()
             }}
             onSaved={(next, superseded) => {
+              if (!matches(next.name) && !completionEdits.has(row.id)) search.current?.focus()
               updateRow(next)
               setEditSaved(superseded ? 'Показано актуальное название из более поздней правки.' : 'Название комплекса сохранено.')
               setEditing(null)
@@ -281,12 +312,14 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
               onClose={refresh => {
                 setEditing(null)
                 if (refresh) { heading.current?.focus(); setReload(current => current + 1) }
+                else if (!matches(row.name) && !completionEdits.has(row.id)) search.current?.focus()
               }}
               onSaved={(items, revision, replayed) => {
                 if (replayed) {
                   heading.current?.focus()
                   setReload(current => current + 1)
                 } else {
+                  if (!matches(row.name) && !completionEdits.has(row.id)) search.current?.focus()
                   updateRow({...row, items, revision})
                 }
                 setEditSaved(itemEdits[mode].saved)
@@ -294,7 +327,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
               }} />
           })}
         </RoutineDetails>
-      </li>)}</ul>)}
+      </li>)}</ul></>)}
   </section>
 }
 

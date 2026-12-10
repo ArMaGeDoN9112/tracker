@@ -747,7 +747,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .exercise-catalog,.routine-catalog { margin-top:12px; }
 .exercise-catalog h4,.routine-catalog h4 { margin:0; }
 .exercise-catalog button,.routine-catalog button { min-height:44px; margin-top:8px; }
-.exercise-search { display:block; margin-block:8px 4px; }
+.exercise-search,.routine-search { display:block; margin-block:8px 4px; }
 .exercise-catalog input[type="search"] { min-width:0; width:100%; min-height:44px; }
 .exercise-catalog ul { list-style:none; margin:4px 0 0; padding:0; }
 .exercise-catalog li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; padding:8px 0; border-top:1px solid var(--border); }

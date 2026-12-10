@@ -1295,3 +1295,66 @@ test('keeps the name draft on a revision conflict and requires a fresh explicit 
   expect(await read()).toMatchObject({name:draft,items:newItems,revision:4})
   await expect(date).toHaveValue('2008-07-15')
 })
+
+test('searches saved routines without hiding an edit or a saved mark awaiting retry', async ({page},info) => {
+  const {name,id,items,headers}=await seedRoutineOrder(page,info.project.name,'Подъём для поиска')
+  const otherName=`Вечерняя разминка ${info.project.name}`
+  const second=await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:otherName,items,
+  }})
+  expect(second.ok()).toBe(true)
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  const firstDay='2008-07-14'
+  const secondDay='2008-07-15'
+  await date.fill(firstDay)
+  const region=page.getByRole('region',{name:'Комплексы упражнений'})
+  const search=region.getByRole('searchbox',{name:'Поиск комплексов по названию'})
+  const list=region.getByRole('list',{name:'Сохранённые комплексы',exact:true})
+  const card=list.getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  const needle='  ПОДЪЕ\u0308М ДЛЯ ПОИСКА  '
+  await search.fill(needle)
+  await expect(page.getByText(name,{exact:true})).toBeVisible()
+  await expect(page.getByText(otherName,{exact:true})).toBeHidden()
+
+  await card.getByText(name,{exact:true}).click()
+  const edit=card.getByRole('button',{name:'Переименовать комплекс',exact:true})
+  await edit.click()
+  const form=card.getByRole('form',{name:'Переименование комплекса'})
+  const input=form.getByLabel('Новое название комплекса')
+  await input.fill('Не терять черновик')
+  await search.fill(otherName.toUpperCase())
+  await expect(input).toHaveValue('Не терять черновик')
+  await expect(page.getByText(otherName,{exact:true})).toBeVisible()
+  await expect(region.getByText(/незавершённой правкой/)).toBeVisible()
+  await region.getByRole('button',{name:'Очистить поиск комплексов'}).click()
+  await expect(search).toBeFocused()
+  await expect(input).toHaveValue('Не терять черновик')
+  await expect(date).toHaveValue(firstDay)
+  await form.getByRole('button',{name:'Отменить переименование'}).click()
+
+  const attempts: unknown[]=[]
+  await page.route('**/api/activity/routine-completions',async route=>{
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length!==1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true}).click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить отметку')
+  await search.fill('неттакогокомплекса')
+  await expect(region.getByText('Комплексы не найдены.',{exact:true})).toBeVisible()
+  await date.fill(secondDay)
+  await expect(search).toHaveValue('неттакогокомплекса')
+  const retry=card.getByRole('button',{name:`Повторить отметку комплекса за ${firstDay}`,exact:true})
+  await expect(retry).toBeVisible()
+  await retry.click()
+  await expect(list).toBeHidden()
+  expect(attempts).toEqual([expect.objectContaining({routine_id:id,day:firstDay}),attempts[0]])
+  await expect(date).toHaveValue(secondDay)
+  await search.fill(needle)
+  await expect(card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})).toBeVisible()
+  await date.fill(firstDay)
+  await expect(card.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

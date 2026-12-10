@@ -124,7 +124,7 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, children }: {
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, routineHabits, children }: {
   routineHabits: RoutineHabits
   name: string
   routineId: string
@@ -132,6 +132,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   refreshVersion: number
   csrfToken: () => Promise<string>
   onCompletionChanged: (refreshHabits: boolean) => void
+  onEditActivity: (routineId: string, active: boolean) => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -155,6 +156,10 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
 
   const editing = current?.state === 'marked' && draft?.key === key
   const editorVisible = editing && !pending && !saving
+  const unfinished = Boolean(editing || confirming || pending || saving)
+  useLayoutEffect(() => {
+    onEditActivity(routineId, unfinished)
+  }, [onEditActivity, routineId, unfinished])
 
   useEffect(() => { setConfirmKey(null); setDraft(null) }, [key])
   useLayoutEffect(() => {
