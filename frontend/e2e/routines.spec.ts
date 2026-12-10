@@ -1407,3 +1407,62 @@ test('returns keyboard focus before hiding a filtered routine after cancelling a
   await expect(date).toHaveValue(day)
   expect(await (await page.request.get(path)).json()).toEqual(before)
 })
+
+test('shares the activity range and ignores late replies for the previous range', async ({page},info) => {
+  const {id,headers}=await seedRoutineOrder(page,info.project.name,'Единый период активности')
+  const desktop=info.project.name==='desktop'
+  if (!desktop) await page.setViewportSize({width:320,height:720})
+  const [day,extra,weekStart,monthStart,endLabel]=desktop
+    ? ['2009-03-31','2009-03-10','25.03.2009','02.03.2009','31.03.2009']
+    : ['2009-05-31','2009-05-10','25.05.2009','02.05.2009','31.05.2009']
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  expect((await page.request.put('/api/activity/walk',{headers,data:{
+    operation_id:crypto.randomUUID(),day:extra,walked:true,expected_revision:0,
+  }})).ok()).toBe(true)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:extra,minutes:19,
+  }})).ok()).toBe(true)
+
+  let release!: () => void
+  const gate=new Promise<void>(resolve => { release=resolve })
+  const held=new Set<string>()
+  let released=0
+  await page.route(/\/api\/activity\/(walk|routine-completions)\/summary\?/,async route=>{
+    const url=new URL(route.request().url())
+    expect(route.request().method()).toBe('GET')
+    expect(url.searchParams.get('end')).toBe(day)
+    if (url.searchParams.get('days')!=='7' || held.has(url.pathname)) return route.continue()
+    held.add(url.pathname)
+    const result=await route.fetch()
+    await gate
+    try { await route.fulfill({response:result}) } catch { /* The stale request may already be aborted. */ }
+    finally { released++ }
+  })
+
+  const summary=page.getByRole('region',{name:'Сводка активности',exact:true})
+  const choices=summary.getByRole('group',{name:'Период активности',exact:true})
+  const week=choices.getByRole('button',{name:'7 дней',exact:true})
+  const month=choices.getByRole('button',{name:'30 дней',exact:true})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+  const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
+  try {
+    await expect(week).toHaveAttribute('aria-pressed','true')
+    await expect.poll(()=>held.size).toBe(2)
+    await month.click()
+    await expect(month).toHaveAttribute('aria-pressed','true')
+    await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+    await expect(routines.getByText('Записано: 19 мин (для 1 из 1 выполнений)',{exact:true})).toBeVisible()
+    for (const column of [walks,routines]) await expect(column.locator('time')).toHaveText([monthStart,endLabel])
+  } finally { release() }
+  await expect.poll(()=>released).toBe(2)
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await expect(routines.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
+  await week.click()
+  for (const column of [walks,routines]) await expect(column.locator('time')).toHaveText([weekStart,endLabel])
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(routines.getByText('Выполнено комплексов: 0',{exact:true})).toBeVisible()
+  await expect(date).toHaveValue(day)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

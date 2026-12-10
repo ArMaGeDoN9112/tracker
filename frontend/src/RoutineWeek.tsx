@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { privateFetch } from './access'
+import { ActivitySummaryRange, activityStart, type ActivityPeriod } from './ActivitySummaryRange'
 
 type Summary = {
   start: string
@@ -11,7 +12,7 @@ type Summary = {
 
 type Result = { state: 'loading' | 'error' } | { state: 'ready'; data: Summary }
 
-export function RoutineWeek({ day }: { day: string }) {
+export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result>({ state: 'loading' })
 
@@ -20,14 +21,13 @@ export function RoutineWeek({ day }: { day: string }) {
     async function read() {
       try {
         const response = await privateFetch(
-          `/api/activity/routine-completions/summary?days=7&end=${encodeURIComponent(day)}`,
+          `/api/activity/routine-completions/summary?days=${days}&end=${encodeURIComponent(day)}`,
           { signal: controller.signal },
         )
         if (!response.ok) throw new Error()
         const data: Summary = await response.json()
         const { completions, completions_with_minutes: recorded, total_minutes: minutes } = data
-        if (data.end !== day || typeof data.start !== 'string'
-          || !/^\d{4}-\d{2}-\d{2}$/.test(data.start) || data.start > day
+        if (data.end !== day || data.start !== activityStart(day, days)
           || !Number.isSafeInteger(completions) || completions < 0
           || !Number.isSafeInteger(recorded) || recorded < 0 || recorded > completions
           || (recorded === 0 ? minutes !== null
@@ -41,7 +41,7 @@ export function RoutineWeek({ day }: { day: string }) {
     }
     void read()
     return () => controller.abort()
-  }, [day, attempt])
+  }, [day, days, attempt])
 
   return <div role="group" aria-label="Итоги комплексов">
     {result.state === 'loading' && <p role="status">Загружаем сводку комплексов…</p>}
@@ -52,11 +52,14 @@ export function RoutineWeek({ day }: { day: string }) {
         setAttempt(value => value + 1)
       }}>Повторить загрузку сводки комплексов</button>
     </>}
-    {result.state === 'ready' && <div role="status">
-      <p>Выполнено комплексов: {result.data.completions}</p>
-      {result.data.completions > 0 && <p>{result.data.total_minutes === null
-        ? 'Длительность не указана'
-        : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
-    </div>}
+    {result.state === 'ready' && <>
+      <ActivitySummaryRange start={result.data.start} end={result.data.end} />
+      <div role="status">
+        <p>Выполнено комплексов: {result.data.completions}</p>
+        {result.data.completions > 0 && <p>{result.data.total_minutes === null
+          ? 'Длительность не указана'
+          : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
+      </div>
+    </>}
   </div>
 }
