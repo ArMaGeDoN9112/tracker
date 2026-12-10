@@ -259,6 +259,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           <option value="check">Отметка</option>
           <option value="quantity">Количество</option>
         </select>
+        {kindFilter !== 'all' && <button type="button" disabled={filtersLocked} onClick={() => {
+          setSearch('')
+          setKindFilter('all')
+          if (nonArchived.length > 0 || archiveOpen) searchField.current?.focus()
+          else listHeading.current?.focus()
+        }}>Сбросить фильтры</button>}
       </div>}
       {(query || kindFilter !== 'all') && list.state === 'ready' && !nonArchived.some(matches) &&
         <p role="status" className="muted">{kindFilter === 'all'
