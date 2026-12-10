@@ -10,6 +10,9 @@ export function HabitStateControls({ entry, name, effectiveDay, locked, schedule
   const date = effectiveDay.split('-').reverse().join('.')
   return <>
     {entry.status && <p className="muted">Состояние на выбранный день: {habitStateText[entry.status]}</p>}
+    {entry.status === 'archived' && entry.archived_since && <p className="muted">
+      В архиве с <time dateTime={entry.archived_since}>{entry.archived_since.split('-').reverse().join('.')}</time> по Москве.
+    </p>}
     {future && <p role="status">Запланировано с {date}: {habitStateText[future.status]}</p>}
     <details>
       <summary>Управление привычкой</summary>

@@ -95,3 +95,44 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
         client.cookies.clear()
         assert client.get(getpath).status_code == 401
         assert client.put(path, json=resume).status_code == 401
+
+
+def test_archive_start_uses_effective_moscow_day_and_ignores_cancelled_resume(diary, monkeypatch):
+    _, database = diary
+    start = datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC)
+    supply = [milliseconds(start)]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: supply[0])
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        ids = [
+            client.post(BASE, json={"operation_id": str(uuid4()), "name": name, "kind": "check"}).json()["result_id"]
+            for name in ("Архив тест А", "Архив тест Б")
+        ]
+        first, second = ids
+        first_path = f"{BASE}/{first}/lifecycle"
+        read = f"{BASE}/lifecycle"
+
+        def dates(day=None):
+            response = client.get(read, params={"day": day} if day is not None else {})
+            assert response.status_code == 200
+            return {item["habit_id"]: item["archived_since"] for item in response.json()["habits"]}
+
+        assert client.put(first_path, json=plan("archived", "2026-12-07")).status_code == 200
+        assert dates() == {first: None, second: None}
+        supply[0] += 1000  # Midnight in Moscow.
+        assert client.put(first_path, json=plan("active", "2026-12-08", 1)).status_code == 200
+        assert client.put(first_path, json=plan("archived", "2026-12-08", 2)).status_code == 200
+        assert client.put(f"{BASE}/{second}/lifecycle", json=plan("archived", "2026-12-08")).status_code == 200
+        supply[0] += 86_400_000
+        assert dates() == {first: "2026-12-07", second: "2026-12-08"}
+        assert dates("2026-12-06") == {first: None, second: None}
+        assert dates("2026-12-07") == {first: "2026-12-07", second: None}
+
+        assert client.put(first_path, json=plan("active", "2026-12-09", 3)).status_code == 200
+        supply[0] += 86_400_000
+        assert dates() == {first: None, second: "2026-12-08"}
+        assert client.put(first_path, json=plan("archived", "2026-12-10", 4)).status_code == 200
+        supply[0] += 86_400_000
+        assert dates() == {first: "2026-12-10", second: "2026-12-08"}
+        assert dates("2026-12-08") == {first: "2026-12-07", second: "2026-12-08"}

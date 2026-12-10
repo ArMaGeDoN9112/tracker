@@ -4,6 +4,7 @@ import { privateFetch } from './access'
 export type HabitState = 'active' | 'paused' | 'archived'
 export type HabitStateEntry = {
   habit_id: string; status: HabitState | null; today_status: HabitState; revision: number
+  archived_since?: string | null
   scheduled: { day: string; status: HabitState } | null
 }
 type StateDay = { day: string; today: string; next_effective_day: string; habits: HabitStateEntry[] }

@@ -662,6 +662,64 @@ test('keeps archive optional and hides new quantity entry on inactive days', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('shows only the archive date effective on the selected day and does not invent a missing date', async ({ page }) => {
+  await openHabits(page)
+  const first = await addCheck(page)
+  await expect(first).toBeVisible()
+  const second = await addCheck(page)
+  await expect(second).toBeVisible()
+  const names = await Promise.all([first.locator('strong').innerText(), second.locator('strong').innerText()])
+  let archiveDay = ''
+  let failed = false
+  let writes = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/habits') && request.method() !== 'GET') writes++
+  })
+  const ids = await page.evaluate(async names => {
+    const habits: { id: string; name: string }[] = await (await fetch('/api/habits')).json()
+    return names.map(name => habits.find(habit => habit.name === name)?.id)
+  }, names)
+  expect(ids.every(Boolean)).toBe(true)
+  await page.route('**/api/habits/lifecycle?day=*', async route => {
+    if (failed) return route.fulfill({ status: 503, json: {} })
+    const response = await route.fetch()
+    const info = await response.json()
+    archiveDay = info.today
+    const habits = info.habits.map((entry: { habit_id: string; archived_since?: string | null }) => {
+      if (!ids.includes(entry.habit_id)) return entry
+      const { archived_since: _, ...rest } = entry
+      const status = info.day === archiveDay ? 'archived' : 'active'
+      const outcome = { ...rest, status, today_status: 'archived', revision: 1, scheduled: null }
+      return entry.habit_id === ids[0] ? { ...outcome, archived_since: status === 'archived' ? archiveDay : null } : outcome
+    })
+    await route.fulfill({ response, json: { ...info, habits } })
+  })
+  const archive = page.getByRole('button', { name: /^Показать архив/ })
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(archive).toBeVisible()
+  await expect(first).toHaveCount(0)
+  await archive.click()
+  await expect(first.locator('time')).toHaveAttribute('datetime', archiveDay)
+  await expect(first.locator('time')).toHaveText(archiveDay.split('-').reverse().join('.'))
+  await expect(second.getByText('Состояние на выбранный день: В архиве')).toBeVisible()
+  await expect(second.locator('time')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Вчера', exact: true }).click()
+  await expect(first.getByText('Состояние на выбранный день: Активна')).toBeVisible()
+  await expect(first.locator('time')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click()
+  await expect(first.locator('time')).toBeVisible()
+
+  failed = true
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(page.getByText('Не удалось загрузить состояния привычек.')).toBeVisible()
+  await expect(first.locator('time')).toHaveCount(0)
+  failed = false
+  await page.getByRole('button', { name: 'Повторить загрузку состояний' }).click()
+  await expect(first.locator('time')).toHaveAttribute('datetime', archiveDay)
+  expect(writes).toBe(0)
+})
+
 test('keeps ordinary entries available when the lifecycle status request fails', async ({ page }) => {
   const lifecycleRead = '**/api/habits/lifecycle?day=*'
   await page.route(lifecycleRead, route => route.fulfill({ status: 503, json: {} }))

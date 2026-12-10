@@ -98,6 +98,7 @@ class ScheduledHabitLifecycle(BaseModel):
 class HabitLifecycleEntry(BaseModel):
     habit_id: str
     status: HabitLifecycleStatus | None
+    archived_since: date | None
     today_status: HabitLifecycleStatus
     revision: int
     scheduled: ScheduledHabitLifecycle | None
@@ -108,6 +109,19 @@ class HabitLifecycles(BaseModel):
     today: date
     next_effective_day: date
     habits: list[HabitLifecycleEntry]
+
+
+def archive_start_at(history: list[HabitTransition], day: date) -> date | None:
+    # History is sorted by day and revision. A superseded plan on the same
+    # day never affected a calendar day and cannot interrupt the archive.
+    effective = {row.effective_day: row.status for row in history if row.effective_day <= day}
+    start = None
+    for effective_day, status in effective.items():
+        if status != HabitLifecycleStatus.ARCHIVED:
+            start = None
+        elif start is None:
+            start = effective_day
+    return start
 
 
 @dataclass
@@ -125,8 +139,10 @@ class ListHabitLifecycles:
         for habit in habits:
             history = histories.get(habit.id, [])
             latest = history[-1] if history else None
+            status = lifecycle_at(history, selected) if selected >= moscow_day(habit.created_at) else None
             result.append(HabitLifecycleEntry(
-                habit_id=habit.id, status=lifecycle_at(history, selected) if selected >= moscow_day(habit.created_at) else None,
+                habit_id=habit.id, status=status,
+                archived_since=(archive_start_at(history, selected) if status == HabitLifecycleStatus.ARCHIVED else None),
                 today_status=lifecycle_at(history, today),
                 revision=latest.revision if latest is not None else 0,
                 scheduled=(ScheduledHabitLifecycle(day=latest.effective_day, status=latest.status)
