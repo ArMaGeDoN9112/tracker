@@ -9,8 +9,7 @@ async function openBooks(page: Page) {
   await expect(page.getByRole('heading', { name: 'Записать чтение' })).toBeVisible()
 }
 
-async function newBook(page: Page) {
-  const title = `Книга ${randomUUID().slice(0, 8)}`
+async function newBook(page: Page, title = `Книга ${randomUUID().slice(0, 8)}`) {
   await page.getByLabel('Название', { exact: true }).fill(title)
   await page.getByLabel('Автор', { exact: true }).fill('Тестовый автор')
   await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
@@ -806,6 +805,7 @@ test('expands period pages by book, independently of daily totals and catalogue 
   const total = summary.getByText(/^Всего:/)
   const toggle = summary.getByRole('button', { name: 'Итоги по книгам', exact: true })
   const list = summary.getByRole('list', { name: 'Страницы по книгам за период' })
+  const rowFor = (book: string) => list.getByRole('listitem').filter({ hasText: book })
   await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
   await expect(total).toHaveText('Всего: 9 стр.')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -814,13 +814,13 @@ test('expands period pages by book, independently of daily totals and catalogue 
   await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить названия книг.')
   await expect(total).toHaveText('Всего: 9 стр.')
   await summary.getByRole('button', { name: 'Повторить загрузку названий книг' }).click()
-  await expect(list.getByText(`${first}: 4 стр.`, { exact: true })).toBeVisible()
-  await expect(list.getByText(`${second}: 5 стр.`, { exact: true })).toBeVisible()
+  await expect(rowFor(first)).toHaveText(`${first}: 4 стр.`)
+  await expect(rowFor(second)).toHaveText(`${second}: 5 стр.`)
 
   await summary.getByRole('button', { name: '30 дней', exact: true }).click()
   await expect(total).toHaveText('Всего: 28 стр.')
-  await expect(list.getByText(`${first}: 23 стр.`, { exact: true })).toBeVisible()
-  await expect(list.getByText(`${second}: 5 стр.`, { exact: true })).toBeVisible()
+  await expect(rowFor(first)).toHaveText(`${first}: 23 стр.`)
+  await expect(rowFor(second)).toHaveText(`${second}: 5 стр.`)
   await dayPicker.fill(`1997-${month}-02`)
   await expect(summary.getByText('За этот период нет записей по книгам.')).toBeVisible()
   await expect(total).toHaveText('Всего: 0 стр.')
@@ -875,4 +875,43 @@ test('ranks period books by descending pages and keeps ties and daily totals sta
   await summary.getByRole('button',{name:'7 дней',exact:true}).click()
   await expect(rows).toHaveText([...equal,`${first}: 4 стр.`])
   await expect(summary.getByText('Всего: 18 стр.',{exact:true})).toBeVisible()
+})
+
+
+test('keeps book names before pages and right-aligns different totals at 320px', async ({page},info) => {
+  await page.setViewportSize({width:320,height:720})
+  await openBooks(page)
+  const long = await newBook(page, 'Длинное название ' + 'Кириллическоесловобезпробелов'.repeat(4) + ' ' + info.project.name)
+  const short = await newBook(page)
+  const month = info.project.name === 'phone' ? '08' : '06'
+  const day = `1995-${month}-21`
+  await page.getByLabel('День чтения по Москве',{exact:true}).fill(day)
+  for (const [label, count] of [[long,12345],[short,8]] as const) {
+    await bookPicker(page).selectOption({label})
+    await pages(page).fill(String(count))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${count.toLocaleString('ru-RU')} стр.`,{exact:true})).toBeVisible()
+  }
+  await page.getByRole('link',{name:'Привычки',exact:true}).click()
+  const summary=page.getByRole('region',{name:'Сводка чтения',exact:true})
+  await summary.getByRole('button',{name:'Сводка чтения',exact:true}).click()
+  await summary.getByRole('button',{name:'Итоги по книгам',exact:true}).click()
+  const list=summary.getByRole('list',{name:'Страницы по книгам за период',exact:true})
+  const rows=list.getByRole('listitem')
+  await expect(rows).toHaveText([`${long}: 12 345 стр.`, `${short}: 8 стр.`])
+  const layout=await rows.evaluateAll(items=>items.map(item=>{
+    const [label, amount]=Array.from(item.children)
+    const name=label.getBoundingClientRect()
+    const pages=amount.getBoundingClientRect()
+    const row=item.getBoundingClientRect()
+    return {nameHeight:name.height, pagesHeight:pages.height, nameRight:name.right,
+      pagesLeft:pages.left, pagesRight:pages.right, rowRight:row.right}
+  }))
+  expect(layout[0].nameHeight).toBeGreaterThan(layout[0].pagesHeight)
+  for (const row of layout) {
+    expect(row.pagesLeft).toBeGreaterThan(row.nameRight)
+    expect(row.pagesRight).toBeLessThanOrEqual(row.rowRight)
+  }
+  expect(layout[0].pagesRight).toBeCloseTo(layout[1].pagesRight)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
