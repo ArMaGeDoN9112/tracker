@@ -9,6 +9,7 @@ const firstDayMs = Date.parse(`${earliestTrackingDay}T00:00:00Z`)
 export function activityStart(day: string, days: ActivityPeriod) {
   // Date-only Moscow labels advance in whole UTC days, independent of the device.
   const end = Date.parse(`${day}T00:00:00Z`)
+  if (!Number.isFinite(end) || end < firstDayMs || new Date(end).toISOString().slice(0, 10) !== day) return null
   return new Date(Math.max(firstDayMs, end - (days - 1) * calendarDayMs)).toISOString().slice(0, 10)
 }
 

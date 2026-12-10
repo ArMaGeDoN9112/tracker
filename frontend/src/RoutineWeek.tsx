@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { privateFetch } from './access'
-import { ActivitySummaryRange, activityStart, type ActivityPeriod } from './ActivitySummaryRange'
+import { activityStart, type ActivityPeriod } from './ActivitySummaryRange'
 
 type Summary = {
   start: string
@@ -27,7 +27,8 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
         if (!response.ok) throw new Error()
         const data: Summary = await response.json()
         const { completions, completions_with_minutes: recorded, total_minutes: minutes } = data
-        if (data.end !== day || data.start !== activityStart(day, days)
+        const start = activityStart(day, days)
+        if (start === null || data.end !== day || data.start !== start
           || !Number.isSafeInteger(completions) || completions < 0
           || !Number.isSafeInteger(recorded) || recorded < 0 || recorded > completions
           || (recorded === 0 ? minutes !== null
@@ -52,14 +53,12 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
         setAttempt(value => value + 1)
       }}>Повторить загрузку сводки комплексов</button>
     </>}
-    {result.state === 'ready' && <>
-      <ActivitySummaryRange start={result.data.start} end={result.data.end} />
+    {result.state === 'ready' &&
       <div role="status">
         <p>Выполнено комплексов: {result.data.completions}</p>
         {result.data.completions > 0 && <p>{result.data.total_minutes === null
           ? 'Длительность не указана'
           : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
-      </div>
-    </>}
+      </div>}
   </div>
 }

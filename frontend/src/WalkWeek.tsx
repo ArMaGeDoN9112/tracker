@@ -14,6 +14,7 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const key = `${version}/${days}/${attempt}`
+  const start = activityStart(day, days)
   const current = result?.key === key ? result : null
 
   useEffect(() => {
@@ -25,8 +26,7 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
         const response = await privateFetch(`/api/activity/walk/summary?${query}`, { signal: controller.signal })
         if (!response.ok) throw new Error()
         const data: Summary = await response.json()
-        const start = activityStart(day, days)
-        if (data.end !== day || data.start !== start
+        if (start === null || data.end !== day || data.start !== start
           || !Number.isInteger(data.walk_days) || data.walk_days < 0
           || data.walk_days > activityDayCount(start, day)) throw new Error()
         if (!controller.signal.aborted) setResult({ key, data })
@@ -36,7 +36,7 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
     }
     void read()
     return () => controller.abort()
-  }, [open, day, days, key, waitingForMark])
+  }, [open, day, days, key, start, waitingForMark])
 
   return <section className="walk-week" aria-label="Сводка активности">
     <button type="button" aria-expanded={open} aria-controls="walk-week-content" onClick={() => {
@@ -53,16 +53,14 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
               setAttempt(value => value + 1)
             }}>{period} дней</button>)}
         </div>
+        {start !== null && <ActivitySummaryRange start={start} end={day} />}
         <div role="group" aria-label="Итоги прогулок">
           {waitingForMark ? <p role="status">Сводка обновится после подтверждения отметки.</p>
             : !current ? <p role="status">Загружаем сводку прогулок…</p>
             : !current.data ? <>
               <p role="alert" className="error">Не удалось загрузить сводку прогулок.</p>
               <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку сводки прогулок</button>
-            </> : <>
-              <ActivitySummaryRange start={current.data.start} end={current.data.end} />
-              <p role="status">Дней с прогулкой: {current.data.walk_days}</p>
-            </>}
+            </> : <p role="status">Дней с прогулкой: {current.data.walk_days}</p>}
         </div>
         <RoutineWeek key={`${day}/${days}/${routineVersion}`} day={day} days={days} />
       </>}

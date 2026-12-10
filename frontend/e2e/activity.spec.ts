@@ -326,18 +326,18 @@ test('switches the walk period, retries the selected range and keeps the selecte
   const month = summary.getByRole('button', { name: '30 дней', exact: true })
   await expect(week).toHaveAttribute('aria-pressed', 'true')
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
-  await expect(walks.locator('time')).toHaveText(['29.03.2006', '04.04.2006'])
+  await expect(summary.locator('time')).toHaveText(['29.03.2006', '04.04.2006'])
 
   await month.click()
   await expect(month).toHaveAttribute('aria-pressed', 'true')
   await expect(walks.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
   await expect(walks.getByText('Дней с прогулкой: 0', { exact: true })).toHaveCount(0)
+  await expect(summary.locator('time')).toHaveText(['06.03.2006', '04.04.2006'])
   await expect(mark).toBeEnabled()
   await walks.getByRole('button', { name: 'Повторить загрузку сводки прогулок' }).click()
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
-  await expect(walks.locator('time')).toHaveText(['06.03.2006', '04.04.2006'])
+  await expect(summary.locator('time')).toHaveText(['06.03.2006', '04.04.2006'])
   await expect(date).toHaveValue(day)
-  await expect(summary.getByRole('group', {name:'Итоги комплексов'}).locator('time')).toHaveText(['06.03.2006', '04.04.2006'])
   expect(monthlyReads).toBe(2)
   expect(writes).toBe(0)
 
@@ -411,5 +411,59 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await expect(date).toHaveValue('2008-07-26')
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   expect(requests.filter(method=>method!=='GET')).toEqual(['PUT'])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
+
+test('keeps the Moscow dates visible when both activity totals fail and retry independently', async ({page},info) => {
+  const {date,card}=await openHabits(page)
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const day='0001-01-03'
+  const other='2004-03-01'
+  await date.fill(day)
+  let allowWalk=false
+  let allowRoutines=false
+  let writes=0
+  const reads: string[]=[]
+  await page.route(/\/api\/activity\//,async route=>{
+    const url=new URL(route.request().url())
+    if (route.request().method()!=='GET') writes++
+    if (!url.pathname.endsWith('/summary')) return route.continue()
+    const walk=url.pathname.includes('/walk/')
+    reads.push(`${walk ? 'walk' : 'routines'}/${url.searchParams.get('days')}/${url.searchParams.get('end')}`)
+    if (walk ? allowWalk : allowRoutines) await route.continue()
+    else await route.fulfill({status:503})
+  })
+
+  const summary=card.getByRole('region',{name:'Сводка активности',exact:true})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+  const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  const dates=summary.locator('time')
+  await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
+  await expect(walks.getByRole('alert')).toBeVisible()
+  await expect(routines.getByRole('alert')).toBeVisible()
+  await expect(dates).toHaveText(['01.01.0001','03.01.0001'])
+
+  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+  await date.fill(other)
+  await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
+  await expect(walks.getByRole('alert')).toBeVisible()
+  await expect(routines.getByRole('alert')).toBeVisible()
+  await expect(walks.getByText('Дней с прогулкой:',{exact:false})).toHaveCount(0)
+  await expect(routines.getByText('Выполнено комплексов:',{exact:false})).toHaveCount(0)
+
+  const before=reads.length
+  allowWalk=true
+  await walks.getByRole('button',{name:'Повторить загрузку сводки прогулок'}).click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(routines.getByRole('alert')).toBeVisible()
+  expect(reads.slice(before)).toEqual([`walk/30/${other}`])
+  allowRoutines=true
+  await routines.getByRole('button',{name:'Повторить загрузку сводки комплексов'}).click()
+  await expect(routines.getByText('Выполнено комплексов: 0',{exact:true})).toBeVisible()
+  expect(reads.slice(before)).toEqual([`walk/30/${other}`,`routines/30/${other}`])
+  await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
+  await expect(date).toHaveValue(other)
+  await expect(card.getByRole('button',{name:'Отметить прогулку',exact:true})).toBeEnabled()
+  expect(writes).toBe(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
