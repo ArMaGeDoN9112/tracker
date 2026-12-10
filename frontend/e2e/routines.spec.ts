@@ -1200,3 +1200,98 @@ test('distinguishes an unnamed link, an older response, and an unlinked completi
   await keep.click()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('renames a routine on a narrow phone and reconciles a lost response without reverting a newer name', async ({page}, info) => {
+  const {name,id,items,headers}=await seedRoutineOrder(page,info.project.name,'Правка имени')
+  const path = `/api/activity/routines/${id}/name`
+  const date = page.getByLabel('День по Москве:')
+  await date.fill('2008-07-14')
+  const completionPath = `/api/activity/routines/${id}/completion`
+  const marked = await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:'2008-07-14',
+  }})
+  expect(marked.ok()).toBe(true)
+  await page.getByText(name,{exact:true}).click()
+  const edit = page.getByRole('button',{name:'Переименовать комплекс',exact:true})
+  const form = page.getByRole('form',{name:'Переименование комплекса'})
+  const field = form.getByLabel('Новое название комплекса')
+  const save = form.getByRole('button',{name:'Сохранить название комплекса',exact:true})
+  const attempts: unknown[] = []
+  await page.route(`**${path}`,async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length!==1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await edit.click()
+  await expect(field).toBeFocused()
+  await field.fill('Несохранённое название')
+  await form.getByRole('button',{name:'Отменить переименование'}).click()
+  await expect(edit).toBeFocused()
+  expect(attempts).toEqual([])
+  await edit.click()
+  await expect(field).toHaveValue(name)
+  await field.fill('  ')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('от 1 до 120')
+  const firstName = 'Я'.repeat(120)
+  await field.fill(`  ${firstName}  `)
+  await save.click()
+  await expect(field).toBeDisabled()
+  await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
+  const newest = `Имя из другого окна ${info.project.name} ${'Ж'.repeat(80)}`
+  const newer = await page.request.put(path,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:2,name:newest,
+  }})
+  expect(newer.ok()).toBe(true)
+  await form.getByRole('button',{name:'Повторить переименование'}).click()
+  await expect(form).toHaveCount(0)
+  await expect(edit).toBeFocused()
+  await expect(page.getByText(newest,{exact:true})).toBeVisible()
+  expect(attempts).toEqual([expect.objectContaining({expected_revision:1,name:firstName}),attempts[0]])
+  await expect(date).toHaveValue('2008-07-14')
+  const stored = await (await page.request.get(completionPath,{params:{day:'2008-07-14'}})).json()
+  expect(stored.completion.snapshot.name).toBe(name)
+  const rows = await (await page.request.get('/api/activity/routines')).json()
+  expect(rows.find((row:{id:string})=>row.id===id)).toMatchObject({name:newest,items,revision:3})
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.reload()
+  await expect(page.getByText(newest,{exact:true})).toBeVisible()
+})
+
+test('keeps the name draft on a revision conflict and requires a fresh explicit save', async ({page}, info) => {
+  const {name,id,items,headers}=await seedRoutineOrder(page,info.project.name,'Конфликт имени')
+  const endpoint = `/api/activity/routines/${id}`
+  const date = page.getByLabel('День по Москве:')
+  await date.fill('2008-07-15')
+  await page.getByText(name,{exact:true}).click()
+  await page.getByRole('button',{name:'Переименовать комплекс',exact:true}).click()
+  const form = page.getByRole('form',{name:'Переименование комплекса'})
+  const field = form.getByLabel('Новое название комплекса')
+  const save = form.getByRole('button',{name:'Сохранить название комплекса',exact:true})
+  const draft = `Мой черновик ${info.project.name}`
+  const current = `Актуальный вариант ${info.project.name}`
+  await field.fill(draft)
+  expect((await page.request.put(`${endpoint}/name`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,name:current,
+  }})).ok()).toBe(true)
+  const newItems = items.slice().reverse()
+  expect((await page.request.put(`${endpoint}/items`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:2,items:newItems,
+  }})).ok()).toBe(true)
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('Черновик сохранён.')
+  await expect(field).toHaveValue(draft)
+  await expect(save).toBeDisabled()
+  await form.getByRole('button',{name:'Обновить данные комплекса'}).click()
+  await expect(form.getByRole('status')).toContainText(current)
+  await expect(field).toHaveValue(draft)
+  await expect(field).toBeFocused()
+  const read = async () => (await (await page.request.get('/api/activity/routines')).json())
+    .find((row:{id:string})=>row.id===id)
+  expect(await read()).toMatchObject({name:current,items:newItems,revision:3})
+  await save.click()
+  await expect(page.getByText('Название комплекса сохранено.',{exact:true})).toBeVisible()
+  expect(await read()).toMatchObject({name:draft,items:newItems,revision:4})
+  await expect(date).toHaveValue('2008-07-15')
+})

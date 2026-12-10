@@ -7,7 +7,9 @@ type RoutineItem = { exercise_id: string; planned_count: number | null }
 type SavedRoutine = { id: string; name: string; revision: number; items: RoutineItem[] }
 type RoutineWrite = { operation_id: string; name: string; items: RoutineItem[] }
 type ItemsWrite = { operation_id: string; expected_revision: number; items: RoutineItem[] }
-type EditMode = 'order' | 'plan' | 'append' | 'remove'
+type ItemsEditMode = 'order' | 'plan' | 'append' | 'remove'
+type EditMode = ItemsEditMode | 'name'
+type NameWrite = { operation_id: string; expected_revision: number; name: string }
 type DraftItem = { key: number; exercise: Exercise; count: string }
 type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: SavedRoutine[] }
 const path = '/api/activity/routines'
@@ -34,7 +36,7 @@ const itemEdits = {
     save: 'Сохранить удаление', retry: 'Повторить сохранение удаления', cancel: 'Отменить удаление',
     stale: 'Не удалось убрать упражнение.', rejected: 'Упражнение не убрано. Проверьте выбор и попробуйте ещё раз.',
   },
-} satisfies Record<EditMode, Record<string, string>>
+} satisfies Record<ItemsEditMode, Record<string, string>>
 
 function isRoutineItem(value: unknown): value is RoutineItem {
   return typeof value === 'object' && value !== null
@@ -74,7 +76,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [state, setState] = useState<RoutineState>({state: 'loading'})
   const [reload, setReload] = useState(0)
   const [editing, setEditing] = useState<{ id: string; mode: EditMode } | null>(null)
-  const [editSaved, setEditSaved] = useState<EditMode | null>(null)
+  const [editSaved, setEditSaved] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [exerciseId, setExerciseId] = useState('')
@@ -111,6 +113,12 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   }, [reload])
 
   useEffect(() => { if (open) nameInput.current?.focus() }, [open])
+
+  function updateRow(next: SavedRoutine) {
+    setState(current => current.state === 'ready'
+      ? {state: 'ready', rows: current.rows.map(item => item.id === next.id ? next : item)}
+      : current)
+  }
 
   function close() {
     setOpen(false)
@@ -198,7 +206,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         else if (!busy.current && !pending) close()
       }}>Создать комплекс</button>
     {saved && <p role="status">Комплекс сохранён.</p>}
-    {editSaved && <p role="status">{itemEdits[editSaved].saved}</p>}
+    {editSaved && <p role="status">{editSaved}</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
       <label htmlFor="routine-name">Название комплекса</label>
       <input id="routine-name" ref={nameInput} value={name} disabled={locked} onChange={event => setName(event.currentTarget.value)} />
@@ -248,6 +256,19 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
+          <RoutineNameEditor row={row} csrfToken={csrfToken} active={editing?.id === row.id && editing.mode === 'name'}
+            unavailable={open || (editing !== null && !(editing.id === row.id && editing.mode === 'name'))}
+            onStart={() => { setEditSaved(null); setSaved(false); setEditing({id: row.id, mode: 'name'}) }}
+            onRefresh={updateRow}
+            onClose={refresh => {
+              setEditing(null)
+              if (refresh) { heading.current?.focus(); setReload(current => current + 1) }
+            }}
+            onSaved={(next, superseded) => {
+              updateRow(next)
+              setEditSaved(superseded ? 'Показано актуальное название из более поздней правки.' : 'Название комплекса сохранено.')
+              setEditing(null)
+            }} />
           {(['order', 'plan', 'append', 'remove'] as const).map(mode => {
             if (mode === 'plan' && !row.items.some(item => {
               const exercise = byId.get(item.exercise_id)
@@ -266,11 +287,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
                   heading.current?.focus()
                   setReload(current => current + 1)
                 } else {
-                  setState(current => current.state === 'ready'
-                    ? {state: 'ready', rows: current.rows.map(item => item.id === row.id ? {...item, items, revision} : item)}
-                    : current)
+                  updateRow({...row, items, revision})
                 }
-                setEditSaved(mode)
+                setEditSaved(itemEdits[mode].saved)
                 setEditing(null)
               }} />
           })}
@@ -286,8 +305,160 @@ function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {
     + (item.planned_count !== null && label ? ` · ${item.planned_count} ${label}` : '')
 }
 
+function RoutineNameEditor({row, active, unavailable, csrfToken, onStart, onClose, onRefresh, onSaved}: {
+  row: SavedRoutine
+  active: boolean
+  unavailable: boolean
+  csrfToken: () => Promise<string>
+  onStart: () => void
+  onClose: (refresh: boolean) => void
+  onRefresh: (next: SavedRoutine) => void
+  onSaved: (next: SavedRoutine, superseded: boolean) => void
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  const id = `routine-name-${row.id}`
+  useLayoutEffect(() => {
+    if (!active && restoreFocus.current) {
+      trigger.current?.focus()
+      restoreFocus.current = false
+    }
+  }, [active])
+  return <>
+    <button ref={trigger} type="button" className="secondary" disabled={unavailable}
+      aria-expanded={active} aria-controls={active ? id : undefined}
+      aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>Переименовать комплекс</button>
+    {active && <RoutineNameDraft id={id} row={row} csrfToken={csrfToken} onRefresh={onRefresh}
+      onClose={refresh => { restoreFocus.current = !refresh; onClose(refresh) }}
+      onSaved={(next, superseded) => { restoreFocus.current = true; onSaved(next, superseded) }} />}
+  </>
+}
+
+function RoutineNameDraft({id, row, csrfToken, onRefresh, onClose, onSaved}: {
+  id: string
+  row: SavedRoutine
+  csrfToken: () => Promise<string>
+  onRefresh: (next: SavedRoutine) => void
+  onClose: (refresh: boolean) => void
+  onSaved: (next: SavedRoutine, superseded: boolean) => void
+}) {
+  const [name, setName] = useState(row.name)
+  const [pending, setPending] = useState<NameWrite | null>(null)
+  const [working, setWorking] = useState(false)
+  const [stale, setStale] = useState(false)
+  const [error, setError] = useState('')
+  const [rebased, setRebased] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const busy = useRef(false)
+  const focusOnRefresh = useRef(false)
+  const changed = name.trim() !== row.name
+
+  useLayoutEffect(() => { inputRef.current?.focus() }, [])
+  useLayoutEffect(() => {
+    if (!working && focusOnRefresh.current) {
+      inputRef.current?.focus()
+      focusOnRefresh.current = false
+    }
+  }, [working])
+
+  async function latest(minRevision: number): Promise<SavedRoutine> {
+    const response = await privateFetch(path)
+    if (!response.ok) throw new Error()
+    const rows: unknown = await response.json()
+    if (!Array.isArray(rows) || !rows.every(isSavedRoutine)) throw new Error()
+    const current = rows.find(item => item.id === row.id)
+    if (!current || current.revision < minRevision) throw new Error()
+    return current
+  }
+
+  async function refresh() {
+    if (busy.current || !stale) return
+    busy.current = true
+    setWorking(true)
+    try {
+      onRefresh(await latest(row.revision))
+      setStale(false)
+      setRebased(true)
+      setError('')
+      focusOnRefresh.current = true
+    } catch {
+      setError('Не удалось загрузить актуальный комплекс. Черновик сохранён.')
+    } finally {
+      busy.current = false
+      setWorking(false)
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current || stale || (!pending && !changed)) return
+    const title = name.trim()
+    if (!pending && (!title || [...title].length > 120)) {
+      setError('Введите название комплекса от 1 до 120 символов.')
+      inputRef.current?.focus()
+      return
+    }
+    const input = pending ?? {operation_id: crypto.randomUUID(), expected_revision: row.revision, name: title}
+    busy.current = true
+    setWorking(true)
+    setError('')
+    let sent = false
+    try {
+      const csrf = await csrfToken()
+      sent = true
+      const response = await privateFetch(`${path}/${encodeURIComponent(row.id)}/name`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify(input),
+      })
+      if (response.ok) {
+        const receipt = await response.json()
+        if (receipt?.operation_id !== input.operation_id || receipt.action !== 'rename_routine'
+          || receipt.result_id !== row.id || receipt.revision !== input.expected_revision + 1
+          || typeof receipt.replayed !== 'boolean') throw new Error()
+        const current = receipt.replayed
+          ? await latest(receipt.revision) : {...row, name: input.name, revision: receipt.revision}
+        onSaved(current, current.name !== input.name)
+      } else if (response.status === 409) {
+        setPending(null)
+        setRebased(false)
+        setStale(true)
+        setError('Комплекс изменился. Обновите данные перед сохранением. Черновик сохранён.')
+      } else if (!pending && [400, 403, 404, 422].includes(response.status)) {
+        setError('Название не сохранено. Проверьте его и попробуйте ещё раз.')
+      } else {
+        throw new Error()
+      }
+    } catch {
+      if (sent || pending) {
+        setPending(input)
+        setError('Не удалось подтвердить сохранение. Повторите тот же запрос.')
+      } else {
+        setError('Не удалось подключиться. Попробуйте ещё раз.')
+      }
+    } finally {
+      busy.current = false
+      setWorking(false)
+    }
+  }
+
+  return <form id={id} aria-label="Переименование комплекса" onSubmit={submit}>
+    {rebased && <p role="status">Актуальное название: <strong>{row.name}</strong>. Проверьте черновик перед сохранением.</p>}
+    <label htmlFor={`${id}-input`}>Новое название комплекса</label>
+    <input id={`${id}-input`} ref={inputRef} value={name} disabled={working || pending !== null}
+      onChange={event => { setName(event.currentTarget.value); if (!stale) setError('') }} />
+    {error && <p className="error" role="alert">{error}</p>}
+    {stale && <button type="button" className="secondary" disabled={working} onClick={() => void refresh()}>
+      {working ? 'Обновляем комплекс…' : 'Обновить данные комплекса'}</button>}
+    <button type="submit" disabled={working || stale || (!pending && !changed)}>
+      {working && !stale ? 'Сохраняем…' : pending ? 'Повторить переименование' : 'Сохранить название комплекса'}</button>
+    <button type="button" className="secondary" disabled={working || pending !== null}
+      onClick={() => { if (!busy.current && !pending) onClose(stale) }}>Отменить переименование</button>
+  </form>
+}
+
 function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavailable, csrfToken, onStart, onClose, onSaved}: {
-  mode: EditMode
+  mode: ItemsEditMode
   row: SavedRoutine
   byId: ReadonlyMap<string, Exercise>
   catalogUnavailable: boolean
@@ -317,7 +488,7 @@ function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavai
 }
 
 function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onClose, onSaved}: {
-  mode: EditMode
+  mode: ItemsEditMode
   row: SavedRoutine
   byId: ReadonlyMap<string, Exercise>
   catalogUnavailable: boolean
