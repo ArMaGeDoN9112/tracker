@@ -153,8 +153,11 @@ DIARY_HTTP_PORT=8080
 DIARY_TLS=internal
 ```
 
-После изменения выполните `docker compose up -d --wait`. Телефон открывает указанный HTTPS-origin;
-нужен доверенный локальный CA или подтверждение сертификата. Фактический iPhone/Safari пока не проверен.
+После изменения только `.env` выполните `docker compose up -d --wait`.
+Если обновился `Caddyfile`, пересоберите frontend: `docker compose up -d --build --wait front`.
+Для клиента без TLS SNI (например, при обращении по IP) Caddy выбирает сертификат
+настроенного `DIARY_HOST`. Это не заменяет доверие к локальному CA: на телефоне
+открывайте указанный HTTPS-origin с доверенным сертификатом. Фактический iPhone/Safari пока не проверен.
 `DIARY_HOST` — только имя/IP без схемы и порта; `DIARY_ORIGIN` — точный HTTPS-origin без пути
 и завершающего `/`. Для стандартного HTTPS-порта 443 не добавляйте `:443` к origin.
 
