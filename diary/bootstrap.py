@@ -211,14 +211,14 @@ def register_books_http(app: FastAPI, engine: Engine) -> None:
 
 
 def register_activity_http(app: FastAPI, engine: Engine) -> None:
-    from diary.application.activity import GetWalkDay, GetWalkWeek, SetWalkDay
+    from diary.application.activity import GetWalkDay, GetWalkSummary, SetWalkDay
     from diary.infrastructure.activity import walk_uow
     from diary.interfaces.http.activity import register_activity
 
     register_activity(
         app, GetWalkDay(lambda: walk_uow(engine), now_ms),
         SetWalkDay(lambda: walk_uow(engine, write=True), now_ms, lambda: str(uuid4())),
-        GetWalkWeek(lambda: walk_uow(engine), now_ms), now_ms,
+        GetWalkSummary(lambda: walk_uow(engine), now_ms), now_ms,
     )
 
 

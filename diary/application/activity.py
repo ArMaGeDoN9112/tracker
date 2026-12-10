@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
-from typing import Callable, ContextManager, Protocol
+from typing import Callable, ContextManager, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -24,7 +24,10 @@ class WalkDay(BaseModel):
     revision: int
 
 
-class WalkWeek(BaseModel):
+WalkSummaryDays = Literal[7, 30]
+
+
+class WalkSummary(BaseModel):
     start: date
     end: date
     walk_days: int
@@ -54,7 +57,7 @@ class FutureWalkDay(ApplicationError):
         super().__init__("Нельзя записать прогулку на будущий московский день.")
 
 
-class FutureWalkWeekEnd(ApplicationError):
+class FutureWalkSummaryEnd(ApplicationError):
     code = "validation"
     field = "end"
 
@@ -83,19 +86,19 @@ class GetWalkDay:
 
 
 @dataclass
-class GetWalkWeek:
+class GetWalkSummary:
     uow: WalkUowFactory
     clock: Callable[[], int]
 
-    def execute(self, end: date | None) -> WalkWeek:
+    def execute(self, end: date | None, days: WalkSummaryDays = 7) -> WalkSummary:
         today = moscow_day(self.clock())
         last = end if end is not None else today
         if last > today:
-            raise FutureWalkWeekEnd()
-        first = date.fromordinal(max(1, last.toordinal() - 6))
+            raise FutureWalkSummaryEnd()
+        first = date.fromordinal(max(1, last.toordinal() - (days - 1)))
         with self.uow() as uow:
             count = uow.walks.count_recorded_days(first, last)
-        return WalkWeek(start=first, end=last, walk_days=count)
+        return WalkSummary(start=first, end=last, walk_days=count)
 
 
 @dataclass
