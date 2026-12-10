@@ -26,7 +26,7 @@ def test_one_linked_fact_appears_in_habit_day_and_summary(diary):
     client, _ = diary
     day = client.get("/api/habits/marks").json()["day"]
     habit = make_habit(client)
-    unrelated = make_habit(client, name="Утро")  # Same name as the routine is not a link.
+    unrelated = make_habit(client)  # Same name as the linked habit is not a link.
     entered = mark(client, unrelated, day, "not_done")
     assert entered.status_code == 200
     before = client.get("/api/export").json()["habit_marks"]
@@ -41,7 +41,9 @@ def test_one_linked_fact_appears_in_habit_day_and_summary(diary):
     expected = {"id": accepted["result_id"], "habit_id": habit, "day": day, "status": "done",
                 "revision": 1, "updated_at": accepted["completed_at"]}
     assert sorted(marks["marks"], key=lambda item: item["habit_id"]) == sorted(
-        [*before, expected], key=lambda item: item["habit_id"],
+        [before[0] | {"source": "habit", "completion_id": None},
+         expected | {"source": "routine_completion", "completion_id": accepted["result_id"]}],
+        key=lambda item: item["habit_id"],
     )
     summary = client.get("/api/habits/summary", params={"end": day, "days": 1}).json()
     by_id = {r["habit_id"]: r for r in summary["habits"]}
@@ -51,6 +53,14 @@ def test_one_linked_fact_appears_in_habit_day_and_summary(diary):
     saved, = exported["routine_completions"]
     assert saved["id"] == expected["id"] and saved["habit_id"] == habit and saved["minutes"] is None
     assert exported["habit_marks"] == before
+    cancel = client.post(f"{PATH}/cancel", json={
+        "operation_id": str(uuid4()), "completion_id": accepted["result_id"], "expected_revision": 1,
+    })
+    assert cancel.status_code == 200
+    assert client.get("/api/habits/marks", params={"day": day}).json()["marks"] == [
+        before[0] | {"source": "habit", "completion_id": None},
+    ]
+    assert client.get("/api/export").json()["habit_marks"] == before
 
 
 @pytest.mark.parametrize(("invalid", "status", "code"), [

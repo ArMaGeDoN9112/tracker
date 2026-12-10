@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from diary.application.habit_lifecycle import HabitLifecycles, HabitTransitionInput, ListHabitLifecycles, ScheduleHabitLifecycle
 from diary.application.habits import (
     AddHabitQuantity, ClearedMarkRevision, CreateHabit, DeleteHabitQuantity, EditHabitMetadata, EditHabitQuantity, EditHabitQuantityInput,
-    GetHabitSummary, HabitInput, HabitMarkInput, HabitMetadataInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
+    GetHabitSummary, HabitDayMark, HabitInput, HabitMarkInput, HabitMarkSource, HabitMetadataInput, HabitQuantityInput, HabitSummary, ListHabitMarks,
     ListHabitQuantities, ListHabits, MarkDay, SetHabitMark,
 )
 from diary.application.operations import RevisionInput
@@ -40,14 +40,25 @@ class HabitMarkOutput(BaseModel):
     updated_at: str
 
 
+class HabitDayMarkOutput(HabitMarkOutput):
+    source: HabitMarkSource
+    completion_id: str | None
+
+
 class HabitMarksDayOutput(BaseModel):
     day: date
-    marks: list[HabitMarkOutput]
+    marks: list[HabitDayMarkOutput]
     cleared_marks: list[ClearedMarkRevision]
 
 
 def habit_mark_output(record: HabitMark) -> HabitMarkOutput:
     return HabitMarkOutput(**record.model_dump(exclude={"updated_at", "cleared"}), updated_at=timestamp(record.updated_at))
+
+
+def habit_day_mark_output(row: HabitDayMark) -> HabitDayMarkOutput:
+    return HabitDayMarkOutput(
+        **habit_mark_output(row.mark).model_dump(), source=row.source, completion_id=row.completion_id,
+    )
 
 
 class HabitQuantityTotalOutput(BaseModel):
@@ -115,7 +126,7 @@ def register_habits(app: FastAPI, use_cases: HabitUseCases, clock: Callable[[], 
     def read_marks(day: Annotated[MarkDay | None, Query()] = None) -> HabitMarksDayOutput:
         result = use_cases.marks.execute(day)
         return HabitMarksDayOutput(
-            day=result.day, marks=[habit_mark_output(mark) for mark in result.marks], cleared_marks=result.cleared_marks,
+            day=result.day, marks=[habit_day_mark_output(mark) for mark in result.marks], cleared_marks=result.cleared_marks,
         )
 
     @app.post("/api/habits/{habit_id}/marks", response_model=ReceiptOutput)

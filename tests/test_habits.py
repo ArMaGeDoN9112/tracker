@@ -104,13 +104,14 @@ def test_habit_mark_moscow_days_revision_retry_and_export(marked_habit):
     assert stale.status_code == 409
     assert stale.json()["code"] == "revision_conflict"
     marks = client.get(day, params={"day": first["day"]}).json()["marks"]
-    assert marks == [{
+    expected = [{
         "id": mark_id, "habit_id": habit_id, "day": first["day"], "status": "done",
         "revision": 2, "updated_at": "2026-10-19T21:00:00.000Z",
     }]
     export = client.get("/api/export").json()
     assert export["schema_version"] == 19
-    assert export["habit_marks"] == marks
+    assert marks == [expected[0] | {"source": "habit", "completion_id": None}]
+    assert export["habit_marks"] == expected
 
 
 def test_invalid_habit_marks_do_not_write(marked_habit):

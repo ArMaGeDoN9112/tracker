@@ -171,9 +171,24 @@ class ClearedMarkRevision(BaseModel):
     revision: int
 
 
+class HabitMarkSource(StrEnum):
+    HABIT = "habit"
+    ROUTINE_COMPLETION = "routine_completion"
+
+
+class HabitDayMark(BaseModel):
+    mark: HabitMark
+    source: HabitMarkSource
+
+    @property
+    def completion_id(self) -> str | None:
+        # The projected mark's ID already is the completion ID, not another stored mark.
+        return self.mark.id if self.source == HabitMarkSource.ROUTINE_COMPLETION else None
+
+
 class HabitMarksDay(BaseModel):
     day: date
-    marks: list[HabitMark]
+    marks: list[HabitDayMark]
     cleared_marks: list[ClearedMarkRevision]
 
 
@@ -188,10 +203,12 @@ class ListHabitMarks:
             manual = uow.habits.marks(selected, include_cleared=True)
             linked = uow.habits.linked_marks(selected)
             projected = {mark.habit_id for mark in linked}
+            marks = [HabitDayMark(mark=mark, source=HabitMarkSource.ROUTINE_COMPLETION) for mark in linked]
+            marks.extend(HabitDayMark(mark=mark, source=HabitMarkSource.HABIT)
+                         for mark in manual if not mark.cleared)
             return HabitMarksDay(
                 day=selected,
-                marks=sorted([*linked, *(mark for mark in manual if not mark.cleared)],
-                             key=lambda mark: mark.habit_id),
+                marks=sorted(marks, key=lambda row: row.mark.habit_id),
                 cleared_marks=[ClearedMarkRevision(habit_id=mark.habit_id, revision=mark.revision)
                                for mark in manual if mark.cleared and mark.habit_id not in projected],
             )

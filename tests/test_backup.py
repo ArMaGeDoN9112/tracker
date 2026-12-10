@@ -174,6 +174,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     expected_marks = client.get("/api/habits/marks", params={"day": marks_day}).json()
     linked_mark, = [row for row in expected_marks["marks"] if row["habit_id"] == linked_habit]
     assert linked_mark["id"] == accepted_completion.json()["result_id"] and linked_mark["status"] == "done"
+    assert linked_mark["source"] == "routine_completion" and linked_mark["completion_id"] == recorded["id"]
     summary = client.get("/api/glucose-summary?period=week&end=2026-10-19").json()
     day = client.get("/api/day?day=2026-10-19").json()
     nutrition_days = [client.get(f"/api/nutrition-day?day=2026-10-{day}").json() for day in [19, 20]]
