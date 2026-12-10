@@ -124,7 +124,7 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, routineHabits, children }: {
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, children }: {
   routineHabits: RoutineHabits
   name: string
   routineId: string
@@ -133,6 +133,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   csrfToken: () => Promise<string>
   onCompletionChanged: (refreshHabits: boolean) => void
   onEditActivity: (routineId: string, active: boolean) => void
+  hiddenAfterCompletionEdit: boolean
+  onFocusSearch: () => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -143,6 +145,9 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   const [error, setError] = useState<{day: string; text: string} | null>(null)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const [draft, setDraft] = useState<MinutesDraft | null>(null)
+  const details = useRef<HTMLDetailsElement>(null)
+  const summary = useRef<HTMLElement>(null)
+  const wasUnfinished = useRef(false)
   const field = useRef<HTMLInputElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const restoreEditFocus = useRef(false)
@@ -157,9 +162,6 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   const editing = current?.state === 'marked' && draft?.key === key
   const editorVisible = editing && !pending && !saving
   const unfinished = Boolean(editing || confirming || pending || saving)
-  useLayoutEffect(() => {
-    onEditActivity(routineId, unfinished)
-  }, [onEditActivity, routineId, unfinished])
 
   useEffect(() => { setConfirmKey(null); setDraft(null) }, [key])
   useLayoutEffect(() => {
@@ -176,6 +178,13 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       removeButton.current?.focus()
     }
   }, [confirming])
+  useLayoutEffect(() => {
+    // Restore the existing button focus first, then move it out before the parent hides the card.
+    if (wasUnfinished.current && !unfinished && hiddenAfterCompletionEdit
+      && details.current?.contains(document.activeElement)) onFocusSearch()
+    wasUnfinished.current = unfinished
+    onEditActivity(routineId, unfinished)
+  }, [onEditActivity, onFocusSearch, routineId, unfinished, hiddenAfterCompletionEdit])
 
   useEffect(() => {
     if (!open || !day) return
@@ -212,6 +221,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
   async function send(input: Write) {
     if (busy.current) return
     busy.current = true
+    // Keep focus on a surviving element while the activated control is replaced by a saving status.
+    if (hiddenAfterCompletionEdit && details.current?.contains(document.activeElement)) summary.current?.focus()
     setSaving(input)
     setConfirmKey(null)
     setError(null)
@@ -293,13 +304,13 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
       body:{operation_id: crypto.randomUUID(), expected_revision: current.completion.revision, minutes: value}})
   }
 
-  return <details onToggle={event => {
+  return <details ref={details} onToggle={event => {
     if (event.target !== event.currentTarget) return
     const next = event.currentTarget.open
     if (next && !open) setAttempt(n => n + 1)
     if (!next) { setConfirmKey(null); setDraft(null) }
     setOpen(next)
-  }}><summary>{name}</summary>
+  }}><summary ref={summary}>{name}</summary>
     {day && <div>
       {saving ? <p role="status">
         {saving.action === 'complete_routine' && saving.body.habit_id

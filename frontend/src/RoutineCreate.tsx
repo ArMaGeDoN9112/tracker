@@ -79,6 +79,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [query, setQuery] = useState('')
   const [completionEdits, setCompletionEdits] = useState<ReadonlySet<string>>(() => new Set())
   const search = useRef<HTMLInputElement>(null)
+  const focusSearch = useCallback(() => search.current?.focus(), [])
   const searchTerm = searchKey(query)
   const completionEditChanged = useCallback((id: string, active: boolean) => {
     setCompletionEdits(current => {
@@ -281,7 +282,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
         {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
         <RoutineDetails name={row.name} routineId={row.id} day={day} routineHabits={routineHabits} refreshVersion={refreshVersion}
-          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}>
+          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}
+          hiddenAfterCompletionEdit={!matches(row.name) && editing?.id !== row.id} onFocusSearch={focusSearch}>
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
