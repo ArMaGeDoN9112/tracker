@@ -48,6 +48,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const listHeading = useRef<HTMLHeadingElement>(null)
   const editButtons = useRef(new Map<string, HTMLButtonElement>())
   const focusAfterCancel = useRef<string | null>(null)
+  const quantityEditButtons = useRef(new Map<string, HTMLButtonElement>())
+  const quantityFocusAfterCancel = useRef<string | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -112,6 +114,15 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     if (button && !button.disabled) button.focus()
     else listHeading.current?.focus()
   }, [editingId])
+
+  useLayoutEffect(() => {
+    const id = quantityFocusAfterCancel.current
+    if (quantity.edit !== null || id === null) return
+    quantityFocusAfterCancel.current = null
+    const button = quantityEditButtons.current.get(id)
+    if (button && !button.disabled && button.closest('details')?.open) button.focus()
+    else listHeading.current?.focus()
+  }, [quantity.edit])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -362,7 +373,10 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
                           disabled={quantitiesLocked} value={quantity.edit.amount}
                           onChange={event => quantity.changeEdit(event.target.value)} />
                         <button type="submit" disabled={quantitiesLocked}>Сохранить исправление</button>
-                        <button type="button" disabled={quantitiesLocked} onClick={quantity.cancelEdit}>Отмена</button>
+                        <button type="button" disabled={quantitiesLocked} onClick={() => {
+                          quantityFocusAfterCancel.current = item.id
+                          quantity.cancelEdit()
+                        }}>Отмена</button>
                       </form>
                       : quantity.deletion?.id === item.id
                         ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления">
@@ -371,6 +385,10 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
                         </div>
                         : <div className="habit-mark-actions">
                           <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startEdit(item)}
+                            ref={node => {
+                              if (node) quantityEditButtons.current.set(item.id, node)
+                              else quantityEditButtons.current.delete(item.id)
+                            }}
                             aria-label={`Исправить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Исправить</button>
                           <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startDelete(item)}
                             aria-label={`Удалить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Удалить</button>

@@ -305,6 +305,43 @@ test('keeps the quantity total visible and opens compact details from the keyboa
   await expect(records).toBeHidden()
 })
 
+test('returns keyboard focus to the same quantity record after cancelling an edit', async ({ page }) => {
+  await openHabits(page)
+  const habit = await addQuantityHabit(page)
+  const amount = habit.getByLabel('Количество (страниц)', { exact: true })
+  const total = habit.getByRole('status')
+  const save = habit.getByRole('button', { name: 'Записать количество', exact: true })
+  for (const [value, sum] of [['1,25', '1,25'], ['2,50', '3,75']] as const) {
+    await amount.fill(value)
+    await save.click()
+    await expect(total).toHaveText(`За день: ${sum} страниц`)
+  }
+  let writes = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.includes('/quantities') && request.method() !== 'GET') writes++
+  })
+  const records = habit.getByRole('list', { name: 'Количественные записи за день', exact: true })
+  await habit.getByText('Записи за день (2)', { exact: true }).press('Enter')
+  const rows = records.getByRole('listitem')
+  const edit = rows.nth(1).getByRole('button', { name: /^Исправить запись:/ })
+  const original = await rows.nth(1).locator('span').innerText()
+  const draft = records.getByLabel('Исправленное количество (страниц)', { exact: true })
+  const cancel = records.getByRole('button', { name: 'Отмена', exact: true })
+  await edit.press('Enter')
+  await draft.fill('9,9')
+  await cancel.press('Space')
+  await expect(edit).toBeFocused()
+  await expect(records).toBeVisible()
+  await expect(rows).toHaveCount(2)
+  await expect(total).toHaveText('За день: 3,75 страниц')
+
+  await page.keyboard.press('Enter')
+  await expect(draft).toHaveValue(original.split(' ')[0])
+  await cancel.press('Enter')
+  await expect(edit).toBeFocused()
+  expect(writes).toBe(0)
+})
+
 test('retries an unconfirmed quantity without counting it twice', async ({ page }) => {
   await openHabits(page)
   const habit = await addQuantityHabit(page)
