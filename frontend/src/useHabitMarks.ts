@@ -3,7 +3,12 @@ import { privateFetch } from './access'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
 export type MarkStatus = 'done' | 'not_done'
-type Mark = { habit_id: string; status: MarkStatus; revision: number }
+type Mark = {
+  habit_id: string
+  status: MarkStatus
+  revision: number
+  source?: 'habit' | 'routine_completion'
+}
 type MarksDay = { day: string; marks: Mark[]; cleared_marks?: Pick<Mark, 'habit_id' | 'revision'>[] }
 type MarksState = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: MarksDay }
 type MarkWrite = {
@@ -96,7 +101,7 @@ export function useHabitMarks(enabled: boolean, csrfToken: () => Promise<string>
   function mark(habitId: string, status: MarkStatus | null) {
     if (pending || marks.state !== 'ready') return
     const current = marks.data.marks.find(item => item.habit_id === habitId)
-    if ((current?.status ?? null) === status) return
+    if (current?.source === 'routine_completion' || (current?.status ?? null) === status) return
     const cleared = marks.data.cleared_marks?.find(item => item.habit_id === habitId)
     void send({ habitId, body: {
       day: marks.data.day, status, expected_revision: current?.revision ?? cleared?.revision ?? 0,

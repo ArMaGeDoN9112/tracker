@@ -289,8 +289,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
             const quantityData = quantity.current.state === 'ready' ? quantity.current.data : null
             const totals = quantityData?.totals.filter(item => item.habit_id === habit.id) ?? []
             const entries = quantityData?.quantities.filter(item => item.habit_id === habit.id) ?? []
-            const status = habit.kind === 'check' && marks.state === 'ready'
-              ? marks.data.marks.find(item => item.habit_id === habit.id)?.status : undefined
+            const dayMark = habit.kind === 'check' && marks.state === 'ready'
+              ? marks.data.marks.find(item => item.habit_id === habit.id) : undefined
+            const status = dayMark?.status
             return <li key={habit.id}>
               <strong>{habit.name}</strong>
               <span className="muted">{habit.kind === 'quantity' ? `Количество · ${habit.unit}` : 'Отметка'}</span>
@@ -327,14 +328,18 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
                 <p className="habit-mark-status" role="status">
                   {status === 'done' ? 'Выполнено' : status === 'not_done' ? 'Не выполнено' : 'Нет записи'}
                 </p>
-                <div className="habit-mark-actions" role="group" aria-label={`Отметка: ${habit.name}`}>
-                  <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
-                    onClick={() => mark(habit.id, 'done')}>Выполнено</button>
-                  <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
-                    onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
-                  {status && <button type="button" disabled={savingMark || pendingMark !== null || lifecycleLocked}
-                    onClick={() => mark(habit.id, null)}>Снять отметку</button>}
-                </div>
+                {dayMark?.source === 'routine_completion'
+                  ? <p className="muted">
+                    Отмечено выполнением комплекса. Измените отметку в разделе «Комплексы упражнений».
+                  </p>
+                  : <div className="habit-mark-actions" role="group" aria-label={`Отметка: ${habit.name}`}>
+                    <button type="button" aria-pressed={status === 'done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
+                      onClick={() => mark(habit.id, 'done')}>Выполнено</button>
+                    <button type="button" aria-pressed={status === 'not_done'} disabled={savingMark || pendingMark !== null || lifecycleLocked}
+                      onClick={() => mark(habit.id, 'not_done')}>Не выполнено</button>
+                    {status && <button type="button" disabled={savingMark || pendingMark !== null || lifecycleLocked}
+                      onClick={() => mark(habit.id, null)}>Снять отметку</button>}
+                  </div>}
               </>)}
               {habit.kind === 'quantity' && quantityData && (createdDay > quantityData.day
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
