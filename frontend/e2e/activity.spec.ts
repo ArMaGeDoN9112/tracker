@@ -78,8 +78,8 @@ test('shows only marked days in the selected week and updates after marking or c
   const { date, card } = await openHabits(page)
   const day = '2006-01-03'
   await date.fill(day)
-  const summary = card.getByRole('region', { name: 'Активность за 7 дней', exact: true })
-  const toggle = summary.getByRole('button', { name: 'Активность за 7 дней', exact: true })
+  const summary = card.getByRole('region', { name: 'Сводка активности', exact: true })
+  const toggle = summary.getByRole('button', { name: 'Сводка активности', exact: true })
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await toggle.click()
   await expect(summary.getByRole('group', {name:'Итоги прогулок'}).getByRole('status')).toHaveText('Дней с прогулкой: 0')
@@ -107,8 +107,8 @@ test('retries unavailable weekly summary separately without reporting a false ze
     if (reads === 1) return route.fulfill({ status: 503 })
     return route.continue()
   })
-  const summary = card.getByRole('region', { name: 'Активность за 7 дней', exact: true })
-  await summary.getByRole('button', { name: 'Активность за 7 дней', exact: true }).click()
+  const summary = card.getByRole('region', { name: 'Сводка активности', exact: true })
+  await summary.getByRole('button', { name: 'Сводка активности', exact: true }).click()
   await expect(summary.getByRole('group', {name:'Итоги прогулок'}).getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
   await expect(summary.getByText('Дней с прогулкой: 0', { exact: true })).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Отметить прогулку', exact: true })).toBeEnabled()
@@ -293,4 +293,63 @@ test('renames from the catalog without overwriting a newer title or duplicating 
   await expect(date).toHaveValue('2008-03-02')
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('switches the walk period, retries the selected range and keeps the selected day writable', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 720 })
+  const { date, card } = await openHabits(page)
+  const day = '2006-04-04'
+  const earlier = '2006-03-07'
+  const mark = card.getByRole('button', { name: 'Отметить прогулку', exact: true })
+  const clear = card.getByRole('button', { name: 'Снять отметку прогулки' })
+  await date.fill(earlier)
+  await mark.click()
+  await expect(clear).toBeEnabled()
+  await date.fill(day)
+  await expect(mark).toBeEnabled()
+
+  let monthlyReads = 0
+  let writes = 0
+  await page.route(/\/api\/activity\/walk$/, async route => {
+    if (route.request().method() === 'PUT') writes++
+    await route.continue()
+  })
+  await page.route('**/api/activity/walk/summary?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('days') === '30' && ++monthlyReads === 1) {
+      await route.fulfill({ status: 503 })
+    } else await route.continue()
+  })
+  const summary = card.getByRole('region', { name: 'Сводка активности', exact: true })
+  await summary.getByRole('button', { name: 'Сводка активности' }).click()
+  const walks = summary.getByRole('group', { name: 'Итоги прогулок' })
+  const week = walks.getByRole('button', { name: '7 дней', exact: true })
+  const month = walks.getByRole('button', { name: '30 дней', exact: true })
+  await expect(week).toHaveAttribute('aria-pressed', 'true')
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(walks.locator('time')).toHaveText(['29.03.2006', '04.04.2006'])
+
+  await month.click()
+  await expect(month).toHaveAttribute('aria-pressed', 'true')
+  await expect(walks.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
+  await expect(walks.getByText('Дней с прогулкой: 0', { exact: true })).toHaveCount(0)
+  await expect(mark).toBeEnabled()
+  await walks.getByRole('button', { name: 'Повторить загрузку сводки прогулок' }).click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await expect(walks.locator('time')).toHaveText(['06.03.2006', '04.04.2006'])
+  await expect(date).toHaveValue(day)
+  await expect(summary.getByText('Комплексы за 7 дней', { exact: true })).toBeVisible()
+  expect(monthlyReads).toBe(2)
+  expect(writes).toBe(0)
+
+  await mark.click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 2')
+  await clear.click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await week.click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  expect(writes).toBe(2)
+
+  await date.fill(earlier)
+  await clear.click()
+  await expect(mark).toBeEnabled()
 })
