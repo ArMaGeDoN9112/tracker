@@ -175,7 +175,102 @@ test('keeps stale routine draft visible without overwriting a newer edit', async
   expect(updates).toHaveLength(1)
 })
 
-async function seedRoutineOrder(page: Page, device: string, label: string) {
+test('edits the plan by position, retries an uncertain save, and preserves the earlier snapshot', async ({page}, info) => {
+  const {name, entries, headers, id} = await seedRoutineOrder(page, info.project.name, 'План позиции', true)
+  const day = '2006-04-15'
+  await page.getByLabel('День по Москве:').fill(day)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,
+  }})).ok()).toBe(true)
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const plan = card.getByRole('button',{name:'Изменить план',exact:true})
+  const form = card.getByRole('form',{name:'План упражнений',exact:true})
+  const save = form.getByRole('button',{name:'Сохранить план',exact:true})
+  const first = form.getByLabel('План 1 (сек, необязательно)',{exact:true})
+  const duplicate = form.getByLabel('План 3 (сек, необязательно)',{exact:true})
+  const reps = form.getByLabel('План 4 (повт., необязательно)',{exact:true})
+  const current = card.getByRole('list',{name:'Текущий состав комплекса',exact:true})
+  const before = [`${entries[0].name} · 30 сек`,entries[1].name,`${entries[0].name} · 12 сек`,`${entries[2].name} · 8 повт.`]
+  const attempts: unknown[] = []
+  await page.route(`**/api/activity/routines/${id}/items`, async route => {
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length !== 1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await plan.click()
+  await expect(form.getByRole('heading')).toBeFocused()
+  await expect(card.getByRole('button',{name:'Изменить порядок',exact:true})).toBeDisabled()
+  await expect(form.getByRole('textbox')).toHaveCount(3)
+  await expect(first).toHaveValue('30')
+  await expect(duplicate).toHaveValue('12')
+  await expect(reps).toHaveValue('8')
+  await first.fill('030')
+  await expect(save).toBeDisabled()
+  await duplicate.fill('1000001')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('целое число')
+  await expect(duplicate).toBeFocused()
+  await reps.fill('9')
+  await form.getByRole('button',{name:'Отменить правку плана',exact:true}).click()
+  await expect(plan).toBeFocused()
+  expect(attempts).toEqual([])
+  await expect(current.getByRole('listitem')).toHaveText(before)
+  await plan.click()
+  await expect(duplicate).toHaveValue('12')
+  await duplicate.fill('')
+  await reps.fill('13')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(duplicate).toBeDisabled()
+  await form.getByRole('button',{name:'Повторить сохранение плана',exact:true}).click()
+  await expect(page.getByText('План упражнений сохранён.',{exact:true})).toBeVisible()
+  expect(attempts).toEqual([expect.objectContaining({expected_revision:1,items:[
+    {exercise_id:entries[0].id,planned_count:30},
+    {exercise_id:entries[1].id,planned_count:null},
+    {exercise_id:entries[0].id,planned_count:null},
+    {exercise_id:entries[2].id,planned_count:13},
+  ]}),attempts[0]])
+  await card.getByText(name,{exact:true}).click()
+  await expect(current.getByRole('listitem')).toHaveText([before[0],before[1],entries[0].name,`${entries[2].name} · 13 повт.`])
+  await card.getByText('Состав на момент выполнения',{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Состав на момент выполнения',exact:true}).getByRole('listitem')).toHaveText([
+    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,
+    `${entries[0].name} · Время · План: 12 сек`,`${entries[2].name} · Повторения · План: 8 повт.`,
+  ])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('leaves a stale plan visible and loads the newer template without overwriting it', async ({page}, info) => {
+  const {name, entries, headers, id, items} = await seedRoutineOrder(page, info.project.name, 'Конфликт плана')
+  const card = page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  await card.getByRole('button',{name:'Изменить план',exact:true}).click()
+  const form = card.getByRole('form',{name:'План упражнений',exact:true})
+  const duplicate = form.getByLabel('План 3 (сек, необязательно)',{exact:true})
+  await duplicate.fill('25')
+  const path = `/api/activity/routines/${id}/items`
+  expect((await page.request.put(path,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,items:[{...items[0],planned_count:60},...items.slice(1)],
+  }})).ok()).toBe(true)
+  const save = form.getByRole('button',{name:'Сохранить план',exact:true})
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('Обновите список')
+  await expect(duplicate).toHaveValue('25')
+  await expect(duplicate).toBeDisabled()
+  await expect(save).toBeDisabled()
+  await form.getByRole('button',{name:'Закрыть черновик и обновить список',exact:true}).click()
+  await expect(form).toHaveCount(0)
+  await card.getByText(name,{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')).toHaveText([
+    `${entries[0].name} · 60 сек`,entries[1].name,`${entries[0].name} · 12 сек`,
+  ])
+})
+
+async function seedRoutineOrder(page: Page, device: string, label: string, withReps = false) {
   if (device === 'phone') await page.setViewportSize({width:320,height:720})
   await page.goto('/?section=habits')
   await page.getByLabel('Логин').fill('synthetic-owner')
@@ -185,7 +280,9 @@ async function seedRoutineOrder(page: Page, device: string, label: string) {
   const headers = {Origin:'https://localhost:5173',
     'X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
   const entries = []
-  for (const [prefix, kind] of [['Планка','time'],['Растяжка','check']]) {
+  const variants = [['Планка','time'],['Растяжка','check']]
+  if (withReps) variants.push(['Выпады','repetitions'])
+  for (const [prefix, kind] of variants) {
     const name = `${prefix} • ${label} ${device}`
     const response = await page.request.post('/api/activity/exercises',{headers,data:{
       operation_id:crypto.randomUUID(),name,kind,
@@ -199,6 +296,7 @@ async function seedRoutineOrder(page: Page, device: string, label: string) {
     {exercise_id:entries[1].id,planned_count:null},
     {exercise_id:entries[0].id,planned_count:12},
   ]
+  if (withReps) items.push({exercise_id:entries[2].id,planned_count:8})
   const response = await page.request.post('/api/activity/routines',{headers,data:{
     operation_id:crypto.randomUUID(),name,items,
   }})
