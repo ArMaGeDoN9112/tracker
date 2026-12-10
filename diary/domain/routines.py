@@ -18,11 +18,12 @@ class RoutineItem(BaseModel):
         return str(UUID(value))
 
 
+RoutineName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 RoutineItems = Annotated[list[RoutineItem], Field(min_length=1, max_length=100)]
 
 
 class RoutineDefinition(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    name: RoutineName
     items: RoutineItems
 
 
@@ -43,7 +44,7 @@ class RoutineSnapshot(BaseModel):
 
     model_config = ConfigDict(frozen=True)
     routine_id: str
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    name: RoutineName
     items: tuple[RoutineSnapshotItem, ...] = Field(min_length=1, max_length=100)
 
 

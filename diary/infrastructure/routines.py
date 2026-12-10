@@ -140,6 +140,9 @@ class SqliteRoutines:
         statement = select(routine.c.revision).where(routine.c.id == routine_id)
         return self.connection.execute(statement).scalar_one_or_none()
 
+    def update_name(self, routine_id: str, name: str, revision: int) -> None:
+        self.connection.execute(update(routine).where(routine.c.id == routine_id).values(name=name, revision=revision))
+
     def replace_items(self, routine_id: str, items: RoutineItems, revision: int) -> None:
         self.connection.execute(delete(routine_item).where(routine_item.c.routine_id == routine_id))
         self._insert_items(routine_id, items)

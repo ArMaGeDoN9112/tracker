@@ -13,13 +13,17 @@ from diary.application.operations import (
 from diary.domain.exercises import ExerciseKind
 from diary.domain.habits import HabitKind
 from diary.domain.routines import (
-    RoutineCompletion, RoutineCompletionRecord, RoutineDefinition, RoutineDuration, RoutineItems, RoutineRecord,
+    RoutineCompletion, RoutineCompletionRecord, RoutineDefinition, RoutineDuration, RoutineItems, RoutineName, RoutineRecord,
     RoutineSnapshot,
 )
 
 
 class RoutineInput(RoutineDefinition, OperationInput):
     pass
+
+
+class RoutineRenameInput(RevisionInput):
+    name: RoutineName
 
 
 class RoutineItemsInput(RevisionInput):
@@ -50,6 +54,7 @@ class RoutineStore(Protocol):
     def add_completion(self, completion: RoutineCompletion) -> None: ...
     def add(self, routine: RoutineRecord) -> None: ...
     def revision(self, routine_id: str) -> int | None: ...
+    def update_name(self, routine_id: str, name: RoutineName, revision: int) -> None: ...
     def replace_items(self, routine_id: str, items: RoutineItems, revision: int) -> None: ...
     def exercise_kinds(self, ids: set[str]) -> dict[str, ExerciseKind]: ...
 
@@ -93,6 +98,33 @@ class CreateRoutine:
             uow.routines.add(routine)
             receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
                                    routine.id, routine.revision, now)
+            uow.commit()
+            return ReceiptResult(receipt=receipt, replayed=False)
+
+
+@dataclass
+class RenameRoutine:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, routine_id: UUID, payload: RoutineRenameInput) -> ReceiptResult:
+        identifier = str(routine_id)
+        action = OperationAction.RENAME_ROUTINE
+        normalized: dict[str, object] = {
+            "routine_id": identifier, **payload.model_dump(mode="json", exclude={"operation_id"}),
+        }
+        with self.uow() as uow:
+            replay = replay_receipt(uow.receipts, action, payload.operation_id, normalized)
+            if replay is not None:
+                return ReceiptResult(receipt=replay, replayed=True)
+            revision = uow.routines.revision(identifier)
+            if revision is None:
+                raise NotFound("Комплекс не найден.")
+            if revision != payload.expected_revision:
+                raise RevisionConflict("Комплекс уже изменился. Обновите список перед правкой.")
+            uow.routines.update_name(identifier, payload.name, revision + 1)
+            receipt = save_receipt(uow.receipts, action, payload.operation_id, normalized,
+                                   identifier, revision + 1, self.clock())
             uow.commit()
             return ReceiptResult(receipt=receipt, replayed=False)
 

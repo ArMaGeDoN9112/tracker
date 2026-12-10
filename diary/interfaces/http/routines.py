@@ -8,8 +8,8 @@ from pydantic import BaseModel
 from diary.application.habits import MarkDay
 from diary.application.routines import (
     CancelRoutineCompletion, CancelRoutineCompletionInput, CompleteRoutine, CreateRoutine,
-    GetRoutineCompletionDay, GetRoutineCompletionSummary, ListRoutines, RoutineCompletionInput,
-    RoutineCompletionMinutesInput, RoutineCompletionSummary, RoutineInput, RoutineItemsInput,
+    GetRoutineCompletionDay, GetRoutineCompletionSummary, ListRoutines, RenameRoutine, RoutineCompletionInput,
+    RoutineCompletionMinutesInput, RoutineCompletionSummary, RoutineInput, RoutineItemsInput, RoutineRenameInput,
     UpdateRoutineCompletionMinutes, UpdateRoutineItems,
 )
 from diary.domain.routines import RoutineDefinition, RoutineDuration, RoutineRecord, RoutineSnapshot
@@ -45,7 +45,7 @@ def routine_output(record: RoutineRecord) -> RoutineOutput:
 def register_routines(
     app: FastAPI, create: CreateRoutine, list_routines: ListRoutines,
     complete: CompleteRoutine, cancel: CancelRoutineCompletion, summary: GetRoutineCompletionSummary,
-    update_items: UpdateRoutineItems, completion_day: GetRoutineCompletionDay,
+    rename: RenameRoutine, update_items: UpdateRoutineItems, completion_day: GetRoutineCompletionDay,
     update_minutes: UpdateRoutineCompletionMinutes, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/activity/routines", response_model=list[RoutineOutput])
@@ -57,6 +57,11 @@ def register_routines(
         result = create.execute(payload)
         return receipt_output(result.receipt, result.replayed, clock())
 
+
+    @app.put("/api/activity/routines/{routine_id}/name", response_model=ReceiptOutput)
+    def rename_routine(routine_id: UUID, payload: RoutineRenameInput) -> ReceiptOutput:
+        result = rename.execute(routine_id, payload)
+        return receipt_output(result.receipt, result.replayed, clock())
 
     @app.put("/api/activity/routines/{routine_id}/items", response_model=ReceiptOutput)
     def replace_routine_items(routine_id: UUID, payload: RoutineItemsInput) -> ReceiptOutput:

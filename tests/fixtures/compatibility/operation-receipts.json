@@ -1244,5 +1244,32 @@
       "revision": 2,
       "completed_at": 1792400000000
     }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/activity/routines/abc8c970-adc5-457c-94cc-5ecf1b1b85af/name",
+    "request": {
+      "operation_id": "00000000-0000-0000-0000-000000000031",
+      "expected_revision": 1,
+      "name": "  Зарядка ☀  "
+    },
+    "response": {
+      "operation_id": "00000000-0000-0000-0000-000000000031",
+      "action": "rename_routine",
+      "request_hash": "d8bec504e3860b9b31d761db716525239f2b336138e8c32e502d4fad4b304c2b",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": "2026-10-19T08:53:20.000Z",
+      "replayed": false,
+      "undo_remaining_ms": 0
+    },
+    "stored_receipt": {
+      "operation_id": "00000000-0000-0000-0000-000000000031",
+      "action": "rename_routine",
+      "request_hash": "d8bec504e3860b9b31d761db716525239f2b336138e8c32e502d4fad4b304c2b",
+      "result_id": "abc8c970-adc5-457c-94cc-5ecf1b1b85af",
+      "revision": 2,
+      "completed_at": 1792400000000
+    }
   }
 ]
