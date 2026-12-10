@@ -365,6 +365,79 @@ test('appends a check-only position without a plan and stops at 100 items', asyn
   expect(writes).toHaveLength(1)
 })
 
+
+test('removes just the selected position, preserves snapshots, and never empties the complex', async ({page},info) => {
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Удаление позиции')
+  const day='2007-04-08'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,
+  }})).ok()).toBe(true)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  const title=card.getByText(name,{exact:true})
+  const current=card.getByRole('list',{name:'Текущий состав комплекса'}).getByRole('listitem')
+  const edit=card.getByRole('button',{name:'Убрать упражнение',exact:true})
+  const form=card.getByRole('form',{name:'Удаление позиции из комплекса'})
+  const select=form.getByLabel('Позиция для удаления')
+  const save=form.getByRole('button',{name:'Сохранить удаление',exact:true})
+  const cancel=form.getByRole('button',{name:'Отменить удаление',exact:true})
+  const writes:unknown[]=[]
+  await page.route(`**/api/activity/routines/${id}/items`,async route=>{
+    writes.push(route.request().postDataJSON())
+    if (writes.length!==1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort('failed')
+  })
+  await title.click()
+  await edit.click()
+  await expect(form.getByRole('heading')).toBeFocused()
+  await expect(save).toBeDisabled()
+  await expect(select.getByRole('option')).toHaveText([
+    'Выберите позицию',`1. ${entries[0].name} · 30 сек`,`2. ${entries[1].name}`,`3. ${entries[0].name} · 12 сек`,
+  ])
+  await select.selectOption('0')
+  await cancel.click()
+  await expect(edit).toBeFocused()
+  expect(writes).toEqual([])
+  await expect(current).toHaveCount(3)
+
+  await edit.click()
+  await expect(select).toHaveValue('')
+  await select.selectOption('0')
+  await save.click()
+  await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(select).toBeDisabled()
+  await expect(cancel).toBeDisabled()
+  await form.getByRole('button',{name:'Повторить сохранение удаления',exact:true}).click()
+  await expect(form).toHaveCount(0)
+  await title.click()
+  await expect(current).toHaveText([entries[1].name,`${entries[0].name} · 12 сек`])
+  expect(writes).toEqual([{operation_id:expect.any(String),expected_revision:1,items:items.slice(1)},writes[0]])
+
+  await edit.click()
+  await select.selectOption('0')
+  await save.click()
+  await expect(edit).toBeFocused()
+  await expect(current).toHaveText([`${entries[0].name} · 12 сек`])
+  expect(writes[2]).toEqual({operation_id:expect.any(String),expected_revision:2,items:[items[2]]})
+  await edit.click()
+  await expect(form.getByText('В комплексе должно остаться хотя бы одно упражнение.')).toBeVisible()
+  await expect(select).toHaveCount(0)
+  await expect(save).toBeDisabled()
+  await cancel.click()
+  expect(writes).toHaveLength(3)
+  await expect(date).toHaveValue(day)
+  await card.getByText('Состав на момент выполнения',{exact:true}).click()
+  await expect(card.getByRole('list',{name:'Состав на момент выполнения'}).getByRole('listitem')).toHaveText([
+    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Время · План: 12 сек`,
+  ])
+  const after=(await (await page.request.get('/api/activity/exercises',{headers})).json()) as {id:string}[]
+  expect(after.map(row=>row.id)).toEqual(expect.arrayContaining(entries.map(entry=>entry.id)))
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 async function seedRoutineOrder(page: Page, device: string, label: string, withReps = false) {
   if (device === 'phone') await page.setViewportSize({width:320,height:720})
   await page.goto('/?section=habits')

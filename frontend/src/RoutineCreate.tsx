@@ -7,7 +7,7 @@ type RoutineItem = { exercise_id: string; planned_count: number | null }
 type SavedRoutine = { id: string; name: string; revision: number; items: RoutineItem[] }
 type RoutineWrite = { operation_id: string; name: string; items: RoutineItem[] }
 type ItemsWrite = { operation_id: string; expected_revision: number; items: RoutineItem[] }
-type EditMode = 'order' | 'plan' | 'append'
+type EditMode = 'order' | 'plan' | 'append' | 'remove'
 type DraftItem = { key: number; exercise: Exercise; count: string }
 type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: SavedRoutine[] }
 const path = '/api/activity/routines'
@@ -28,6 +28,11 @@ const itemEdits = {
     trigger: 'Добавить упражнение', title: 'Добавление упражнения', saved: 'Упражнение добавлено в комплекс.',
     save: 'Сохранить добавление', retry: 'Повторить сохранение добавления', cancel: 'Отменить добавление',
     stale: 'Не удалось добавить упражнение.', rejected: 'Упражнение не добавлено. Проверьте выбор и попробуйте ещё раз.',
+  },
+  remove: {
+    trigger: 'Убрать упражнение', title: 'Удаление позиции из комплекса', saved: 'Упражнение убрано из комплекса.',
+    save: 'Сохранить удаление', retry: 'Повторить сохранение удаления', cancel: 'Отменить удаление',
+    stale: 'Не удалось убрать упражнение.', rejected: 'Упражнение не убрано. Проверьте выбор и попробуйте ещё раз.',
   },
 } satisfies Record<EditMode, Record<string, string>>
 
@@ -243,7 +248,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
-          {(['order', 'plan', 'append'] as const).map(mode => {
+          {(['order', 'plan', 'append', 'remove'] as const).map(mode => {
             if (mode === 'plan' && !row.items.some(item => {
               const exercise = byId.get(item.exercise_id)
               return exercise && unit(exercise.kind) !== null
@@ -328,6 +333,7 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
   }))
   const [exerciseId, setExerciseId] = useState('')
   const [count, setCount] = useState('')
+  const [removePosition, setRemovePosition] = useState<number | null>(null)
   const [pending, setPending] = useState<ItemsWrite | null>(null)
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
@@ -342,11 +348,15 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
   const selected = mode === 'append' && !atLimit ? byId.get(exerciseId) : undefined
   const appendUnit = selected ? unit(selected.kind) : null
   const appendInvalid = appendUnit !== null && invalidPlan(count)
+  const canRemove = row.items.length > 1
+  const removing = mode === 'remove' && canRemove && removePosition !== null
+    && removePosition >= 0 && removePosition < row.items.length
   const badPlan = plans.findIndex((count, i) => planUnits[i] !== null && invalidPlan(count))
   const nextItems = order.map(key => planUnits[key] === null ? row.items[key] : {
     exercise_id: row.items[key].exercise_id, planned_count: plans[key] === '' ? null : +plans[key],
   })
   const changed = mode === 'append' ? selected !== undefined
+    : mode === 'remove' ? removing
     : badPlan !== -1 || nextItems.some((item, index) => item.exercise_id !== row.items[index].exercise_id
       || item.planned_count !== row.items[index].planned_count)
 
@@ -382,7 +392,7 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
       operation_id: crypto.randomUUID(), expected_revision: row.revision,
       items: selected ? [...row.items, {
         exercise_id: selected.id, planned_count: appendUnit !== null && count !== '' ? +count : null,
-      }] : nextItems,
+      }] : removing ? row.items.filter((_, position) => position !== removePosition) : nextItems,
     }
     busy.current = true
     setSaving(true)
@@ -449,6 +459,22 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
             onChange={event => setCount(event.currentTarget.value)} />
         </label>}
       </>}
+    </> : mode === 'remove' ? <>
+      {canRemove ? <>
+        <p>Позиция будет убрана только из текущего состава. Прошлые выполнения не изменятся.</p>
+        <label htmlFor={`${id}-position`}>Позиция для удаления</label>
+        <select id={`${id}-position`} value={removePosition ?? ''} disabled={locked}
+          onChange={event => {
+            const value = event.currentTarget.value
+            setRemovePosition(value === '' ? null : Number(value))
+            setError('')
+          }}>
+          <option value="">Выберите позицию</option>
+          {row.items.map((item, index) => <option key={index} value={index}>
+            {index + 1}. {itemText(item, byId)}
+          </option>)}
+        </select>
+      </> : <p>В комплексе должно остаться хотя бы одно упражнение.</p>}
     </> : <ol aria-label={mode === 'order' ? 'Черновик порядка' : 'Черновик плана'}>{order.map((key, index) => <li key={key}>
       <strong>{mode === 'plan' && planUnits[key] !== null
         ? (byId.get(row.items[key].exercise_id)?.name ?? 'Упражнение из каталога')
