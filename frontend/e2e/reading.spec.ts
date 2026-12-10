@@ -886,7 +886,7 @@ test('keeps book names before pages and right-aligns different totals at 320px',
   const month = info.project.name === 'phone' ? '08' : '06'
   const day = `1995-${month}-21`
   await page.getByLabel('День чтения по Москве',{exact:true}).fill(day)
-  for (const [label, count] of [[long,12345],[short,8]] as const) {
+  for (const [label, count] of [[long,2147483647],[short,8]] as const) {
     await bookPicker(page).selectOption({label})
     await pages(page).fill(String(count))
     await save(page).click()
@@ -898,20 +898,28 @@ test('keeps book names before pages and right-aligns different totals at 320px',
   await summary.getByRole('button',{name:'Итоги по книгам',exact:true}).click()
   const list=summary.getByRole('list',{name:'Страницы по книгам за период',exact:true})
   const rows=list.getByRole('listitem')
-  await expect(rows).toHaveText([`${long}: 12 345 стр.`, `${short}: 8 стр.`])
-  const layout=await rows.evaluateAll(items=>items.map(item=>{
-    const [label, amount]=Array.from(item.children)
-    const name=label.getBoundingClientRect()
-    const pages=amount.getBoundingClientRect()
-    const row=item.getBoundingClientRect()
-    return {nameHeight:name.height, pagesHeight:pages.height, nameRight:name.right,
-      pagesLeft:pages.left, pagesRight:pages.right, rowRight:row.right}
-  }))
-  expect(layout[0].nameHeight).toBeGreaterThan(layout[0].pagesHeight)
-  for (const row of layout) {
-    expect(row.pagesLeft).toBeGreaterThan(row.nameRight)
-    expect(row.pagesRight).toBeLessThanOrEqual(row.rowRight)
+  await expect(rows).toHaveText([`${long}: 2 147 483 647 стр.`, `${short}: 8 стр.`])
+  for (const fontSize of ['', '20px']) {
+    await list.evaluate((element,size)=>{ element.style.fontSize=size },fontSize)
+    const layout=await rows.evaluateAll(items=>items.map(item=>{
+      const [label, amount]=Array.from(item.children)
+      const name=label.getBoundingClientRect()
+      const pages=amount.getBoundingClientRect()
+      const row=item.getBoundingClientRect()
+      const textRange=document.createRange()
+      textRange.selectNodeContents(amount)
+      const rightmostDigitOrUnit=Math.max(...Array.from(textRange.getClientRects(),rect=>rect.right))
+      return {nameHeight:name.height, nameWidth:name.width, pagesHeight:pages.height, nameRight:name.right,
+        pagesLeft:pages.left, pagesRight:pages.right, rowRight:row.right, rowWidth:row.width, rightmostDigitOrUnit}
+    }))
+    expect(layout[0].nameHeight).toBeGreaterThan(layout[0].pagesHeight)
+    for (const row of layout) {
+      expect(row.nameWidth).toBeGreaterThanOrEqual(row.rowWidth*0.4)
+      expect(row.pagesLeft).toBeGreaterThan(row.nameRight)
+      expect(row.pagesRight).toBeLessThanOrEqual(row.rowRight)
+      expect(row.rightmostDigitOrUnit).toBeLessThanOrEqual(row.rowRight+0.5)
+    }
+    expect(layout[0].pagesRight).toBeCloseTo(layout[1].pagesRight)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   }
-  expect(layout[0].pagesRight).toBeCloseTo(layout[1].pagesRight)
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
