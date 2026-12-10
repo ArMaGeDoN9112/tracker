@@ -9,7 +9,7 @@ type Write = { action: 'complete_routine'; day: string; body: MarkInput }
 type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
 type ExerciseKind = 'repetitions' | 'time' | 'check'
 type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
-type Completion = { id: string; revision: number; minutes: number | null; snapshotItems: SnapshotItem[] | null }
+type Completion = { id: string; revision: number; minutes: number | null; habitId: string | null | undefined; snapshotItems: SnapshotItem[] | null }
 
 const snapshotLabels: Record<ExerciseKind, { kind: string; unit: string }> = {
   repetitions: { kind: 'Повторения', unit: 'повт.' },
@@ -51,6 +51,27 @@ function CompletionSnapshot({ items }: { items: SnapshotItem[] | null }) {
 export type RoutineHabitChoices =
   | {state: 'loading' | 'error'}
   | {state: 'ready'; options: {id: string; label: string}[]}
+
+export type RoutineHabits = {
+  choices: RoutineHabitChoices
+  labelsById: ReadonlyMap<string, string>
+}
+
+function HabitLink({ habitId, labelsById, confirming = false }: {
+  habitId: Completion['habitId']
+  labelsById: RoutineHabits['labelsById']
+  confirming?: boolean
+}) {
+  if (habitId === null) return null
+  if (habitId === undefined) return <p className="muted">{confirming
+    ? 'Не удалось проверить, затронет ли снятие привычку.'
+    : 'Не удалось проверить связь с привычкой.'}</p>
+  const label = labelsById.get(habitId)
+  return confirming
+    ? <p>{label ? <>Также будет снята отметка привычки <strong>{label}</strong>.</>
+      : 'Связанная отметка привычки тоже будет снята; название недоступно.'}</p>
+    : <p>Связанная привычка: {label ? <strong>{label}</strong> : 'название недоступно'}</p>
+}
 
 function RoutineHabitPicker({choices, onSave}: {
   choices: RoutineHabitChoices
@@ -103,8 +124,8 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, habitChoices, children }: {
-  habitChoices: RoutineHabitChoices
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, children }: {
+  routineHabits: RoutineHabits
   name: string
   routineId: string
   day: string
@@ -171,6 +192,8 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
         if (!controller.signal.aborted) setRead(record === null ? {key, state: 'empty'}
           : {key, state: 'marked', completion: {
             id: record.id, revision: record.revision, minutes: record.minutes,
+            habitId: record.habit_id === null ? null
+              : typeof record.habit_id === 'string' && record.habit_id.trim() !== '' ? record.habit_id : undefined,
             snapshotItems: snapshotItems(record.snapshot, routineId),
           }})
       } catch {
@@ -283,6 +306,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           <p role="status">Комплекс выполнен</p>
           <p>{current.completion.minutes === null ? 'Длительность не указана'
             : `Длительность: ${current.completion.minutes} мин`}</p>
+          <HabitLink habitId={current.completion.habitId} labelsById={routineHabits.labelsById} />
           <CompletionSnapshot key={`${day}/${current.completion.id}`} items={current.completion.snapshotItems} />
         </>}
         {current?.state === 'error' && <>
@@ -306,7 +330,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
               action: 'complete_routine', day,
               body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
             })}>Отметить выполнение комплекса</button>
-            <RoutineHabitPicker key={day} choices={habitChoices} onSave={habit_id => void send({
+            <RoutineHabitPicker key={day} choices={routineHabits.choices} onSave={habit_id => void send({
               action: 'complete_routine', day,
               body: {operation_id: crypto.randomUUID(), routine_id: routineId, day, habit_id},
             })} />
@@ -336,6 +360,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
               onClick={() => setConfirmKey(key)}>Снять отметку комплекса</button>
             {confirming && <div role="group" aria-label="Подтверждение снятия отметки комплекса">
               <p>Снять отметку за {day}?</p>
+              <HabitLink habitId={current.completion.habitId} labelsById={routineHabits.labelsById} confirming />
               <button type="button" ref={keepButton} className="secondary" onClick={() => {
                 restoreFocus.current = true
                 setConfirmKey(null)

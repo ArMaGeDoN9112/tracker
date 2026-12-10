@@ -948,8 +948,14 @@ test('links only the confirmed habit, replays a lost response and removes only i
   await expect(linkedCard.getByRole('button',{name:`Изменить карточку: ${habitName}`})).toBeEnabled()
   await expect(manualCard.getByText(explanation,{exact:true})).toHaveCount(0)
   await expect(controls(manualCard).getByRole('button',{name:'Снять отметку',exact:true})).toBeEnabled()
+  const linkedText = card.getByText(/^Связанная привычка:/)
+  await expect(linkedText).toContainText('Для комплекса')
+  await expect(linkedText).not.toContainText('Ручная')
   const remove=card.getByRole('button',{name:'Снять отметку комплекса',exact:true})
   await remove.click()
+  const confirm=card.getByRole('group',{name:'Подтверждение снятия отметки комплекса'})
+  await expect(confirm.getByText(/^Также будет снята отметка привычки/)).toContainText('Для комплекса')
+  await expect(confirm).not.toContainText('Ручная')
   await card.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
   await expect(linkedCard.getByRole('status')).toHaveText('Нет записи')
   await expect(linkedCard.getByText(explanation,{exact:true})).toHaveCount(0)
@@ -963,5 +969,66 @@ test('links only the confirmed habit, replays a lost response and removes only i
   await expect(controls(linkedCard).getByRole('button',{name:'Снять отметку',exact:true})).toBeEnabled()
   expect(await ownMarks()).toEqual([[manual,'not_done'],[linked,'done']].sort())
   expect((await routineRead()).completion).toBeNull()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
+
+test('distinguishes an unnamed link, an older response, and an unlinked completion', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Название связи')
+  const today=(await (await page.request.get('/api/habits/marks')).json()).day as string
+  const yesterday=new Date(Date.parse(today)-86_400_000).toISOString().slice(0,10)
+  const habitName='Тестовая привычка для просмотра '+info.project.name
+  const habit=await page.request.post('/api/habits',{headers,data:{
+    operation_id:crypto.randomUUID(),name:habitName,description:'',kind:'check',
+  }})
+  expect(habit.ok()).toBe(true)
+  const habitId=(await habit.json()).result_id as string
+  for (const [day,linked] of [[today,true],[yesterday,false]] as const) {
+    expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,...(linked ? {habit_id:habitId} : {}),
+    }})).ok()).toBe(true)
+  }
+  let failCatalog=true
+  let legacy=false
+  await page.route(/\/api\/habits$/,route=>
+    failCatalog && route.request().method()==='GET' ? route.fulfill({status:503}) : route.continue())
+  await page.route(`**/api/activity/routines/${id}/completion?day=*`,async route=>{
+    if (!legacy) return route.continue()
+    const response=await route.fetch()
+    const data=await response.json()
+    if (data.completion) delete data.completion.habit_id
+    await route.fulfill({response,json:data})
+  })
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  await expect(date).toHaveValue(today)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const label=card.getByText(/^Связанная привычка:/)
+  const unknown=card.getByText('Не удалось проверить связь с привычкой.',{exact:true})
+  const remove=card.getByRole('button',{name:'Снять отметку комплекса',exact:true})
+  const confirm=card.getByRole('group',{name:'Подтверждение снятия отметки комплекса'})
+  const keep=confirm.getByRole('button',{name:'Оставить отметку',exact:true})
+  await expect(label).toHaveText('Связанная привычка: название недоступно')
+  await remove.click()
+  await expect(confirm).toContainText('Связанная отметка привычки тоже будет снята; название недоступно.')
+  await keep.click()
+  failCatalog=false
+  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click()
+  await expect(label).toHaveText('Связанная привычка: '+habitName)
+  await date.fill(yesterday)
+  await expect(card.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  await expect(label).toHaveCount(0)
+  await expect(unknown).toHaveCount(0)
+  await remove.click()
+  await expect(confirm).not.toContainText('привычк')
+  await keep.click()
+  legacy=true
+  await date.fill(today)
+  await expect(unknown).toBeVisible()
+  await expect(label).toHaveCount(0)
+  await remove.click()
+  await expect(confirm).toContainText('Не удалось проверить, затронет ли снятие привычку.')
+  await keep.click()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })

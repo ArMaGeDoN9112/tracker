@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
-import { RoutineDetails, type RoutineHabitChoices } from './RoutineDetails'
+import { RoutineDetails, type RoutineHabits } from './RoutineDetails'
 
 type Exercise = { id: string; name: string; kind: 'repetitions' | 'time' | 'check' }
 type RoutineItem = { exercise_id: string; planned_count: number | null }
@@ -40,8 +40,8 @@ function invalidPlan(count: string) {
   return count !== '' && (!/^\d+$/.test(count) || +count < 1 || +count > maxPlan)
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, habitChoices }: {
-  habitChoices: RoutineHabitChoices
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits }: {
+  routineHabits: RoutineHabits
   onCompletionChanged: (refreshHabits: boolean) => void
   day: string
   refreshVersion: number
@@ -220,7 +220,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     </>}
     {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
       : <ul aria-label="Сохранённые комплексы">{state.rows.map(row => <li key={row.id}>
-        <RoutineDetails name={row.name} routineId={row.id} day={day} habitChoices={habitChoices} refreshVersion={refreshVersion}
+        <RoutineDetails name={row.name} routineId={row.id} day={day} routineHabits={routineHabits} refreshVersion={refreshVersion}
           csrfToken={csrfToken} onCompletionChanged={onCompletionChanged}>
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
