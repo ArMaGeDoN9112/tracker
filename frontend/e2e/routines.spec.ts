@@ -1581,3 +1581,72 @@ test('opens recent completions and their saved snapshots without changing the se
   expect(writes).toEqual(['POST'])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('copies an ordered routine into a new draft without replacing an open draft or copying completion', async ({page}, testInfo) => {
+  const {name, entries, headers, items, id} = await seedRoutineOrder(page, testInfo.project.name, 'Копирование', true)
+  const day = '2008-07-14'
+  const saved = await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,minutes:19,
+  }})
+  expect(saved.ok()).toBe(true)
+  const date = page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const region = page.getByRole('region',{name:'Комплексы упражнений'})
+  const card = region.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const copy = card.getByRole('button',{name:'Скопировать состав в новый комплекс',exact:true})
+  const form = region.getByRole('form',{name:'Новый комплекс'})
+  const start = region.getByRole('button',{name:'Создать комплекс'})
+  const title = form.getByLabel('Название комплекса')
+  const cancel = form.getByRole('button',{name:'Отменить создание комплекса'})
+  const attempts: unknown[] = []
+  await page.route('**/api/activity/routines', route => {
+    if (route.request().method() === 'POST') attempts.push(route.request().postDataJSON())
+    return route.continue()
+  })
+  const read = async () => (await page.request.get('/api/activity/routines')).json()
+  const completion = async (routineId: string) =>
+    (await page.request.get(`/api/activity/routines/${routineId}/completion?day=${day}`)).json()
+  const before = await completion(id)
+  expect(before).toMatchObject({completion:{minutes:19}})
+
+  await start.click()
+  await title.fill('Не заменять этот черновик')
+  await expect(copy).toBeDisabled()
+  await expect(title).toHaveValue('Не заменять этот черновик')
+  await cancel.click()
+  if (testInfo.project.name === 'phone') await copy.tap()
+  else await copy.press('Enter')
+  await expect(title).toBeFocused()
+  await expect(title).toHaveValue('')
+  await expect(form.getByRole('list',{name:'Состав нового комплекса'}).locator('strong'))
+    .toHaveText([entries[0].name,entries[1].name,entries[0].name,entries[2].name])
+  await expect(form.getByLabel('План 1 (сек, необязательно)')).toHaveValue('30')
+  await expect(form.getByLabel('План 2 (', {exact:false})).toHaveCount(0)
+  await expect(form.getByLabel('План 3 (сек, необязательно)')).toHaveValue('12')
+  await expect(form.getByLabel('План 4 (повт., необязательно)')).toHaveValue('8')
+  await expect(date).toHaveValue(day)
+  await cancel.click()
+  expect(attempts).toEqual([])
+  expect((await read()).filter((row:{id:string}) => row.id === id)).toEqual([
+    expect.objectContaining({id,name,items}),
+  ])
+
+  await copy.click()
+  const newName = `Новый вариант комплекса ${testInfo.project.name}`
+  await title.fill(newName)
+  await form.getByLabel('План 3 (сек, необязательно)').fill('14')
+  await form.getByRole('button',{name:'Сохранить комплекс',exact:true}).click()
+  await expect(region.getByText(newName,{exact:true})).toBeVisible()
+  expect(attempts).toEqual([expect.objectContaining({name:newName,items:items.map((item,index) =>
+    index === 2 ? {...item,planned_count:14} : item)})])
+  const rows = await read()
+  const variant = rows.find((row:{name:string}) => row.name === newName)
+  expect(variant.id).not.toBe(id)
+  expect(rows.find((row:{id:string}) => row.id === id)).toEqual(expect.objectContaining({name,items}))
+  expect(await completion(variant.id)).toMatchObject({completion:null})
+  expect(await completion(id)).toEqual(before)
+  await expect(date).toHaveValue(day)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

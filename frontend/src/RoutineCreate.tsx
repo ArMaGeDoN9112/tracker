@@ -149,6 +149,24 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     trigger.current?.focus()
   }
 
+  function copyToDraft(row: SavedRoutine) {
+    if (open || editing !== null || busy.current || pending) return
+    const draft: DraftItem[] = []
+    for (const item of row.items) {
+      const exercise = byId.get(item.exercise_id)
+      if (!exercise) return
+      draft.push({key: draft.length + 1, exercise, count: item.planned_count?.toString() ?? ''})
+    }
+    nextId.current = draft.length
+    setName('')
+    setItems(draft)
+    setExerciseId('')
+    setSaved(false)
+    setEditSaved(null)
+    setError('')
+    setOpen(true)
+  }
+
   function add() {
     if (!selected || locked || items.length >= maxItems) return
     const key = ++nextId.current
@@ -228,6 +246,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     {saved && <p role="status">Комплекс сохранён.</p>}
     {editSaved && <p role="status">{editSaved}</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
+      <p className="muted">Чтобы скопировать другой состав, сначала сохраните или закройте этот черновик.</p>
       <label htmlFor="routine-name">Название комплекса</label>
       <input id="routine-name" ref={nameInput} value={name} disabled={locked} onChange={event => setName(event.currentTarget.value)} />
       <label htmlFor="routine-exercise">Упражнение из каталога</label>
@@ -288,6 +307,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>
             <li key={i}>{itemText(item, byId)}</li>)}</ol>
+          <button type="button" className="secondary"
+            disabled={open || editing !== null || locked || row.items.some(item => !byId.has(item.exercise_id))}
+            onClick={() => copyToDraft(row)}>Скопировать состав в новый комплекс</button>
           <RoutineNameEditor row={row} csrfToken={csrfToken} active={editing?.id === row.id && editing.mode === 'name'}
             unavailable={open || (editing !== null && !(editing.id === row.id && editing.mode === 'name'))}
             onStart={() => { setEditSaved(null); setSaved(false); setEditing({id: row.id, mode: 'name'}) }}
