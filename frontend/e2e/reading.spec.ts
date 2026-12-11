@@ -678,6 +678,53 @@ test('changes a book status with safe retry and retains its recorded pages', asy
   await expect(totals(page).getByText(`${book}: 8 стр.`, { exact: true })).toBeVisible()
 })
 
+test('an older API without the stats endpoint still saves reading and shows book cards', async ({ page }, testInfo) => {
+  let statsReads = 0
+  let readingWrites = 0
+  await page.route('**/api/reading/book-stats', route => {
+    statsReads++
+    return route.fulfill({ status: 404, json: { detail: 'Not Found' } })
+  })
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reading' && request.method() !== 'GET') readingWrites++
+  })
+  await openBooks(page)
+  const title = `Старый каталог ${randomUUID().slice(0, 8)}`
+  const book = await newBook(page, title)
+  const catalog = page.getByRole('region', { name: 'Мои книги' })
+  const card = catalog.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
+  const alert = catalog.getByRole('alert').filter({ hasText: 'Не удалось загрузить статистику книг.' })
+  const checkCardWithoutStats = async () => {
+    await expect(alert).toBeVisible()
+    await expect(card.getByText('Тестовый автор', { exact: true })).toBeVisible()
+    await expect(card.getByText(/Записано:|Последнее чтение:|Нет записей чтения/)).toHaveCount(0)
+    await expect(card.getByRole('button', { name: /Открыть день чтения/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Последняя книга:/ })).toHaveCount(0)
+  }
+  await checkCardWithoutStats()
+  const day = testInfo.project.name === 'phone' ? '2000-10-12' : '2000-10-11'
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  await date.fill(day)
+  await expect(page.getByText('За этот день записей чтения нет.')).toBeVisible()
+  await card.getByRole('button', { name: `К записи чтения: ${book}`, exact: true }).click()
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(book)
+  await expect(pages(page)).toBeFocused()
+  await pages(page).fill('13')
+  await save(page).click()
+  await expect(totals(page).getByText(`${book}: 13 стр.`, { exact: true })).toBeVisible()
+  await checkCardWithoutStats()
+  const beforeRetry = statsReads
+  await catalog.getByRole('button', { name: 'Повторить загрузку статистики', exact: true }).click()
+  await expect.poll(() => statsReads).toBeGreaterThan(beforeRetry)
+  await checkCardWithoutStats()
+  await expect(date).toHaveValue(day)
+  await page.reload()
+  await checkCardWithoutStats()
+  await date.fill(day)
+  await expect(totals(page).getByText(`${book}: 13 стр.`, { exact: true })).toBeVisible()
+  expect(readingWrites).toBe(1)
+})
+
 test('shows per-book reading totals, keeps input available during a stats outage, and updates after deletion', async ({ page }) => {
   const statsUrl = '**/api/reading/book-stats'
   await page.route(statsUrl, route => route.fulfill({ status: 503, json: {} }))
