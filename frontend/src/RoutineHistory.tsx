@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
 import { ActivitySummaryRange, activityStart } from './ActivitySummaryRange'
-import { RoutineSnapshot, snapshotItems, type SnapshotItem } from './RoutineSnapshot'
+import { RoutineSnapshot, parseRoutineSnapshot, type RoutineSnapshotData } from './RoutineSnapshot'
 
 type Entry = { id: string; day: string; minutes: number | null }
 type Read<T> = { key: string; data: T } | { key: string; error: true }
@@ -15,7 +15,7 @@ function isEntry(value: unknown): value is Entry {
       && Number.isSafeInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 1440))
 }
 
-export function RoutineHistory({ routineId, day, version }: { routineId: string; day: string; version: string }) {
+export function RoutineHistory({ routineId, currentName, day, version }: { routineId: string; currentName: string; day: string; version: string }) {
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Read<Entry[]> | null>(null)
@@ -66,14 +66,14 @@ export function RoutineHistory({ routineId, day, version }: { routineId: string;
       </> : !current ? <p role="status">Загружаем историю выполнений…</p>
         : current.data.length === 0 ? <p role="status">За этот период выполнений нет.</p>
         : <ol aria-label="Недавние выполнения">{current.data.map(entry =>
-          <li key={entry.id}><HistoryEntry entry={entry} routineId={routineId} path={path} /></li>)}</ol>}
+          <li key={entry.id}><HistoryEntry entry={entry} routineId={routineId} currentName={currentName} path={path} /></li>)}</ol>}
     </div>}
   </details>
 }
 
-function HistoryEntry({entry, routineId, path}: {entry: Entry; routineId: string; path: string}) {
+function HistoryEntry({entry, routineId, currentName, path}: {entry: Entry; routineId: string; currentName: string; path: string}) {
   const [open, setOpen] = useState(false)
-  const [result, setResult] = useState<Read<SnapshotItem[] | null> | null>(null)
+  const [result, setResult] = useState<Read<RoutineSnapshotData | null> | null>(null)
   const [attempt, setAttempt] = useState(0)
   const trigger = useRef<HTMLElement>(null)
   const {id, day, minutes} = entry
@@ -90,8 +90,8 @@ function HistoryEntry({entry, routineId, path}: {entry: Entry; routineId: string
         const data = await response.json()
         if (data?.day !== day || data.routine_id !== routineId) throw new Error()
         // The listed completion may have been cancelled or replaced while open.
-        const items = data.completion?.id === id ? snapshotItems(data.completion.snapshot, routineId) : null
-        if (!controller.signal.aborted) setResult({ key, data: items })
+        const snapshot = data.completion?.id === id ? parseRoutineSnapshot(data.completion.snapshot, routineId) : null
+        if (!controller.signal.aborted) setResult({ key, data: snapshot })
       } catch {
         if (!controller.signal.aborted) setResult({ key, error: true })
       }
@@ -116,6 +116,6 @@ function HistoryEntry({entry, routineId, path}: {entry: Entry; routineId: string
           trigger.current?.focus()
           setAttempt(value => value + 1)
         }}>Повторить загрузку состава</button>
-      </> : <RoutineSnapshot items={current.data} />)}
+      </> : <RoutineSnapshot snapshot={current.data} currentName={currentName} />)}
   </details>
 }

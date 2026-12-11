@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { privateFetch } from './access'
 import { RoutineHistory } from './RoutineHistory'
-import { RoutineSnapshot, snapshotItems, type SnapshotItem } from './RoutineSnapshot'
+import { RoutineSnapshot, parseRoutineSnapshot, type RoutineSnapshotData } from './RoutineSnapshot'
 
 type MarkInput = { operation_id: string; routine_id: string; day: string; habit_id?: string }
 type CancelInput = { operation_id: string; completion_id: string; expected_revision: number }
@@ -9,12 +9,12 @@ type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
   | { action: 'update_routine_completion_minutes'; day: string; completionId: string; body: MinutesInput }
 type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
-type Completion = { id: string; revision: number; minutes: number | null; habitId: string | null | undefined; snapshotItems: SnapshotItem[] | null }
+type Completion = { id: string; revision: number; minutes: number | null; habitId: string | null | undefined; snapshot: RoutineSnapshotData | null }
 
-function CompletionSnapshot({ items }: { items: SnapshotItem[] | null }) {
+function CompletionSnapshot({ snapshot, currentName }: { snapshot: RoutineSnapshotData | null; currentName: string }) {
   return <details>
     <summary>Состав на момент выполнения</summary>
-    <RoutineSnapshot items={items} />
+    <RoutineSnapshot snapshot={snapshot} currentName={currentName} />
   </details>
 }
 export type RoutineHabitChoices =
@@ -177,7 +177,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             id: record.id, revision: record.revision, minutes: record.minutes,
             habitId: record.habit_id === null ? null
               : typeof record.habit_id === 'string' && record.habit_id.trim() !== '' ? record.habit_id : undefined,
-            snapshotItems: snapshotItems(record.snapshot, routineId),
+            snapshot: parseRoutineSnapshot(record.snapshot, routineId),
           }})
       } catch {
         if (!controller.signal.aborted) setRead({key, state: 'error'})
@@ -292,7 +292,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
           <p>{current.completion.minutes === null ? 'Длительность не указана'
             : `Длительность: ${current.completion.minutes} мин`}</p>
           <HabitLink habitId={current.completion.habitId} labelsById={routineHabits.labelsById} />
-          <CompletionSnapshot key={`${day}/${current.completion.id}`} items={current.completion.snapshotItems} />
+          <CompletionSnapshot key={`${day}/${current.completion.id}`} snapshot={current.completion.snapshot} currentName={name} />
         </>}
         {current?.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить отметку комплекса.</p>
@@ -358,7 +358,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             </div>}
           </>)}
     </div>}
-    {open && day && <RoutineHistory routineId={routineId} day={day} version={`${refreshVersion}/${attempt}`} />}
+    {open && day && <RoutineHistory routineId={routineId} currentName={name} day={day} version={`${refreshVersion}/${attempt}`} />}
     {children}
   </details>
 }

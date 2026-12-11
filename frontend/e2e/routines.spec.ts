@@ -1650,3 +1650,54 @@ test('copies an ordered routine into a new draft without replacing an open draft
   await expect(date).toHaveValue(day)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('shows only the saved historical name in day and history snapshots', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Историческое имя')
+  const before = '2014-06-08'
+  const later = '2014-06-09'
+  const missing = '2014-06-07'
+  const currentName = `Новое название комплекса ${info.project.name}`
+  const mark = async (day:string) => expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,
+  }})).ok()).toBe(true)
+  await mark(before)
+  await mark(missing)
+  const date = page.getByLabel('День по Москве:')
+  await date.fill(before)
+  const row = page.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
+    .filter({has:page.getByText(name,{exact:true})})
+  await row.getByText(name,{exact:true}).click()
+  const daySnapshot = page.getByText('Состав на момент выполнения',{exact:true})
+  const historical = page.getByText('Название на момент выполнения:',{exact:false})
+  await daySnapshot.click()
+  await expect(page.getByRole('list',{name:'Состав на момент выполнения'})).toBeVisible()
+  await expect(historical).toHaveCount(0)
+
+  await row.getByRole('button',{name:'Переименовать комплекс',exact:true}).click()
+  const form = page.getByRole('form',{name:'Переименование комплекса'})
+  await form.getByLabel('Новое название комплекса').fill(currentName)
+  await form.getByRole('button',{name:'Сохранить название комплекса',exact:true}).click()
+  await expect(historical).toHaveText(`Название на момент выполнения: ${name}`)
+  await mark(later)
+  await page.route(url=>url.pathname.endsWith(`/routines/${id}/completion`) && url.searchParams.get('day')===missing,
+    async route=>{
+      const response=await route.fetch()
+      const data=await response.json()
+      delete data.completion.snapshot.name
+      await route.fulfill({response,json:data})
+    })
+  await date.fill(later)
+  await daySnapshot.click()
+  await expect(page.getByRole('list',{name:'Состав на момент выполнения'})).toBeVisible()
+  await expect(historical).toHaveCount(0)
+  await page.getByText('История выполнений',{exact:true}).click()
+  const history=page.getByRole('group',{name:'История выполнений',exact:true})
+  await history.getByText('08.06.2014',{exact:true}).click()
+  await expect(history.getByText('Название на момент выполнения:',{exact:false})).toHaveText(
+    `Название на момент выполнения: ${name}`)
+  await history.getByText('07.06.2014',{exact:true}).click()
+  await expect(history.getByRole('list',{name:'Состав на момент выполнения'})).toHaveCount(2)
+  await expect(history.getByText('Название на момент выполнения:',{exact:false})).toHaveCount(1)
+  await expect(date).toHaveValue(later)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

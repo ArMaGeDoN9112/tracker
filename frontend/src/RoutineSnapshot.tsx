@@ -1,5 +1,7 @@
 type ExerciseKind = 'repetitions' | 'time' | 'check'
-export type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
+type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
+
+export type RoutineSnapshotData = { name: string | null; items: SnapshotItem[] }
 
 const snapshotLabels: Record<ExerciseKind, { kind: string; unit: string }> = {
   repetitions: { kind: 'Повторения', unit: 'повт.' },
@@ -17,21 +19,27 @@ function isSnapshotItem(value: unknown): value is SnapshotItem {
     && Number.isSafeInteger(plan) && plan >= 1 && plan <= 1_000_000)
 }
 
-export function snapshotItems(value: unknown, routineId: string): SnapshotItem[] | null {
+export function parseRoutineSnapshot(value: unknown, routineId: string): RoutineSnapshotData | null {
   if (typeof value !== 'object' || value === null || !('routine_id' in value) || value.routine_id !== routineId
     || !('items' in value) || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100
     || !value.items.every(isSnapshotItem)) return null
-  return value.items
+  const name = 'name' in value && typeof value.name === 'string' && value.name.trim() !== ''
+    ? value.name : null
+  return { name, items: value.items }
 }
 
-export function RoutineSnapshot({ items }: { items: SnapshotItem[] | null }) {
-  if (items === null) return <p className="muted">Сохранённый состав недоступен.</p>
-  return <ol aria-label="Состав на момент выполнения">{items.map((item, index) => {
-    const label = snapshotLabels[item.kind]
-    return <li key={index}>
-      <span>{item.name}</span>
-      <span className="muted"> · {label.kind}{item.planned_count === null ? ''
-        : ` · План: ${item.planned_count} ${label.unit}`}</span>
-    </li>
-  })}</ol>
+export function RoutineSnapshot({ snapshot, currentName }: { snapshot: RoutineSnapshotData | null; currentName: string }) {
+  if (snapshot === null) return <p className="muted">Сохранённый состав недоступен.</p>
+  return <>
+    {snapshot.name !== null && snapshot.name !== currentName &&
+      <p>Название на момент выполнения: <strong>{snapshot.name}</strong></p>}
+    <ol aria-label="Состав на момент выполнения">{snapshot.items.map((item, index) => {
+      const label = snapshotLabels[item.kind]
+      return <li key={index}>
+        <span>{item.name}</span>
+        <span className="muted"> · {label.kind}{item.planned_count === null ? ''
+          : ` · План: ${item.planned_count} ${label.unit}`}</span>
+      </li>
+    })}</ol>
+  </>
 }
