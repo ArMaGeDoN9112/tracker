@@ -189,6 +189,7 @@ function App() {
         <button className="primary-action" onClick={() => navigate({ ...route, section: 'diary' })}>+ Записать сахар</button>
         <button onClick={() => navigate({ ...route, section: 'nutrition' })}>+ Добавить еду</button>
         <button type="button" onClick={() => navigate({ ...route, section: 'habits', day: '' })}>К привычкам</button>
+        <button type="button" onClick={() => navigate({ ...route, section: 'books', day: '' })}>К чтению</button>
       </div>}
       </div>
       {loading ? <p role="status">Проверяем вход…</p> : login ? <>

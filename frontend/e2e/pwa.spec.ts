@@ -124,3 +124,51 @@ test('startup retry opens the login form when there is no session', async ({ pag
   await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('opens the current Moscow reading day directly from a fresh home-screen launch', async ({ context, page }) => {
+  await page.goto('/')
+  const shortcutName = 'К чтению'
+  await expect(page.getByRole('heading', { name: 'Вход в дневник' })).toBeVisible()
+  await expect(page.getByRole('button', { name: shortcutName, exact: true })).toHaveCount(0)
+  await page.getByLabel('Логин').fill('synthetic-owner')
+  await page.getByLabel('Пароль').fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Календарь', exact: true, level: 1 })).toBeVisible()
+
+  const app = await context.newPage()
+  await app.setViewportSize({ width: 320, height: 720 })
+  const writes: string[] = []
+  app.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
+  })
+  // A date on the diary's calendar must not become the reading day.
+  await app.goto('/?section=calendar&day=1990-06-15')
+  const shortcut = app.getByRole('button', { name: shortcutName, exact: true })
+  await expect(shortcut).toBeInViewport()
+  expect(await app.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const dayResponse = app.waitForResponse(response => {
+    const { pathname, search } = new URL(response.url())
+    return pathname === '/api/reading' && search === '' && response.request().method() === 'GET'
+  })
+  await shortcut.focus()
+  await shortcut.press('Enter')
+  await expect(app.getByRole('heading', { name: 'Книги', exact: true, level: 1 })).toBeFocused()
+  await expect(app.getByRole('heading', { name: 'Записать чтение', exact: true })).toBeVisible()
+  const response = await dayResponse
+  expect(response.ok()).toBe(true)
+  const { day } = await response.json() as { day: string }
+  const readingDay = app.getByLabel('День чтения по Москве', { exact: true })
+  await expect(readingDay).toHaveValue(day)
+  expect(day).not.toBe('1990-06-15')
+  await expect(shortcut).toHaveCount(0)
+  await readingDay.fill('1999-06-15')
+  await expect(readingDay).toHaveValue('1999-06-15')
+  await app.goBack()
+  await expect(app.getByRole('heading', { name: 'Календарь', exact: true, level: 1 })).toBeVisible()
+  await expect(app).toHaveURL(/[?&]day=1990-06-15/)
+  await expect(shortcut).toBeVisible()
+  await shortcut.click()
+  await expect(readingDay).toHaveValue('1999-06-15')
+  expect(writes).toEqual([])
+})
