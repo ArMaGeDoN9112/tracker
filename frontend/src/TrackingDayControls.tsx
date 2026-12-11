@@ -1,6 +1,8 @@
+import type { Ref } from 'react'
 import { adjacentDay, earliestTrackingDay } from './trackingDate'
 
 type TrackingDayControlsProps = {
+  inputRef?: Ref<HTMLInputElement>
   inputId: string
   label: string
   groupLabel: string
@@ -11,10 +13,10 @@ type TrackingDayControlsProps = {
   onRefresh?: () => void
 }
 
-export function TrackingDayControls({ inputId, label, groupLabel, day, today, locked, onSelect, onRefresh }: TrackingDayControlsProps) {
+export function TrackingDayControls({ inputId, inputRef, label, groupLabel, day, today, locked, onSelect, onRefresh }: TrackingDayControlsProps) {
   return <div className="habit-day" role="group" aria-label={groupLabel}>
     <label htmlFor={inputId}>{label}</label>
-    <input id={inputId} type="date" min={earliestTrackingDay} max={today} value={day} disabled={locked}
+    <input ref={inputRef} id={inputId} type="date" min={earliestTrackingDay} max={today} value={day} disabled={locked}
       onChange={event => {
         if (event.currentTarget.validity.valid && event.currentTarget.value) onSelect(event.currentTarget.value)
       }} />

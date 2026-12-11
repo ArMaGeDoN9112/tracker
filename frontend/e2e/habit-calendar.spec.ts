@@ -56,6 +56,6 @@ test('shows only the 30-day period in a Monday-first calendar and opens its last
   else await last.press('Enter')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(date).toHaveValue(end)
-  await expect(page.getByRole('heading', { name: 'Мои привычки' })).toBeFocused()
+  await expect(date).toBeFocused()
   expect(writes).toEqual([])
 })

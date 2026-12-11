@@ -602,12 +602,16 @@ test('opens a Moscow day from the habit summary without writing or dropping a pe
   const retry = page.getByRole('button', { name: 'Повторить отметку' })
   await expect(retry).toBeVisible()
   await expect(date).toBeDisabled()
+  await date.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(dayPicker).not.toBeFocused()
   await expect(dayPicker).toHaveValue(startDay)
   await retry.click()
   await expect(daily.getByRole('status')).toHaveText('Выполнено')
   const details = summary.locator('details')
   if (await details.getAttribute('open') === null) await summary.getByText('По дням', { exact: true }).click()
   await expect(date).toBeEnabled()
+  await expect(dayPicker).not.toBeFocused()
 
   const writes: string[] = []
   page.on('request', request => {
@@ -623,7 +627,7 @@ test('opens a Moscow day from the habit summary without writing or dropping a pe
   await read
   await expect(dayPicker).toHaveValue(historicalDay)
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByRole('heading', { name: 'Мои привычки' })).toBeFocused()
+  await expect(dayPicker).toBeFocused()
   await expect(daily.getByText('В этот день привычки ещё не было.', { exact: true })).toBeVisible()
   expect(writes).toEqual([])
 })
@@ -1116,6 +1120,6 @@ test('shows a compact seven-day grid across a month boundary and opens a day wit
   else await day.press('Enter')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(date).toHaveValue('2026-08-30')
-  await expect(page.getByRole('heading', { name: 'Мои привычки' })).toBeFocused()
+  await expect(date).toBeFocused()
   expect(writes).toEqual([])
 })

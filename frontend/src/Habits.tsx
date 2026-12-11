@@ -46,6 +46,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [pending, setPending] = useState<HabitCreate | null>(null)
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
+  const dayField = useRef<HTMLInputElement>(null)
+  const summaryFocusDay = useRef<string | null>(null)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const editButtons = useRef(new Map<string, HTMLButtonElement>())
   const focusAfterCancel = useRef<string | null>(null)
@@ -107,6 +109,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     if (stateById.get(habit.id)?.status === 'archived') return archiveOpen && matchesName(habit)
     return matches(habit)
   }) : []
+
+  useLayoutEffect(() => {
+    const target = summaryFocusDay.current
+    summaryFocusDay.current = null
+    if (target === selectedDay && !dayLocked) dayField.current?.focus()
+  }, [selectedDay, dayLocked])
 
   useLayoutEffect(() => {
     const habitId = focusAfterCancel.current
@@ -206,7 +214,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   return <div className="habit-layout">
     <section aria-labelledby="habit-list-heading">
       <h2 id="habit-list-heading" ref={listHeading} tabIndex={-1}>Мои привычки</h2>
-      {today && <TrackingDayControls inputId="habit-day" label="День по Москве:" groupLabel="День привычек"
+      {today && <TrackingDayControls inputRef={dayField} inputId="habit-day" label="День по Москве:" groupLabel="День привычек"
         day={selectedDay} today={today} locked={dayLocked}
         onSelect={day => { quantity.cancelEdit(); selectDay(day) }}
         onRefresh={() => {
@@ -239,7 +247,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
         dayLocked={dayLocked || !today} openDay={day => {
           if (!openDay(day)) return false
-          listHeading.current?.focus()
+          if (day === selectedDay) dayField.current?.focus()
+          else summaryFocusDay.current = day
           return true
         }} />}
       {marks.state === 'loading' && <p role="status">Загружаем день…</p>}
