@@ -1510,3 +1510,74 @@ test('jumps from yesterday to routines without changing the day or its marks', a
   expect(writes).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('opens recent completions and their saved snapshots without changing the selected day', async ({page},info) => {
+  const first=await seedRoutineOrder(page,info.project.name,'История одного комплекса')
+  const {headers}=first
+  const created=await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:`Другой комплекс • история ${info.project.name}`,items:first.items,
+  }})
+  expect(created.ok()).toBe(true)
+  const secondId=(await created.json()).result_id
+  const [day,prior,dayLabel,priorLabel]=info.project.name==='phone'
+    ? ['2013-05-04','2013-05-03','04.05.2013','03.05.2013']
+    : ['2013-04-04','2013-04-03','04.04.2013','03.04.2013']
+  const date=page.getByLabel('День по Москве:')
+  for (const [routineId,selected,minutes] of [[first.id,day,null],[first.id,prior,7],[secondId,prior,22]] as const) {
+    expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:routineId,day:selected,minutes,
+    }})).ok()).toBe(true)
+  }
+  expect((await page.request.put(`/api/activity/exercises/${first.entries[0].id}/name`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,name:`Новое упражнение • ${info.project.name}`,
+  }})).ok()).toBe(true)
+  await page.reload()
+  await date.fill(day)
+  const writes:string[]=[]
+  let historyReads=0
+  await page.route(/\/api\/activity\/routines\/[^/]+\/completions\?/,async route=>{
+    const url=new URL(route.request().url())
+    expect(url.pathname).toBe(`/api/activity/routines/${first.id}/completions`)
+    expect([url.searchParams.get('end'),url.searchParams.get('days')]).toEqual([day,'7'])
+    if (++historyReads===1) await route.fulfill({status:503})
+    else await route.continue()
+  })
+  page.on('request',req=>{
+    if (new URL(req.url()).pathname.startsWith('/api/activity/') && req.method()!=='GET') writes.push(req.method())
+  })
+
+  const summary=page.getByRole('region',{name:'Сводка активности',exact:true})
+  await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
+  const totals=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  await expect(totals.getByText('Выполнено комплексов: 3',{exact:true})).toBeVisible()
+  const row=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(first.name,{exact:true})})
+  await row.getByText(first.name,{exact:true}).click()
+  await expect(row.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  expect(historyReads).toBe(0)
+  const historyToggle=row.getByText('История выполнений',{exact:true})
+  await historyToggle.press('Enter')
+  const history=row.getByRole('group',{name:'История выполнений',exact:true})
+  await expect(history.getByRole('alert')).toHaveText('Не удалось загрузить историю выполнений.')
+  await history.getByRole('button',{name:'Повторить загрузку истории'}).click()
+  await expect(historyToggle).toBeFocused()
+  const recent=history.getByRole('list',{name:'Недавние выполнения',exact:true})
+  await expect(recent.locator('time')).toHaveText([dayLabel,priorLabel])
+  await expect(recent.getByText('Длительность не указана',{exact:false})).toBeVisible()
+  await expect(recent.getByText('22 мин',{exact:false})).toHaveCount(0)
+  await recent.locator('summary').filter({hasText:priorLabel}).press('Enter')
+  const snapshot=recent.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+  await expect(snapshot.getByText(first.entries[0].name,{exact:true})).toHaveCount(2)
+  await expect(snapshot.getByText(`Новое упражнение • ${info.project.name}`,{exact:true})).toHaveCount(0)
+  await expect(date).toHaveValue(day)
+  await expect(totals.getByText('Выполнено комплексов: 3',{exact:true})).toBeVisible()
+  expect(writes).toEqual([])
+
+  await row.getByRole('button',{name:'Снять отметку комплекса',exact:true}).click()
+  await row.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(recent.locator('time')).toHaveText([priorLabel])
+  await expect(totals.getByText('Выполнено комплексов: 2',{exact:true})).toBeVisible()
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual(['POST'])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

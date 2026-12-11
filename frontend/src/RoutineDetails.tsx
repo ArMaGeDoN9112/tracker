@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { privateFetch } from './access'
+import { RoutineHistory } from './RoutineHistory'
+import { RoutineSnapshot, snapshotItems, type SnapshotItem } from './RoutineSnapshot'
 
 type MarkInput = { operation_id: string; routine_id: string; day: string; habit_id?: string }
 type CancelInput = { operation_id: string; completion_id: string; expected_revision: number }
@@ -7,45 +9,12 @@ type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
   | { action: 'update_routine_completion_minutes'; day: string; completionId: string; body: MinutesInput }
 type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
-type ExerciseKind = 'repetitions' | 'time' | 'check'
-type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
 type Completion = { id: string; revision: number; minutes: number | null; habitId: string | null | undefined; snapshotItems: SnapshotItem[] | null }
-
-const snapshotLabels: Record<ExerciseKind, { kind: string; unit: string }> = {
-  repetitions: { kind: 'Повторения', unit: 'повт.' },
-  time: { kind: 'Время', unit: 'сек' },
-  check: { kind: 'Отметка', unit: '' },
-}
-
-function isSnapshotItem(value: unknown): value is SnapshotItem {
-  if (typeof value !== 'object' || value === null
-    || !('name' in value) || typeof value.name !== 'string' || value.name.trim() === ''
-    || !('kind' in value) || (value.kind !== 'repetitions' && value.kind !== 'time' && value.kind !== 'check')
-    || !('planned_count' in value)) return false
-  const plan = value.planned_count
-  return plan === null || (value.kind !== 'check' && typeof plan === 'number'
-    && Number.isSafeInteger(plan) && plan >= 1 && plan <= 1_000_000)
-}
-
-function snapshotItems(value: unknown, routineId: string): SnapshotItem[] | null {
-  if (typeof value !== 'object' || value === null || !('routine_id' in value) || value.routine_id !== routineId
-    || !('items' in value) || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100
-    || !value.items.every(isSnapshotItem)) return null
-  return value.items
-}
 
 function CompletionSnapshot({ items }: { items: SnapshotItem[] | null }) {
   return <details>
     <summary>Состав на момент выполнения</summary>
-    {items === null ? <p className="muted">Сохранённый состав недоступен.</p>
-      : <ol aria-label="Состав на момент выполнения">{items.map((item, index) => {
-        const label = snapshotLabels[item.kind]
-        return <li key={index}>
-          <span>{item.name}</span>
-          <span className="muted"> · {label.kind}{item.planned_count === null ? ''
-            : ` · План: ${item.planned_count} ${label.unit}`}</span>
-        </li>
-      })}</ol>}
+    <RoutineSnapshot items={items} />
   </details>
 }
 export type RoutineHabitChoices =
@@ -389,6 +358,7 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             </div>}
           </>)}
     </div>}
+    {open && day && <RoutineHistory routineId={routineId} day={day} version={`${refreshVersion}/${attempt}`} />}
     {children}
   </details>
 }

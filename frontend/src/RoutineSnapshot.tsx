@@ -1,0 +1,37 @@
+type ExerciseKind = 'repetitions' | 'time' | 'check'
+export type SnapshotItem = { name: string; kind: ExerciseKind; planned_count: number | null }
+
+const snapshotLabels: Record<ExerciseKind, { kind: string; unit: string }> = {
+  repetitions: { kind: 'Повторения', unit: 'повт.' },
+  time: { kind: 'Время', unit: 'сек' },
+  check: { kind: 'Отметка', unit: '' },
+}
+
+function isSnapshotItem(value: unknown): value is SnapshotItem {
+  if (typeof value !== 'object' || value === null
+    || !('name' in value) || typeof value.name !== 'string' || value.name.trim() === ''
+    || !('kind' in value) || (value.kind !== 'repetitions' && value.kind !== 'time' && value.kind !== 'check')
+    || !('planned_count' in value)) return false
+  const plan = value.planned_count
+  return plan === null || (value.kind !== 'check' && typeof plan === 'number'
+    && Number.isSafeInteger(plan) && plan >= 1 && plan <= 1_000_000)
+}
+
+export function snapshotItems(value: unknown, routineId: string): SnapshotItem[] | null {
+  if (typeof value !== 'object' || value === null || !('routine_id' in value) || value.routine_id !== routineId
+    || !('items' in value) || !Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100
+    || !value.items.every(isSnapshotItem)) return null
+  return value.items
+}
+
+export function RoutineSnapshot({ items }: { items: SnapshotItem[] | null }) {
+  if (items === null) return <p className="muted">Сохранённый состав недоступен.</p>
+  return <ol aria-label="Состав на момент выполнения">{items.map((item, index) => {
+    const label = snapshotLabels[item.kind]
+    return <li key={index}>
+      <span>{item.name}</span>
+      <span className="muted"> · {label.kind}{item.planned_count === null ? ''
+        : ` · План: ${item.planned_count} ${label.unit}`}</span>
+    </li>
+  })}</ol>
+}
