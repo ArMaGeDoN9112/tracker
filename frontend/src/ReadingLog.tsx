@@ -31,9 +31,10 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, trackingDate, ref }: {
+export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, onStartFirstBook, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
   trackingDate: TrackingDate; suggestedBook?: BookChoice
+  onStartFirstBook?: () => void
   ref: Ref<ReadingLogHandle>
 }) {
   const [loaded, setLoaded] = useState<{ selected: string | null; day: LoadState } | null>(null)
@@ -241,7 +242,10 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
       <p className="error" role="alert">Не удалось загрузить записи чтения.</p>
       <button type="button" onClick={refresh}>Повторить загрузку чтения</button>
     </>}
-    {books?.length === 0 && <p className="muted">Чтобы записать чтение, сначала добавьте книгу ниже.</p>}
+    {books?.length === 0 && <>
+      <p className="muted">Чтобы записать чтение, сначала добавьте книгу ниже.</p>
+      {onStartFirstBook && <button type="button" onClick={onStartFirstBook}>К первой книге</button>}
+    </>}
     {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
       <fieldset disabled={locked || day.state !== 'ready'}>
         <label htmlFor="reading-book">Книга</label>

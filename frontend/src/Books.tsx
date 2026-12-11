@@ -42,6 +42,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [sort, setSort] = useState<BookSort>('catalog')
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
+  const createTitle = useRef<HTMLInputElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
   const statusField = useRef<HTMLSelectElement>(null)
   const readingLog = useRef<ReadingLogHandle>(null)
@@ -57,6 +58,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const busy = useRef(false)
+  const createFieldsLocked = saving || pending !== null || savingEdit || editPending !== null
   const books = catalog.state === 'ready' ? catalog.books : null
   const query = searchKey(search)
   const matchesSearch = (book: Book) => !query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query)
@@ -243,7 +245,10 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
+    <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate}
+      onStartFirstBook={active && !createFieldsLocked ? () => {
+        if (!busy.current) createTitle.current?.focus()
+      } : undefined} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />
@@ -251,8 +256,8 @@ export function Books({ active, csrfToken, trackingDate }: {
       <section aria-labelledby="book-create-heading">
         <h2 id="book-create-heading">Новая книга</h2>
         <form aria-busy={saving} onSubmit={create}>
-          <fieldset disabled={saving || pending !== null || savingEdit || editPending !== null}>
-            <BookDetailsFields mode="create" draft={draft} onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
+          <fieldset disabled={createFieldsLocked}>
+            <BookDetailsFields mode="create" titleRef={createTitle} draft={draft} onChange={(field, value) => setDraft({ ...draft, [field]: value })} />
             <label htmlFor="book-status">Статус</label>
             <select id="book-status" value={draft.status}
               onChange={event => setDraft({ ...draft, status: event.currentTarget.value as BookStatus })}>

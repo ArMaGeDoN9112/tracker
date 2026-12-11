@@ -1,15 +1,18 @@
+import type { Ref } from 'react'
+
 export type BookDetailsDraft = { title: string; author: string; pages: string }
 
-export function BookDetailsFields({ draft, mode, onChange }: {
+export function BookDetailsFields({ draft, mode, onChange, titleRef }: {
   draft: BookDetailsDraft
   mode: 'create' | 'edit'
+  titleRef?: Ref<HTMLInputElement>
   onChange: (field: keyof BookDetailsDraft, value: string) => void
 }) {
   const editing = mode === 'edit'
   const prefix = editing ? 'edit-book' : 'book'
   return <>
     <label htmlFor={`${prefix}-title`}>{editing ? 'Название книги' : 'Название'}</label>
-    <input id={`${prefix}-title`} required maxLength={200} value={draft.title}
+    <input id={`${prefix}-title`} ref={titleRef} required maxLength={200} value={draft.title}
       onChange={event => onChange('title', event.target.value)} />
     <label htmlFor={`${prefix}-author`}>{editing ? 'Автор книги' : 'Автор'}</label>
     <input id={`${prefix}-author`} required maxLength={200} value={draft.author}

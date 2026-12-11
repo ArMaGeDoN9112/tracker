@@ -1392,3 +1392,62 @@ test('shows a corrected catalogue title in a historical summary without changing
   expect(writes).toHaveLength(1)
   expect(writes[0]).toMatch(/^\/api\/books\/[^/]+\/metadata$/)
 })
+
+test('offers first book only after empty catalogue loads and focuses the preserved draft without writing', async ({ page }) => {
+  let releaseCatalogue!: () => void
+  const loadingCatalogue = new Promise<void>(resolve => { releaseCatalogue = resolve })
+  let catalogueRequests = 0
+  let bookCreated = false
+  const writes: string[] = []
+  await page.route(/\/api\/books$/, async route => {
+    if (route.request().method() === 'GET') {
+      catalogueRequests += 1
+      if (catalogueRequests === 1) {
+        await loadingCatalogue
+        return route.fulfill({ status: 503, json: {} })
+      }
+      if (!bookCreated) return route.fulfill({ json: [] })
+    } else {
+      bookCreated = true
+    }
+    await route.continue()
+  })
+  page.on('request', request => {
+    if (request.method() !== 'GET' && /\/api\/(books|reading)(\/|\?|$)/.test(request.url())) writes.push(request.method())
+  })
+  try {
+    await openBooks(page)
+    const journal = page.getByRole('region', { name: 'Записать чтение' })
+    const action = journal.getByRole('button', { name: 'К первой книге', exact: true })
+    await expect.poll(() => catalogueRequests).toBe(1)
+    await expect(page.getByText('Загружаем книги…')).toBeVisible()
+    await expect(action).toHaveCount(0)
+    releaseCatalogue()
+    await expect(page.getByText('Не удалось загрузить список книг.')).toBeVisible()
+    await expect(action).toHaveCount(0)
+    await expect(journal.getByText('Чтобы записать чтение', { exact: false })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Повторить загрузку книг' }).click()
+    await expect(action).toBeVisible()
+
+    const date = page.getByLabel('День чтения по Москве', { exact: true })
+    const title = page.getByLabel('Название', { exact: true })
+    const first = `Первая книга ${randomUUID().slice(0, 8)}`
+    await date.fill('1974-04-15')
+    await title.fill(first)
+    await action.focus()
+    await page.keyboard.press('Enter')
+    await expect(title).toBeFocused()
+    await expect(title).toHaveValue(first)
+    await expect(date).toHaveValue('1974-04-15')
+    expect(writes).toEqual([])
+
+    const label = await newBook(page, first)
+    await expect(action).toHaveCount(0)
+    await bookPicker(page).selectOption({ label })
+    await expect(pages(page)).toHaveValue('')
+    expect(writes).toEqual(['POST'])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  } finally {
+    releaseCatalogue()
+  }
+})
