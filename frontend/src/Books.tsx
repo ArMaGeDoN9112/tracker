@@ -233,6 +233,15 @@ export function Books({ active, csrfToken, trackingDate }: {
     })
   }
 
+  function openLastReadDay(bookId: string, lastDay: string) {
+    const result = readingLog.current?.openReadingDay(lastDay)
+    setReadingChoiceError(result === 'opened' ? null : {
+      bookId,
+      text: result === 'locked' ? 'Сначала завершите текущее действие в журнале чтения.'
+        : 'Не удалось открыть этот день. Проверьте раздел «Записать чтение».',
+    })
+  }
+
   return <>
     <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
       setReadingChoiceError(null)
@@ -304,13 +313,15 @@ export function Books({ active, csrfToken, trackingDate }: {
             : <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
+              const lastDay = reading?.last_read_day
+              const lastDate = lastDay?.split('-').reverse().join('.')
               return <li key={book.id}>
               <strong>{book.title}</strong>
               <span>{book.author}</span>
               <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
               {byBook && (reading ? <span className="muted">
                 Записано: {reading.pages.toLocaleString('ru-RU')} стр. · Последнее чтение: {' '}
-                <time dateTime={reading.last_read_day}>{reading.last_read_day.split('-').reverse().join('.')}</time>
+                <time dateTime={lastDay}>{lastDate}</time>
               </span> : <span className="muted">Нет записей чтения</span>)}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
@@ -337,6 +348,9 @@ export function Books({ active, csrfToken, trackingDate }: {
                 : <div className="habit-mark-actions">
                   <button type="button" className="book-status-edit" aria-label={`К записи чтения: ${book.title} · ${book.author}`}
                     onClick={() => chooseForReading(book.id)}>К записи чтения</button>
+                  {lastDay && <button type="button" className="book-status-edit"
+                    aria-label={`Открыть день чтения ${lastDate}: ${book.title} · ${book.author}`}
+                    onClick={() => openLastReadDay(book.id, lastDay)}>Открыть день чтения {lastDate}</button>}
                   <button type="button" className="book-status-edit" aria-label={`Изменить статус: ${book.title}`}
                     disabled={saving || savingEdit || pending !== null || editPending !== null}
                     onClick={() => openEdit(book, 'status')}>Изменить статус</button>

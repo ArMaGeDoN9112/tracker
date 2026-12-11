@@ -24,7 +24,10 @@ const pagesError = 'Введите положительное целое чис�
 
 const format = (pages: number) => pages.toLocaleString('ru-RU')
 
+export type ReadingDayJump = 'opened' | 'locked' | 'unavailable'
+
 export type ReadingLogHandle = {
+  openReadingDay: (day: string) => ReadingDayJump
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
@@ -46,6 +49,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const busy = useRef(false)
+  const heading = useRef<HTMLHeadingElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
   const locked = saving || pending !== null
@@ -72,7 +76,15 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
       pagesInput.current.focus()
       return 'selected'
     },
-  }), [active, books, day.state, locked])
+    openReadingDay(value) {
+      // Do not discard an in-place edit or switch the target of an unconfirmed write.
+      if (locked || busy.current || edit || deletion) return 'locked'
+      if (!active || !today || !heading.current || !selectDay(value)) return 'unavailable'
+      setEntryBookFilter('')
+      heading.current.focus()
+      return 'opened'
+    },
+  }))
 
   useEffect(() => {
     if (!active) return
@@ -102,13 +114,14 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   }
 
   function selectDay(value: string | null) {
-    if (locked || busy.current || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < earliestTrackingDay || value > today))) return
+    if (locked || busy.current || (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < earliestTrackingDay || value > today))) return false
     setEdit(null)
     setDeletion(null)
     onSelect(value === today ? null : value)
     setMessage('')
     setError('')
     refresh()
+    return true
   }
 
   const chosen = books?.some(book => book.id === bookId) ? bookId : books?.length === 1 ? books[0].id : ''
@@ -220,7 +233,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
     ? suggestedBook : undefined
 
   return <section className="reading-log" aria-labelledby="reading-heading">
-    <h2 id="reading-heading">Записать чтение</h2>
+    <h2 id="reading-heading" ref={heading} tabIndex={-1}>Записать чтение</h2>
     {today && <TrackingDayControls inputId="reading-day" label="День чтения по Москве" groupLabel="День чтения"
       day={visibleDay} today={today} locked={locked} onSelect={selectDay} />}
     {day.state === 'loading' && <p role="status">Загружаем записи чтения…</p>}

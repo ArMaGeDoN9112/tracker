@@ -359,6 +359,7 @@ test('orders the full journal picker by reading date without changing its select
   const readingFirst = [books[2].title, books[0].title, books[3].title, books[1].title]
   await expect(titles).toHaveText(original)
   await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
+  await expect(view.getByRole('button', { name: 'Открыть день чтения' })).toHaveCount(0)
   const options = picker.locator('option[value]:not([value=""])')
   const labels = (titles: string[]) => titles.map(title => `${title} · ${author}`)
   await expect(options).toHaveText(labels(original))
@@ -449,4 +450,63 @@ test('keeps long book card actions usable at 320px with touch and keyboard', asy
   await checkActions(renamed)
   await expect(card(renamed).getByText('Читаю', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Книга', { exact: true }).locator('option:checked')).toHaveText(`${renamed} · ${author}`)
+})
+
+test('opens the exact last reading day without overwriting a draft or moving an unconfirmed write', async ({ page }, info) => {
+  const title = 'Одинаковое название'
+  const books = [
+    { id: 'one', author: 'Первый автор' },
+    { id: 'two', author: 'Второй автор' },
+    { id: 'unread', author: 'Без записей' },
+  ].map(book => ({ ...book, title, status: 'reading', total_pages: null, created_at: '2026-01-03T00:00:00Z', revision: 1 }))
+  const firstDay = '2026-04-04'
+  const secondDay = '2026-04-05'
+  const writes: unknown[] = []
+  await page.route('**/api/books', route => route.fulfill({ json: books }))
+  await page.route('**/api/reading/book-stats', route => route.fulfill({ json: [
+    { book_id: 'one', last_read_day: firstDay, pages: 7 },
+    { book_id: 'two', last_read_day: secondDay, pages: 12 },
+  ] }))
+  await page.route(/\/api\/reading(?:\?|$)/, async route => {
+    if (route.request().method() !== 'GET') {
+      writes.push(route.request().postDataJSON())
+      return route.abort()
+    }
+    const day = new URL(route.request().url()).searchParams.get('day')
+    if (day !== firstDay && day !== secondDay) return route.continue()
+    const book_id = day === firstDay ? 'one' : 'two'
+    const pages = day === firstDay ? 7 : 12
+    return route.fulfill({ json: {
+      day, total_pages: pages, entries: [{ id: book_id, book_id, pages, revision: 1 }], totals: [{ book_id, pages }],
+    } })
+  })
+  await page.goto('/?section=books')
+  await login(page)
+  const journal = page.getByRole('region', { name: 'Записать чтение' })
+  const day = journal.getByLabel('День чтения по Москве')
+  const book = journal.getByLabel('Книга', { exact: true })
+  const pages = journal.getByLabel('Прочитано страниц')
+  const first = catalog(page).getByRole('button', { name: `Открыть день чтения 04.04.2026: ${title} · Первый автор`, exact: true })
+  const second = catalog(page).getByRole('button', { name: `Открыть день чтения 05.04.2026: ${title} · Второй автор`, exact: true })
+  await expect(catalog(page).getByRole('listitem').filter({ hasText: 'Без записей' })
+    .getByRole('button', { name: 'Открыть день чтения' })).toHaveCount(0)
+  await book.selectOption('two')
+  await pages.fill('3')
+  if (info.project.name === 'phone') await first.tap()
+  else await first.press('Enter')
+  await expect(journal.getByRole('heading', { name: 'Записать чтение' })).toBeFocused()
+  await expect(day).toHaveValue(firstDay)
+  await expect(journal.getByText('7 стр.', { exact: false }).first()).toBeVisible()
+  await expect(book).toHaveValue('two')
+  await expect(pages).toHaveValue('3')
+  expect(writes).toEqual([])
+
+  await journal.getByRole('button', { name: 'Записать страницы', exact: true }).click()
+  await expect(journal.getByRole('button', { name: 'Повторить запись страниц' })).toBeVisible()
+  await second.click()
+  await expect(catalog(page).getByText('Сначала завершите текущее действие в журнале чтения.')).toBeVisible()
+  await expect(day).toHaveValue(firstDay)
+  await expect(book).toHaveValue('two')
+  await expect(pages).toHaveValue('3')
+  expect(writes).toEqual([expect.objectContaining({ book_id: 'two', pages: 3, day: firstDay })])
 })
