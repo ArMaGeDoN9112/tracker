@@ -316,11 +316,15 @@ export function Books({ active, csrfToken, trackingDate }: {
           </select>
           {sort === 'recent' && !byBook && <p className="muted">Пока показан порядок каталога без статистики чтения.</p>}
         </div>}
+        <div role="status" className="muted">
+          {books && books.length > 0 && visibleBooks && (Boolean(query) || statusFilter !== 'all') && <>
+            <p>Показано книг: {visibleBooks.length.toLocaleString('ru-RU')} из {books.length.toLocaleString('ru-RU')}.</p>
+            {visibleBooks.length === 0 && <p>{emptyFilterMessage}</p>}
+          </>}
+        </div>
         {books && visibleBooks && (books.length === 0
           ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
-          : visibleBooks.length === 0
-            ? <p role="status" className="muted">{emptyFilterMessage}</p>
-            : <ul className="book-list" aria-label="Список книг">
+          : visibleBooks.length > 0 && <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
               const lastDay = reading?.last_read_day
