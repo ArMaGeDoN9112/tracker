@@ -1091,3 +1091,53 @@ test('suggests the last book only with unambiguous statistics and an empty journ
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(writes).toEqual([])
 })
+
+test('starts reading deletion confirmation on Cancel and restores focus to the same duplicate row', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  const day = info.project.name === 'phone' ? '1991-10-12' : '1991-04-12'
+  await date.fill(day)
+  for (const [label, amount, cumulative] of [[first, '5', 5], [first, '5', 10], [second, '7', 17]] as const) {
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(amount)
+    await save(page).click()
+    await expect(page.getByText(`За день: ${cumulative} стр.`, { exact: true })).toBeVisible()
+  }
+  await pages(page).fill('11')
+  await page.getByText('Отдельные записи (3)', { exact: true }).click()
+  const records = page.getByRole('list', { name: 'Записи чтения', exact: true })
+  const duplicates = records.getByRole('listitem').filter({ hasText: `${first}: 5 стр.` })
+  const filter = page.getByLabel('Фильтр записей по книге', { exact: true })
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.method())
+  })
+  for (const [i, filtered] of [[1, false], [0, true]] as const) {
+    if (filtered) await filter.selectOption({ label: first })
+    const row = duplicates.nth(i)
+    const remove = row.getByRole('button', { name: `Удалить запись чтения: ${first} (5 стр.)`, exact: true })
+    await row.getByRole('button', { name: `Исправить страницы: ${first} (5 стр.)`, exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await expect(remove).toBeFocused()
+    await page.keyboard.press('Enter')
+    const confirmation = row.getByRole('group', { name: 'Подтверждение удаления записи чтения', exact: true })
+    const cancel = confirmation.getByRole('button', { name: 'Отмена', exact: true })
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(confirmation.getByRole('button', { name: 'Да, удалить запись чтения', exact: true })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(remove).toBeFocused()
+    await expect(confirmation).toHaveCount(0)
+    await expect(records.getByRole('listitem')).toHaveCount(filtered ? 2 : 3)
+  }
+  await expect(filter.locator('option:checked')).toHaveText(first)
+  await expect(pages(page)).toHaveValue('11')
+  await expect(date).toHaveValue(day)
+  await expect(page.getByText('За день: 17 стр.', { exact: true })).toBeVisible()
+  expect(writes).toEqual([])
+})

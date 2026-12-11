@@ -10,6 +10,7 @@ type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: Readin
 type ReadingWrite = { operation_id: string; book_id: string; pages: number; day: string }
 
 type ReadingEdit = { entry: ReadingEntry; pages: string }
+type DeletionFocus = { entryId: string; control: 'cancel' | 'trigger' }
 type ReadingMutation =
   | { kind: 'add'; body: ReadingWrite }
   | { kind: 'edit'; entryId: string; body: { operation_id: string; expected_revision: number; pages: number } }
@@ -46,6 +47,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const [message, setMessage] = useState('')
   const busy = useRef(false)
   const pagesInput = useRef<HTMLInputElement>(null)
+  const deletionFocus = useRef<DeletionFocus | null>(null)
   const locked = saving || pending !== null
   // Navigation can change the shared selection while a hidden journal write is pending.
   const { selected: sharedDay, today, onSelect, onToday } = trackingDate
@@ -197,6 +199,14 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
     }
   }
 
+  function focusDeletionControl(button: HTMLButtonElement | null, entryId: string, control: DeletionFocus['control']) {
+    const target = deletionFocus.current
+    if (button && target?.entryId === entryId && target.control === control) {
+      deletionFocus.current = null
+      button.focus()
+    }
+  }
+
   if (!active) return null
   const titles = new Map(books?.map(book => [book.id, `${book.title} · ${book.author}`]))
   const label = (id: string) => titles.get(id) ?? 'Книга из каталога'
@@ -275,11 +285,15 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
               </form>
               : deletion?.id === entry.id
                 ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения">
+                  <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'cancel')}
+                    onClick={() => {
+                      deletionFocus.current = { entryId: entry.id, control: 'trigger' }
+                      setDeletion(null)
+                    }}>Отмена</button>
                   <button type="button" disabled={locked} onClick={() => void send({
                     kind: 'delete', entryId: deletion.id,
                     body: { operation_id: crypto.randomUUID(), expected_revision: deletion.revision },
                   })}>Да, удалить запись чтения</button>
-                  <button type="button" disabled={locked} onClick={() => setDeletion(null)}>Отмена</button>
                 </div>
                 : <div className="habit-mark-actions">
                   <button type="button" disabled={locked}
@@ -287,9 +301,10 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
                     onClick={() => {
                       setDeletion(null); setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('')
                     }}>Исправить</button>
-                  <button type="button" disabled={locked}
+                  <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'trigger')}
                     aria-label={`Удалить запись чтения: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
                     onClick={() => {
+                      deletionFocus.current = { entryId: entry.id, control: 'cancel' }
                       setEdit(null); setDeletion(entry); setError(''); setMessage('')
                     }}>Удалить</button>
                 </div>}
