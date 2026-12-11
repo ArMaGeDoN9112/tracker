@@ -89,3 +89,15 @@ test('delayed backup success from a previous login cannot replace a newer unknow
   await expect(backup).toContainText('Состояние резервирования неизвестно')
   await expect(backup).not.toContainText('19.10.2026')
 })
+
+test('settings show an unknown UI build during development, including after reload', async ({ page }) => {
+  await page.goto('/?section=settings')
+  const build = page.getByRole('region', { name: 'Версия интерфейса' })
+  await expect(build).toHaveCount(0)
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(build).toContainText('Сборка: неизвестна')
+  await page.reload()
+  await expect(build).toContainText('Сборка: неизвестна')
+})

@@ -25,6 +25,8 @@ services:
     build:
       context: .
       target: front
+      args:
+        DIARY_FRONT_BUILD_SHA: ${DIARY_FRONT_BUILD_SHA:-}
     environment:
       DIARY_HOST: ${DIARY_HOST:-localhost}
       DIARY_TLS: ${DIARY_TLS:-internal}

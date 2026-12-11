@@ -3,6 +3,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+ARG DIARY_FRONT_BUILD_SHA
 RUN npm run build
 
 FROM python:3.12-slim-bookworm AS python-base

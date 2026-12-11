@@ -35,6 +35,7 @@ function routeUrl(route: Route) {
 }
 
 const privateCsrfToken = () => csrfToken(privateFetch)
+const frontBuildSha = import.meta.env.DIARY_FRONT_BUILD_SHA as string
 
 function App() {
   const [route, setRoute] = useState(readRoute)
@@ -241,6 +242,11 @@ function App() {
         <a className="download" href="/api/export" download aria-describedby="export-warning" aria-busy={exportBusy} onClick={downloadExport}>Экспорт всех данных</a>
         {exportBusy && <p role="status">Проверяем вход перед скачиванием…</p>}
         {exportError && <p role="alert" className="error">{exportError}</p>}
+        </section>
+        <section aria-labelledby="front-build-title">
+          <span className="eyebrow">TRACKER</span>
+          <h3 id="front-build-title">Версия интерфейса</h3>
+          <p>Сборка: {frontBuildSha ? <code>{frontBuildSha}</code> : 'неизвестна'}</p>
         </section>
         <BackupStatus {...backup} />
         </div>
