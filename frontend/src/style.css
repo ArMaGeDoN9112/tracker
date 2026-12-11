@@ -729,9 +729,16 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .walk-week,.reading-period { margin-top:8px; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }
 .reading-book-totals>li {
-  display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); align-items:start; gap:0 12px;
+  display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); align-items:center; gap:0 12px;
 }
 .reading-book-total-title { overflow-wrap:anywhere; }
+.reading-book-toggle {
+  min-inline-size:0; margin:0; padding:0; border:0; background:none; border-radius:4px;
+  color:var(--text); font:inherit; text-align:start; text-decoration:underline;
+}
+.reading-book-preview { grid-column:1/-1; margin-top:4px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; }
+.reading-book-preview dl { margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px 8px; overflow-wrap:anywhere; }
+.reading-book-preview dd { margin:0; }
 .reading-book-total-pages {
   min-inline-size:0; overflow-wrap:anywhere; text-align:end; font-variant-numeric:tabular-nums;
 }

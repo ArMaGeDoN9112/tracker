@@ -4,22 +4,14 @@ import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
 import type { TrackingDate } from './trackingDate'
 import { useBookReadingStats } from './useBookReadingStats'
+import { bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
 
-const statuses = {
-  want_to_read: 'Хочу прочитать',
-  reading: 'Читаю',
-  finished: 'Прочитана',
-  paused: 'Отложена',
-} as const
-
-type BookStatus = keyof typeof statuses
 type BookStatusFilter = BookStatus | 'all'
 type BookSort = 'catalog' | 'recent'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
-type BookFields = Omit<BookDraft, 'pages'> & { total_pages: number | null }
-type Book = BookFields & { id: string; created_at: string; revision: number }
-type BookRequest = BookFields & { operation_id: string }
-type BookMetadata = Omit<BookFields, 'status'>
+type Book = BookDetails & { id: string; created_at: string; revision: number }
+type BookRequest = BookDetails & { operation_id: string }
+type BookMetadata = Omit<BookDetails, 'status'>
 type EditTarget = { bookId: string; expected_revision: number }
 type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookDetailsDraft))
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))

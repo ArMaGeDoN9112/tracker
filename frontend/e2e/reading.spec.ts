@@ -976,3 +976,52 @@ test('keeps book names before pages and right-aligns different totals at 320px',
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   }
 })
+
+test('opens the exact book from its period row without leaving the selected day or writing', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const title = `Один заголовок ${randomUUID().slice(0, 8)}`
+  const day = info.project.name === 'phone' ? '1994-09-10' : '1994-03-10'
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(day)
+  for (const [author, status, length, count] of [['Первый автор', 'reading', '120', '7'], ['Второй автор', 'finished', '240', '9']]) {
+    await page.getByLabel('Название', { exact: true }).fill(title)
+    await page.getByLabel('Автор', { exact: true }).fill(author)
+    await page.getByLabel('Статус', { exact: true }).selectOption(status)
+    await page.getByLabel('Страниц в книге (необязательно)').fill(length)
+    await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+    await bookPicker(page).selectOption({ label: `${title} · ${author}` })
+    await pages(page).fill(count)
+    await save(page).click()
+    await expect(totals(page).getByText(`${title} · ${author}: ${count} стр.`, { exact: true })).toBeVisible()
+  }
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.url())
+  })
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+  const first = summary.getByRole('button', { name: `Карточка книги: ${title} · Первый автор`, exact: true })
+  const second = summary.getByRole('button', { name: `Карточка книги: ${title} · Второй автор`, exact: true })
+  await first.focus()
+  await page.keyboard.press('Enter')
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+  await expect(first).toBeFocused()
+  await expect(summary.getByText('Читаю', { exact: true })).toBeVisible()
+  await expect(summary.getByText('120', { exact: true })).toBeVisible()
+  await expect(summary.getByText('240', { exact: true })).toHaveCount(0)
+  await second.click()
+  await expect(first).toHaveAttribute('aria-expanded', 'false')
+  await expect(second).toHaveAttribute('aria-expanded', 'true')
+  await expect(summary.getByText('Прочитана', { exact: true })).toBeVisible()
+  await expect(summary.getByText('240', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await second.click()
+  await expect(second).toHaveAttribute('aria-expanded', 'false')
+  await expect(summary.getByText('240', { exact: true })).toHaveCount(0)
+  await expect(summary.getByText('Всего: 16 стр.', { exact: true })).toBeVisible()
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
+})

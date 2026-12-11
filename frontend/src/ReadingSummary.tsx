@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { privateFetch } from './access'
+import { bookStatuses, type BookDetails } from './bookDetails'
 
 type Status = 'done' | 'not_done' | 'no_record'
 type BookTotal = { book_id: string; pages: number }
-type BookLabel = { id: string; title: string; author: string }
-type BookLabels = { kind: 'loading' | 'error' } | { kind: 'ready'; books: Map<string, BookLabel> }
+type SummaryBook = BookDetails & { id: string }
+type BookLabels = { kind: 'loading' | 'error' } | { kind: 'ready'; books: Map<string, SummaryBook> }
 type ReadingPeriod = {
   start: string; end: string; total_pages: number; done: number; not_done: number; no_record: number
   days: { day: string; pages: number; status: Status }[]
@@ -18,6 +19,8 @@ const pages = (total: number) => total.toLocaleString('ru-RU')
 function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
   const [labels, setLabels] = useState<BookLabels>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [openBookId, setOpenBookId] = useState<string | null>(null)
+  const cardPrefix = useId()
   const hasBooks = totals.length > 0
 
   useEffect(() => {
@@ -27,7 +30,7 @@ function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
       try {
         const response = await privateFetch('/api/books', { signal: controller.signal })
         if (!response.ok) throw new Error()
-        const books: BookLabel[] = await response.json()
+        const books: SummaryBook[] = await response.json()
         const byId = new Map(books.map(book => [book.id, book]))
         if (!controller.signal.aborted) setLabels({ kind: 'ready', books: byId })
       } catch {
@@ -52,9 +55,22 @@ function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
   return <ul className="habit-summary-list reading-book-totals" role="list" aria-label="Страницы по книгам за период">
     {ordered.map(total => {
       const book = labels.books.get(total.book_id)
+      const expanded = Boolean(book && book.id === openBookId)
+      const cardId = `${cardPrefix}-${total.book_id}`
       return <li key={total.book_id}>
-        <span className="reading-book-total-title">{book ? `${book.title} · ${book.author}` : 'Название книги недоступно'}:</span>
+        {book ? <button className="reading-book-total-title reading-book-toggle" type="button"
+          aria-label={`Карточка книги: ${book.title} · ${book.author}`}
+          aria-expanded={expanded} aria-controls={cardId}
+          onClick={() => setOpenBookId(expanded ? null : book.id)}>
+          {book.title} · {book.author}:
+        </button> : <span className="reading-book-total-title">Название книги недоступно:</span>}
         {' '}<span className="reading-book-total-pages">{pages(total.pages)} стр.</span>
+        {book && <div id={cardId} className="reading-book-preview" hidden={!expanded}>
+          {expanded && <dl>
+            <dt>Статус</dt><dd>{bookStatuses[book.status]}</dd>
+            <dt>Страниц в книге</dt><dd>{book.total_pages === null ? 'Не указано' : pages(book.total_pages)}</dd>
+          </dl>}
+        </div>}
       </li>
     })}
   </ul>
