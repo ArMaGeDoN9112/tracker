@@ -1025,3 +1025,69 @@ test('opens the exact book from its period row without leaving the selected day 
   await expect(date).toHaveValue(day)
   expect(writes).toEqual([])
 })
+
+test('suggests the last book only with unambiguous statistics and an empty journal draft', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const books = [
+    { id: 'older-book', title: 'Книга из прошлого', author: 'Первый автор' },
+    { id: 'last-book', title: 'Последняя книга журнала', author: 'Второй автор' },
+  ].map(book => ({ ...book, status: 'reading', total_pages: null, revision: 1 }))
+  await page.route(/\/api\/books$/, route => route.fulfill({ json: books }))
+  let mode: 'empty' | 'tie' | 'error' | 'latest' = 'empty'
+  const day = '1993-11-16'
+  await page.route('**/api/reading/book-stats', async route => {
+    if (mode === 'error') return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ json: mode === 'empty' ? [] : [
+      { book_id: 'older-book', pages: 9, last_read_day: mode === 'tie' ? '1993-11-15' : '1993-11-11' },
+      { book_id: 'last-book', pages: 12, last_read_day: '1993-11-15' },
+    ] })
+  })
+  await openBooks(page)
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  await date.fill(day)
+  const suggestion = page.getByRole('button', { name: 'Последняя книга: Последняя книга журнала · Второй автор', exact: true })
+  const view = page.getByRole('region', { name: 'Мои книги', exact: true })
+  const empty = page.getByText('За этот день записей чтения нет.', { exact: true })
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.method())
+  })
+  await expect(view.getByText('Нет записей чтения', { exact: true })).toHaveCount(2)
+  await expect(suggestion).toHaveCount(0)
+
+  async function reopen(next: typeof mode) {
+    await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+    mode = next
+    await page.getByRole('link', { name: 'Книги', exact: true }).click()
+    await expect(date).toHaveValue(day)
+  }
+
+  await reopen('tie')
+  await expect(view.getByText(/Записано: 12 стр\./)).toBeVisible()
+  await expect(suggestion).toHaveCount(0)
+  await reopen('error')
+  await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
+  await expect(suggestion).toHaveCount(0)
+  await expect(bookPicker(page)).toBeEnabled()
+  await bookPicker(page).selectOption('older-book')
+  await pages(page).fill('19')
+  mode = 'latest'
+  await view.getByRole('button', { name: 'Повторить загрузку статистики' }).click()
+  await expect(view.getByText(/Записано: 12 стр\./)).toBeVisible()
+  await expect(bookPicker(page)).toHaveValue('older-book')
+  await expect(pages(page)).toHaveValue('19')
+  await expect(suggestion).toHaveCount(0)
+  await bookPicker(page).selectOption('')
+  await expect(suggestion).toHaveCount(0)
+  await pages(page).clear()
+  await expect(suggestion).toBeVisible()
+  await expect(bookPicker(page)).toHaveValue('')
+  await suggestion.click()
+  await expect(bookPicker(page)).toHaveValue('last-book')
+  await expect(pages(page)).toBeFocused()
+  await expect(pages(page)).toHaveValue('')
+  await expect(date).toHaveValue(day)
+  await expect(empty).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(writes).toEqual([])
+})

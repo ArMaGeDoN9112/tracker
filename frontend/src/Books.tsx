@@ -81,6 +81,11 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
   const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort(compareReadingDate) : matchingBooks
   const journalBooks = books && byBook ? [...books].sort(compareReadingDate) : books
+  const [mostRecent, secondMostRecent] = journalBooks ?? []
+  const lastReadDay = mostRecent ? byBook?.get(mostRecent.id)?.last_read_day : undefined
+  // The stats are only per day: don't guess which book came last on a shared day.
+  const secondReadDay = secondMostRecent ? byBook?.get(secondMostRecent.id)?.last_read_day : undefined
+  const suggestedBook = lastReadDay && lastReadDay !== secondReadDay ? mostRecent : undefined
 
   useEffect(() => {
     if (!active) return
@@ -229,7 +234,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={journalBooks} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
+    <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />

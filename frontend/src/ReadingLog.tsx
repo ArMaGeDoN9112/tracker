@@ -27,9 +27,9 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackingDate, ref }: {
+export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
-  trackingDate: TrackingDate
+  trackingDate: TrackingDate; suggestedBook?: BookChoice
   ref: Ref<ReadingLogHandle>
 }) {
   const [loaded, setLoaded] = useState<{ selected: string | null; day: LoadState } | null>(null)
@@ -206,6 +206,8 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
   if (entryBookFilter && !entryBooks.includes(entryBookFilter)) entryBooks.push(entryBookFilter)
   const pendingAdd = pending?.kind === 'add' ? pending.body : null
   const visibleDay = selected ?? today
+  const suggestion = !locked && day.state === 'ready' && !chosen && pages === '' && !edit && !deletion
+    ? suggestedBook : undefined
 
   return <section className="reading-log" aria-labelledby="reading-heading">
     <h2 id="reading-heading">Записать чтение</h2>
@@ -225,6 +227,11 @@ export function ReadingLog({ active, books, csrfToken, onEntriesChanged, trackin
           {!books && pendingAdd && <option value={pendingAdd.book_id}>Выбранная книга</option>}
           {books?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
+        {suggestion && <button type="button" onClick={() => {
+          if (busy.current) return
+          setBookId(suggestion.id)
+          pagesInput.current?.focus()
+        }}>Последняя книга: {suggestion.title} · {suggestion.author}</button>}
         <label htmlFor="reading-pages">Прочитано страниц</label>
         <input id="reading-pages" ref={pagesInput} required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
