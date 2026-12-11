@@ -1342,3 +1342,53 @@ test('recalculates the period after deleting the last reading record for one boo
   await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
   await checkSummary(3, 1, 'Нет записи', [`${remaining}: 3 стр.`])
 })
+
+test('shows a corrected catalogue title in a historical summary without changing pages', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const title = `Название с опечаткой ${randomUUID().slice(0, 8)}`
+  const corrected = `Исправленная книга ${randomUUID().slice(0, 8)}`
+  const before = await newBook(page, title)
+  const other = await newBook(page)
+  const after = `${corrected} · Тестовый автор`
+  const day = testInfo.project.name === 'phone' ? '2003-10-19' : '2003-09-19'
+  const journalDay = page.getByLabel('День чтения по Москве', { exact: true })
+  await journalDay.fill(day)
+  for (const [label, amount] of [[before, 12], [other, 5]] as const) {
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(String(amount))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
+  })
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const rows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  async function checkSummary(label: string) {
+    await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+    await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(day)
+    await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+    await expect(summary.getByText('Всего: 17 стр.', { exact: true })).toBeVisible()
+    await expect(summary.getByText('Дни с чтением: 1', { exact: true })).toBeVisible()
+    await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+    await expect(rows).toHaveText([`${label}: 12 стр.`, `${other}: 5 стр.`])
+  }
+
+  await checkSummary(before)
+  await page.getByRole('link', { name: 'Книги', exact: true }).click()
+  await expect(journalDay).toHaveValue(day)
+  const catalog = page.getByRole('region', { name: 'Мои книги' })
+  const card = catalog.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
+  await card.getByRole('button', { name: `Изменить карточку: ${title}`, exact: true }).click()
+  await card.getByLabel('Название книги', { exact: true }).fill(corrected)
+  await card.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
+  await expect(catalog.getByText('Карточка книги сохранена.', { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${after}: 12 стр.`, { exact: true })).toBeVisible()
+  await checkSummary(after)
+  await expect(summary.getByRole('button', { name: `Карточка книги: ${before}`, exact: true })).toHaveCount(0)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatch(/^\/api\/books\/[^/]+\/metadata$/)
+})
