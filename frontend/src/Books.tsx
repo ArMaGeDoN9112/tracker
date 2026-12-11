@@ -298,6 +298,11 @@ export function Books({ active, csrfToken, trackingDate }: {
             setStatusFilter('all')
             statusField.current?.focus()
           }}>Сбросить фильтр по статусу</button>}
+          {query && statusFilter !== 'all' && <button type="button" disabled={editDraft !== null} onClick={() => {
+            setSearch('')
+            setStatusFilter('all')
+            searchField.current?.focus()
+          }}>Сбросить фильтры</button>}
           <label htmlFor="book-sort">Порядок книг</label>
           <select id="book-sort" value={sort} disabled={editDraft !== null}
             onChange={event => setSort(event.currentTarget.value === 'recent' ? 'recent' : 'catalog')}>
