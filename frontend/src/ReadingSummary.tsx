@@ -19,6 +19,8 @@ const pages = (total: number) => total.toLocaleString('ru-RU')
 function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
   const [labels, setLabels] = useState<BookLabels>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [filterBookId, setFilterBookId] = useState('')
+  const filterId = useId()
   const [openBookId, setOpenBookId] = useState<string | null>(null)
   const cardPrefix = useId()
   const hasBooks = totals.length > 0
@@ -52,28 +54,46 @@ function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
   </>
   // Sort a copy; equal totals retain the API’s stable order.
   const ordered = [...totals].sort((a, b) => b.pages - a.pages)
-  return <ul className="habit-summary-list reading-book-totals" role="list" aria-label="Страницы по книгам за период">
-    {ordered.map(total => {
-      const book = labels.books.get(total.book_id)
-      const expanded = Boolean(book && book.id === openBookId)
-      const cardId = `${cardPrefix}-${total.book_id}`
-      return <li key={total.book_id}>
-        {book ? <button className="reading-book-total-title reading-book-toggle" type="button"
-          aria-label={`Карточка книги: ${book.title} · ${book.author}`}
-          aria-expanded={expanded} aria-controls={cardId}
-          onClick={() => setOpenBookId(expanded ? null : book.id)}>
-          {book.title} · {book.author}:
-        </button> : <span className="reading-book-total-title">Название книги недоступно:</span>}
-        {' '}<span className="reading-book-total-pages">{pages(total.pages)} стр.</span>
-        {book && <div id={cardId} className="reading-book-preview" hidden={!expanded}>
-          {expanded && <dl>
-            <dt>Статус</dt><dd>{bookStatuses[book.status]}</dd>
-            <dt>Страниц в книге</dt><dd>{book.total_pages === null ? 'Не указано' : pages(book.total_pages)}</dd>
-          </dl>}
-        </div>}
-      </li>
-    })}
-  </ul>
+  const choices = ordered.flatMap(total => {
+    const book = labels.books.get(total.book_id)
+    return book ? [book] : []
+  })
+  const selected = choices.some(book => book.id === filterBookId) ? filterBookId : ''
+  const visible = selected ? ordered.filter(total => total.book_id === selected) : ordered
+  return <>
+    {ordered.length > 1 && choices.length > 0 && <>
+      <label htmlFor={filterId}>Фильтр итогов по книге</label>
+      <select id={filterId} value={selected} onChange={event => {
+        setFilterBookId(event.currentTarget.value)
+        setOpenBookId(null)
+      }}>
+        <option value="">Все книги</option>
+        {choices.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+      </select>
+    </>}
+    <ul className="habit-summary-list reading-book-totals" role="list" aria-label="Страницы по книгам за период">
+      {visible.map(total => {
+        const book = labels.books.get(total.book_id)
+        const expanded = Boolean(book && book.id === openBookId)
+        const cardId = `${cardPrefix}-${total.book_id}`
+        return <li key={total.book_id}>
+          {book ? <button className="reading-book-total-title reading-book-toggle" type="button"
+            aria-label={`Карточка книги: ${book.title} · ${book.author}`}
+            aria-expanded={expanded} aria-controls={cardId}
+            onClick={() => setOpenBookId(expanded ? null : book.id)}>
+            {book.title} · {book.author}:
+          </button> : <span className="reading-book-total-title">Название книги недоступно:</span>}
+          {' '}<span className="reading-book-total-pages">{pages(total.pages)} стр.</span>
+          {book && <div id={cardId} className="reading-book-preview" hidden={!expanded}>
+            {expanded && <dl>
+              <dt>Статус</dt><dd>{bookStatuses[book.status]}</dd>
+              <dt>Страниц в книге</dt><dd>{book.total_pages === null ? 'Не указано' : pages(book.total_pages)}</dd>
+            </dl>}
+          </div>}
+        </li>
+      })}
+    </ul>
+  </>
 }
 
 export function ReadingSummary({ day, version, dayLocked, openDay }: {

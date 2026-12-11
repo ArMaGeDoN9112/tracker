@@ -1141,3 +1141,59 @@ test('starts reading deletion confirmation on Cancel and restores focus to the s
   await expect(page.getByText('За день: 17 стр.', { exact: true })).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('filters only the period breakdown by exact book and never changes the reading totals or day', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const title = 'Одинаковая книга ' + 'Длинноеназвание'.repeat(7) + randomUUID().slice(0, 5)
+  const month = info.project.name === 'phone' ? '05' : '01'
+  const day = `1992-${month}-28`
+  const earlier = `1992-${month}-08`
+  for (const [author, date, count] of [['Альфа', day, 8], ['Бета', day, 7], ['Гамма', earlier, 4]] as const) {
+    await page.getByLabel('Название', { exact: true }).fill(title)
+    await page.getByLabel('Автор', { exact: true }).fill(author)
+    await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+    await page.getByLabel('День чтения по Москве', { exact: true }).fill(date)
+    const label = `${title} · ${author}`
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(String(count))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${count} стр.`, { exact: true })).toBeVisible()
+  }
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(day)
+  const writes: string[] = []
+  const reads: string[] = []
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url())
+    if (pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(pathname)
+    if (pathname === '/api/reading/summary') reads.push(search)
+  })
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+  const filter = summary.getByLabel('Фильтр итогов по книге')
+  const rows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  await expect(summary.getByText('Всего: 15 стр.', { exact: true })).toBeVisible()
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(summary.getByText('Всего: 19 стр.', { exact: true })).toBeVisible()
+  await summary.getByText('Чтение по дням', { exact: true }).click()
+  const dailyRows = summary.getByRole('list', { name: 'Дни чтения', exact: true }).getByRole('listitem')
+  const daily = await dailyRows.allTextContents()
+  const range = await summary.locator('.habit-summary-range').textContent()
+  const before = [...reads]
+  await filter.selectOption({ label: `${title} · Бета` })
+  await expect(rows).toHaveText([`${title} · Бета: 7 стр.`])
+  await expect(summary.getByRole('button', { name: '30 дней', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(summary.getByText('Всего: 19 стр.', { exact: true })).toBeVisible()
+  await expect(dailyRows).toHaveText(daily)
+  await expect(summary.locator('.habit-summary-range')).toHaveText(range ?? '')
+  await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(day)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await filter.selectOption('')
+  await expect(rows).toHaveCount(3)
+  expect(reads).toEqual(before)
+  expect(writes).toEqual([])
+})
