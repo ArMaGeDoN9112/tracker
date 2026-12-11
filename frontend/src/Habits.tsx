@@ -6,6 +6,7 @@ import { HabitSummary } from './HabitSummary'
 import { ReadingHabit } from './ReadingHabit'
 import { WalkMark } from './WalkMark'
 import { ExerciseCreate } from './ExerciseCreate'
+import { routineCatalogHeadingId } from './RoutineCreate'
 import type { RoutineHabitChoices } from './RoutineDetails'
 import { localMinute } from './time'
 import { TrackingDayControls } from './TrackingDayControls'
@@ -216,6 +217,13 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           else lifecycle.refresh()
           setLinkedMarksVersion(current => current + 1)
         }} />}
+      {today && selectedDay && <div className="habit-mark-actions">
+        <button type="button" className="secondary" onClick={() => {
+          const heading = document.getElementById(routineCatalogHeadingId)
+          heading?.focus({ preventScroll: true })
+          heading?.scrollIntoView({ block: 'center' })
+        }}>К комплексам</button>
+      </div>}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
         dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}

@@ -12,6 +12,7 @@ type EditMode = ItemsEditMode | 'name'
 type NameWrite = { operation_id: string; expected_revision: number; name: string }
 type DraftItem = { key: number; exercise: Exercise; count: string }
 type RoutineState = { state: 'loading' | 'error' } | { state: 'ready'; rows: SavedRoutine[] }
+export const routineCatalogHeadingId = 'routine-catalog-heading'
 const path = '/api/activity/routines'
 const maxPlan = 1_000_000
 const maxItems = 100
@@ -217,8 +218,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     }
   }
 
-  return <section className="routine-catalog" aria-labelledby="routine-catalog-heading">
-    <h4 id="routine-catalog-heading" ref={heading} tabIndex={-1}>Комплексы упражнений</h4>
+  return <section className="routine-catalog" aria-labelledby={routineCatalogHeadingId}>
+    <h4 id={routineCatalogHeadingId} ref={heading} tabIndex={-1}>Комплексы упражнений</h4>
     <button ref={trigger} type="button" className="secondary" aria-expanded={open} aria-controls="routine-create"
       disabled={editing !== null} onClick={() => {
         if (!open) { setSaved(false); setOpen(true) }

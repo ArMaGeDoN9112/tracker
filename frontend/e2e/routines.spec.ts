@@ -1467,3 +1467,46 @@ test('shares the activity range and ignores late replies for the previous range'
   await expect(date).toHaveValue(day)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('jumps from yesterday to routines without changing the day or its marks', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Быстрый переход')
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:680})
+  const date=page.getByLabel('День по Москве:')
+  const today=await date.inputValue()
+  const day=page.getByRole('group',{name:'День привычек',exact:true})
+  await day.getByRole('button',{name:'Вчера',exact:true}).click()
+  await expect(date).not.toHaveValue(today)
+  const selected=await date.inputValue()
+  const saved=await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:selected,minutes:17,
+  }})
+  expect(saved.ok()).toBe(true)
+
+  const writes:string[]=[]
+  page.on('request',req=>{
+    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET','HEAD'].includes(req.method())) writes.push(req.method())
+  })
+  const jump=page.getByRole('button',{name:'К комплексам',exact:true})
+  if (info.project.name==='phone') {
+    expect((await jump.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await jump.tap()
+  } else {
+    await jump.press('Enter')
+  }
+  const heading=page.getByRole('heading',{name:'Комплексы упражнений',exact:true})
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport()
+  await expect(date).toHaveValue(selected)
+  await expect(page.getByRole('button',{name:'Сводка активности',exact:true})).toHaveAttribute('aria-expanded','false')
+  if (info.project.name==='desktop') {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button',{name:'Создать комплекс',exact:true})).toBeFocused()
+  }
+  const row=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await expect(row).not.toHaveAttribute('open','')
+  await row.getByText(name,{exact:true}).click()
+  await expect(row.getByText('Длительность: 17 мин',{exact:true})).toBeVisible()
+  expect(writes).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
