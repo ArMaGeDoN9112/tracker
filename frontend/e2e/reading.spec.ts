@@ -1288,3 +1288,57 @@ test('explains the same server-day limit in habits and reading without focusing 
   expect(reads).toContain('/api/reading')
   expect(writes).toEqual([])
 })
+
+test('recalculates the period after deleting the last reading record for one book', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const removed = await newBook(page)
+  const remaining = await newBook(page)
+  const month = testInfo.project.name === 'phone' ? '11' : '10'
+  const day = `2001-${month}-28`
+  const earlier = `2001-${month}-25`
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  for (const [label, selectedDay, amount] of [[remaining, earlier, 3], [removed, day, 7], [remaining, day, 11]] as const) {
+    await date.fill(selectedDay)
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(String(amount))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const books = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  const dayRow = summary.getByRole('list', { name: 'Дни чтения', exact: true }).getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: `Открыть день чтения 28.${month}.2001`, exact: true }) })
+  async function checkSummary(total: number, days: number, dayState: string, rows: string[]) {
+    await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+    await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(day)
+    await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+    await expect(summary.getByText(`Всего: ${total} стр.`, { exact: true })).toBeVisible()
+    await expect(summary.getByText(`Дни с чтением: ${days}`, { exact: true })).toBeVisible()
+    await expect(summary.getByText('Пропуски: 0', { exact: true })).toBeVisible()
+    await expect(summary.getByText(`Дни без записи: ${7 - days}`, { exact: true })).toBeVisible()
+    await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+    await expect(books).toHaveText(rows)
+    await summary.getByText('Чтение по дням', { exact: true }).click()
+    await expect(dayRow.getByText(dayState, { exact: true })).toBeVisible()
+  }
+
+  async function deleteFromDay(book: string, amount: number) {
+    await page.getByRole('link', { name: 'Книги', exact: true }).click()
+    await expect(date).toHaveValue(day)
+    const details = page.locator('.reading-totals details')
+    if (await details.getAttribute('open') === null) await details.locator('summary').click()
+    await page.getByRole('button', { name: `Удалить запись чтения: ${book} (${amount} стр.)`, exact: true }).click()
+    await page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true })).toHaveCount(0)
+  }
+
+  await checkSummary(21, 2, '18 стр.', [`${remaining}: 14 стр.`, `${removed}: 7 стр.`])
+  await deleteFromDay(removed, 7)
+  await expect(totals(page).getByText(`${remaining}: 11 стр.`, { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${removed}: 7 стр.`, { exact: true })).toHaveCount(0)
+  await checkSummary(14, 2, '11 стр.', [`${remaining}: 14 стр.`])
+  await deleteFromDay(remaining, 11)
+  await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  await checkSummary(3, 1, 'Нет записи', [`${remaining}: 3 стр.`])
+})
