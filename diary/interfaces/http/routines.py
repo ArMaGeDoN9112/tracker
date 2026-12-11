@@ -8,8 +8,9 @@ from pydantic import BaseModel
 from diary.application.habits import MarkDay
 from diary.application.routines import (
     CancelRoutineCompletion, CancelRoutineCompletionInput, CompleteRoutine, CreateRoutine,
-    GetRoutineCompletionDay, GetRoutineCompletionSummary, ListRoutines, RenameRoutine, RoutineCompletionInput,
-    RoutineCompletionMinutesInput, RoutineCompletionSummary, RoutineInput, RoutineItemsInput, RoutineRenameInput,
+    GetRoutineCompletionDay, GetRoutineCompletionHistory, GetRoutineCompletionSummary, ListRoutines, RenameRoutine,
+    RoutineCompletionHistory, RoutineCompletionInput, RoutineCompletionMinutesInput, RoutineCompletionSummary,
+    RoutineInput, RoutineItemsInput, RoutineRenameInput,
     UpdateRoutineCompletionMinutes, UpdateRoutineItems,
 )
 from diary.domain.routines import RoutineDefinition, RoutineDuration, RoutineRecord, RoutineSnapshot
@@ -46,7 +47,7 @@ def register_routines(
     app: FastAPI, create: CreateRoutine, list_routines: ListRoutines,
     complete: CompleteRoutine, cancel: CancelRoutineCompletion, summary: GetRoutineCompletionSummary,
     rename: RenameRoutine, update_items: UpdateRoutineItems, completion_day: GetRoutineCompletionDay,
-    update_minutes: UpdateRoutineCompletionMinutes, clock: Callable[[], int],
+    history: GetRoutineCompletionHistory, update_minutes: UpdateRoutineCompletionMinutes, clock: Callable[[], int],
 ) -> None:
     @app.get("/api/activity/routines", response_model=list[RoutineOutput])
     def read_routines() -> list[RoutineOutput]:
@@ -77,6 +78,13 @@ def register_routines(
             created_at=timestamp(record.created_at), revision=record.revision,
         ) if record is not None else None
         return RoutineCompletionDayOutput(day=day, routine_id=routine_id, completion=completion)
+
+    @app.get("/api/activity/routines/{routine_id}/completions", response_model=RoutineCompletionHistory)
+    def get_completion_history(
+        routine_id: UUID, days: Annotated[int, Query(ge=1, le=31)] = 7,
+        end: Annotated[MarkDay | None, Query()] = None,
+    ) -> RoutineCompletionHistory:
+        return history.execute(routine_id, days, end)
 
     @app.post("/api/activity/routine-completions", response_model=ReceiptOutput)
     def complete_routine(payload: RoutineCompletionInput) -> ReceiptOutput:

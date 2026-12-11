@@ -55,7 +55,9 @@ def create_app(database: Path, origin: str, additional_origins: tuple[str, ...] 
                 "exercise_id": "Выберите упражнение из каталога.",
                 "planned_count": "Укажите положительное целое количество или оставьте поле пустым.",
             }.get(field or "", message)
-        if request.url.path == "/api/activity/routine-completions/summary":
+        if request.url.path == "/api/activity/routine-completions/summary" or (
+            request.url.path.startswith("/api/activity/routines/") and request.url.path.endswith("/completions")
+        ):
             message = {
                 "end": "Укажите существующую дату в формате ГГГГ-ММ-ДД.",
                 "days": "Выберите целое число дней от 1 до 31.",

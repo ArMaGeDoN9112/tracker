@@ -41,10 +41,24 @@ class RoutineCompletionSummary(RoutineCompletionTotals):
     end: date
 
 
+class RoutineCompletionHistoryEntry(BaseModel):
+    id: str
+    day: date
+    minutes: RoutineDuration | None
+
+
+class RoutineCompletionHistory(BaseModel):
+    routine_id: UUID
+    start: date
+    end: date
+    completions: list[RoutineCompletionHistoryEntry]
+
+
 class RoutineStore(Protocol):
     def all(self) -> list[RoutineRecord]: ...
     def snapshot(self, routine_id: str) -> RoutineSnapshot | None: ...
     def completion_totals(self, start: date, end: date) -> RoutineCompletionTotals: ...
+    def completion_history(self, routine_id: str, start: date, end: date) -> list[RoutineCompletionHistoryEntry]: ...
     def active_completion(self, routine_id: str, day: date) -> RoutineCompletionRecord | None: ...
     def has_completion(self, routine_id: str, day: date) -> bool: ...
     def active_completion_revision(self, completion_id: str) -> int | None: ...
@@ -180,7 +194,7 @@ class FutureRoutineSummaryEnd(ApplicationError):
     field = "end"
 
     def __init__(self) -> None:
-        super().__init__("Окончание сводки не может быть позже сегодня по Москве.")
+        super().__init__("Конец периода не может быть позже сегодня по Москве.")
 
 
 @dataclass
@@ -196,17 +210,35 @@ class GetRoutineCompletionDay:
             return completion
 
 
+def completion_period(today: date, days: int, end: date | None) -> tuple[date, date]:
+    last = end if end is not None else today
+    if last > today:
+        raise FutureRoutineSummaryEnd()
+    return date.fromordinal(max(1, last.toordinal() - (days - 1))), last
+
+
+@dataclass
+class GetRoutineCompletionHistory:
+    uow: RoutineUowFactory
+    clock: Callable[[], int]
+
+    def execute(self, routine_id: UUID, days: int, end: date | None) -> RoutineCompletionHistory:
+        first, last = completion_period(moscow_day(self.clock()), days, end)
+        identifier = str(routine_id)
+        with self.uow() as uow:
+            if uow.routines.revision(identifier) is None:
+                raise NotFound("Комплекс не найден.")
+            entries = uow.routines.completion_history(identifier, first, last)
+        return RoutineCompletionHistory(routine_id=routine_id, start=first, end=last, completions=entries)
+
+
 @dataclass
 class GetRoutineCompletionSummary:
     uow: RoutineUowFactory
     clock: Callable[[], int]
 
     def execute(self, days: int, end: date | None) -> RoutineCompletionSummary:
-        today = moscow_day(self.clock())
-        last = end if end is not None else today
-        if last > today:
-            raise FutureRoutineSummaryEnd()
-        first = date.fromordinal(max(1, last.toordinal() - (days - 1)))
+        first, last = completion_period(moscow_day(self.clock()), days, end)
         with self.uow() as uow:
             totals = uow.routines.completion_totals(first, last)
         return RoutineCompletionSummary(

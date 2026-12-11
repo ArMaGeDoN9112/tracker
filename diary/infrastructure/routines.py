@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from diary.application.errors import Unavailable
 from diary.application.habits import HabitStore
 from diary.application.operations import ReceiptStore
-from diary.application.routines import RoutineCompletionTotals, RoutineStore, RoutineUow
+from diary.application.routines import RoutineCompletionHistoryEntry, RoutineCompletionTotals, RoutineStore, RoutineUow
 from diary.domain.exercises import ExerciseKind
 from diary.domain.routines import (
     RoutineCompletion, RoutineCompletionRecord, RoutineDuration, RoutineItem, RoutineItems, RoutineRecord, RoutineSnapshot,
@@ -74,6 +74,17 @@ class SqliteRoutines:
             routine_completion.c.day.between(start.isoformat(), end.isoformat()),
         )
         return RoutineCompletionTotals.model_validate(self.connection.execute(statement).mappings().one())
+
+    def completion_history(self, routine_id: str, start: date, end: date) -> list[RoutineCompletionHistoryEntry]:
+        statement = select(routine_completion.c.id, routine_completion.c.day, routine_completion.c.minutes).where(
+            routine_completion.c.routine_id == routine_id,
+            routine_completion.c.cancelled_at.is_(None),
+            routine_completion.c.day.between(start.isoformat(), end.isoformat()),
+        ).order_by(routine_completion.c.day.desc())
+        return [
+            RoutineCompletionHistoryEntry(id=row.id, day=date.fromisoformat(row.day), minutes=row.minutes)
+            for row in self.connection.execute(statement)
+        ]
 
     def active_completion(self, routine_id: str, day: date) -> RoutineCompletionRecord | None:
         statement = select(routine_completion).where(
