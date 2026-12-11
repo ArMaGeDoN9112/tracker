@@ -1197,3 +1197,47 @@ test('filters only the period breakdown by exact book and never changes the read
   expect(reads).toEqual(before)
   expect(writes).toEqual([])
 })
+
+test('explains the same server-day limit in habits and reading without focusing disabled controls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.clock.setFixedTime(new Date('2099-01-02T00:15:00Z'))
+  await openBooks(page)
+  const hint = 'Будущие даты по Москве недоступны.'
+  const reads: string[] = []
+  const writes: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/')) {
+      if (request.method() === 'GET') reads.push(pathname)
+      else writes.push(pathname)
+    }
+  })
+  let serverToday: string | null = null
+  for (const [region, input] of [['День чтения', 'День чтения по Москве'], ['День привычек', 'День по Москве:']] as const) {
+    if (region === 'День привычек') await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+    const group = page.getByRole('group', { name: region, exact: true })
+    const date = group.getByLabel(input, { exact: true })
+    const next = group.getByRole('button', { name: 'Следующий день', exact: true })
+    const yesterday = group.getByRole('button', { name: 'Вчера', exact: true })
+    const todayLabel = await date.getAttribute('max')
+    expect(todayLabel).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(todayLabel).not.toBe('2099-01-02')
+    if (serverToday) expect(todayLabel).toBe(serverToday)
+    serverToday = todayLabel
+    await expect(date).toHaveValue(serverToday!)
+    await expect(group.getByText(hint, { exact: true })).toBeVisible()
+    await expect(date).toHaveAccessibleDescription(hint)
+    await expect(next).toBeDisabled()
+    await yesterday.press('Enter')
+    await expect(date).not.toHaveValue(serverToday!)
+    await expect(next).toBeEnabled()
+    await expect(group.getByText(hint, { exact: true })).toHaveCount(0)
+    await next.press('Enter')
+    await expect(date).toHaveValue(serverToday!)
+    await expect(next).toBeDisabled()
+    await expect(group.getByText(hint, { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  expect(reads).toContain('/api/reading')
+  expect(writes).toEqual([])
+})
