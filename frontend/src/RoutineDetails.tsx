@@ -93,8 +93,11 @@ type ReadResult = { key: string } & (
   { state: 'marked'; completion: Completion } | { state: 'empty' | 'error' }
 )
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, children }: {
+export type RoutineDayNavigation = { locked: boolean; select: (day: string) => boolean }
+
+export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
   routineHabits: RoutineHabits
+  dayNavigation: RoutineDayNavigation
   name: string
   routineId: string
   day: string
@@ -358,7 +361,12 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
             </div>}
           </>)}
     </div>}
-    {open && day && <RoutineHistory routineId={routineId} currentName={name} day={day} version={`${refreshVersion}/${attempt}`} />}
+    {open && day && <RoutineHistory routineId={routineId} currentName={name} day={day} version={`${refreshVersion}/${attempt}`}
+      jumpLocked={dayNavigation.locked || unfinished} onJump={target => {
+        if (dayNavigation.locked || unfinished || busy.current || !dayNavigation.select(target)) return
+        summary.current?.focus({preventScroll:true})
+        summary.current?.scrollIntoView({block:'center'})
+      }} />}
     {children}
   </details>
 }

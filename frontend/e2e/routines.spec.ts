@@ -1701,3 +1701,48 @@ test('shows only the saved historical name in day and history snapshots', async 
   await expect(date).toHaveValue(later)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('jumps to a completed day across a month boundary only after a pending mark is confirmed', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Переход из истории')
+  const [first,prior,label] = ['2016-03-01','2016-02-29','29.02.2016']
+  const marked = await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:prior,minutes:17,
+  }})
+  expect(marked.ok()).toBe(true)
+  const priorId = (await marked.json()).result_id
+  const date = page.getByLabel('День по Москве:')
+  await date.fill(first)
+  const row=page.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
+    .filter({has:page.getByText(name,{exact:true})})
+  const heading=row.getByText(name,{exact:true})
+  await heading.click()
+  await row.getByText('История выполнений',{exact:true}).click()
+  const history=row.getByRole('group',{name:'История выполнений',exact:true})
+  const jump=history.getByRole('button',{name:`Открыть день ${label}`,exact:true})
+  await history.getByRole('list',{name:'Недавние выполнения'}).getByText(label,{exact:true}).click()
+  await expect(history.getByRole('list',{name:'Состав на момент выполнения'})).toBeVisible()
+  await expect(date).toHaveValue(first)
+  const attempts: unknown[] = []
+  await page.route('**/api/activity/routine-completions',async route=>{
+    attempts.push(route.request().postDataJSON())
+    if (attempts.length!==1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    return route.abort('failed')
+  })
+  await row.getByRole('button',{name:'Отметить выполнение комплекса',exact:true}).click()
+  await expect(row.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(jump).toBeDisabled()
+  await expect(date).toHaveValue(first)
+  await row.getByRole('button',{name:'Повторить отметку комплекса',exact:true}).click()
+  await expect(jump).toBeEnabled()
+  if (info.project.name === 'phone') await jump.tap()
+  else await jump.press('Enter')
+  await expect(date).toHaveValue(prior)
+  await expect(heading).toBeFocused()
+  await expect(row.getByText('Длительность: 17 мин',{exact:true})).toBeVisible()
+  await expect(jump).toHaveCount(0)
+  expect(attempts).toEqual([{operation_id:expect.any(String),routine_id:id,day:first},attempts[0]])
+  const snapshot = await (await page.request.get(`/api/activity/routines/${id}/completion?day=${prior}`)).json()
+  expect(snapshot.completion).toMatchObject({id:priorId,minutes:17})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

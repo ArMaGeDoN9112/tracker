@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { RoutineCreate } from './RoutineCreate'
-import type { RoutineHabits } from './RoutineDetails'
+import type { RoutineDayNavigation, RoutineHabits } from './RoutineDetails'
 
 const kinds = [
   ['repetitions', 'Повторения'],
@@ -32,13 +32,14 @@ function isExerciseCard(row: unknown): row is ExerciseCard {
 
 type ActivityDay = {
   routineHabits: RoutineHabits
+  dayNavigation: RoutineDayNavigation
   day: string
   refreshVersion: number
   csrfToken: () => Promise<string>
   onCompletionChanged: (refreshHabits: boolean) => void
 }
 
-function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits }: ActivityDay & { version: number }) {
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation }: ActivityDay & { version: number }) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -202,11 +203,11 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
       </>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
-      day={day} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} />
+      day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} />
   </>
 }
 
-export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionChanged, routineHabits }: ActivityDay) {
+export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation }: ActivityDay) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ExerciseKind>('repetitions')
@@ -307,7 +308,7 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionCha
         ? 'Повторить сохранение упражнения' : 'Сохранить упражнение'}</button>
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
-    <ExerciseCatalog version={catalogVersion} day={day} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken}
+    <ExerciseCatalog version={catalogVersion} day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken}
       onCompletionChanged={onCompletionChanged} />
   </section>
 }

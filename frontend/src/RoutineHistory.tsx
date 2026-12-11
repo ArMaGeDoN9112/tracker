@@ -15,7 +15,10 @@ function isEntry(value: unknown): value is Entry {
       && Number.isSafeInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 1440))
 }
 
-export function RoutineHistory({ routineId, currentName, day, version }: { routineId: string; currentName: string; day: string; version: string }) {
+export function RoutineHistory({ routineId, currentName, day, version, jumpLocked, onJump }: {
+  routineId: string; currentName: string; day: string; version: string
+  jumpLocked: boolean; onJump: (day: string) => void
+}) {
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Read<Entry[]> | null>(null)
@@ -66,10 +69,16 @@ export function RoutineHistory({ routineId, currentName, day, version }: { routi
       </> : !current ? <p role="status">Загружаем историю выполнений…</p>
         : current.data.length === 0 ? <p role="status">За этот период выполнений нет.</p>
         : <ol aria-label="Недавние выполнения">{current.data.map(entry =>
-          <li key={entry.id}><HistoryEntry entry={entry} routineId={routineId} currentName={currentName} path={path} /></li>)}</ol>}
+          <li key={entry.id}>
+            <HistoryEntry entry={entry} routineId={routineId} currentName={currentName} path={path} />
+            {entry.day !== day && <button type="button" className="secondary" disabled={jumpLocked}
+              aria-label={`Открыть день ${dateLabel(entry.day)}`} onClick={() => onJump(entry.day)}>Открыть день</button>}
+          </li>)}</ol>}
     </div>}
   </details>
 }
+
+const dateLabel = (day: string) => day.split('-').reverse().join('.')
 
 function HistoryEntry({entry, routineId, currentName, path}: {entry: Entry; routineId: string; currentName: string; path: string}) {
   const [open, setOpen] = useState(false)
@@ -106,7 +115,7 @@ function HistoryEntry({entry, routineId, currentName, path}: {entry: Entry; rout
     if (next && !open) setAttempt(value => value + 1)
     setOpen(next)
   }}><summary ref={trigger}>
-    <time dateTime={day}>{day.split('-').reverse().join('.')}</time>
+    <time dateTime={day}>{dateLabel(day)}</time>
     {' · '}{minutes === null ? 'Длительность не указана' : `${minutes} мин`}
   </summary>
     {open && (!current ? <p role="status">Загружаем сохранённый состав…</p>

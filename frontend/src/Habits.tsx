@@ -230,6 +230,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
       <ExerciseCreate routineHabits={{ choices: routineHabitChoices, labelsById }} csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
+        dayNavigation={{ locked: dayLocked || !today, select: openDay }}
         onCompletionChanged={refreshHabits => {
           setRoutineSummaryVersion(current => current + 1)
           if (refreshHabits) refreshMarks()
