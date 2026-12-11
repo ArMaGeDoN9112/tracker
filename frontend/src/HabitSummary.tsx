@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { privateFetch } from './access'
+import { habitNameSearchKey } from './habitSearch'
 import { adjacentDay } from './trackingDate'
 
 type Status = 'done' | 'not_done' | 'no_record'
@@ -36,6 +37,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const searchField = useRef<HTMLInputElement>(null)
   const [days, setDays] = useState(7)
   const [weeklyGrid, setWeeklyGrid] = useState(false)
   const [calendarGrid, setCalendarGrid] = useState(false)
@@ -62,6 +65,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   }, [open, day, days, key])
 
   const current = result?.key === key ? result : null
+  const query = habitNameSearchKey(search)
+  const matches = (item: HabitSummaryItem) => !query || habitNameSearchKey(item.name).includes(query)
   const monthly = days === 30
   const grid = monthly ? calendarGrid : weeklyGrid
   const setGrid = monthly ? setCalendarGrid : setWeeklyGrid
@@ -85,6 +90,17 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}>Список</button>
           <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}>{monthly ? 'Календарь' : 'Неделя'}</button>
         </div>
+        <div className="habit-summary-search">
+          <label htmlFor="habit-summary-search">Поиск по названию в сводке</label>
+          <div className="habit-mark-actions">
+            <input id="habit-summary-search" ref={searchField} type="search" autoComplete="off"
+              value={search} onChange={event => setSearch(event.currentTarget.value)} />
+            {search && <button type="button" onClick={() => {
+              setSearch('')
+              searchField.current?.focus()
+            }}>Очистить поиск в сводке</button>}
+          </div>
+        </div>
         {!current && <p role="status">Загружаем сводку…</p>}
         {current?.state === 'error' && <>
           <p role="alert" className="error">Не удалось загрузить сводку.</p>
@@ -101,12 +117,14 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           {grid && current.data.habits.length > 0 && <p className="muted habit-summary-range">
             ✓ Выполнено · × Не выполнено · ○ Нет записи · — День не учитывается
           </p>}
+          {query && current.data.habits.length > 0 && !current.data.habits.some(matches) &&
+            <p className="muted" role="status">В сводке нет привычок с таким названием.</p>}
           {current.data.habits.length === 0
             ? <p className="muted">В этот период привычек ещё не было.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">
               {current.data.habits.map(item => {
                 const stateByDay = grid ? new Map(item.days.map(date => [date.day, date.status])) : null
-                return <li key={item.habit_id}>
+                return <li key={item.habit_id} hidden={!matches(item)}>
                   <strong>{item.name}</strong>
                   <div className="habit-summary-counts">
                     <span>Учтено дней: {item.days.length}</span>

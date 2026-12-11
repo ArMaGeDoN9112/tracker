@@ -3,6 +3,7 @@ import { privateFetch } from './access'
 import { HabitMetadataEditor } from './HabitMetadataEditor'
 import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
+import { habitNameSearchKey } from './habitSearch'
 import { ReadingHabit } from './ReadingHabit'
 import { WalkMark } from './WalkMark'
 import { ExerciseCreate } from './ExerciseCreate'
@@ -21,8 +22,6 @@ type HabitDraft = { name: string; kind: HabitKind; unit: string; description: st
 type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string; revision?: number }
 type HabitCreate = HabitDraft & { operation_id: string }
 type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
-
-const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
 
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
@@ -95,12 +94,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   }
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
   const archiveOpen = showArchived && archived > 0
-  const query = searchKey(search)
+  const query = habitNameSearchKey(search)
   const filtersLocked = editingId !== null || quantity.saving || quantity.pending !== null
     || quantity.edit !== null || quantity.deletion !== null
   const nonArchived = list.state === 'ready'
     ? list.habits.filter(habit => stateById.get(habit.id)?.status !== 'archived') : []
-  const matchesName = (habit: Habit) => !query || searchKey(habit.name).includes(query)
+  const matchesName = (habit: Habit) => !query || habitNameSearchKey(habit.name).includes(query)
   const matches = (habit: Habit) => (kindFilter === 'all' || habit.kind === kindFilter) && matchesName(habit)
   const archiveHasMatch = list.state === 'ready' && list.habits.some(habit =>
     stateById.get(habit.id)?.status === 'archived' && matchesName(habit))
