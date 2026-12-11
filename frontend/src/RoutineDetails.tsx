@@ -95,10 +95,18 @@ type ReadResult = { key: string } & (
 
 export type RoutineDayNavigation = { locked: boolean; select: (day: string) => boolean }
 
-export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
+const exercisePlural = new Intl.PluralRules('ru')
+
+function exerciseCountLabel(count: number) {
+  const plural = exercisePlural.select(count)
+  return `${count} ${plural === 'one' ? 'упражнение' : plural === 'few' ? 'упражнения' : 'упражнений'}`
+}
+
+export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   name: string
+  exerciseCount: number
   routineId: string
   day: string
   refreshVersion: number
@@ -282,7 +290,9 @@ export function RoutineDetails({ name, routineId, day, refreshVersion, csrfToken
     if (next && !open) setAttempt(n => n + 1)
     if (!next) { setConfirmKey(null); setDraft(null) }
     setOpen(next)
-  }}><summary ref={summary}>{name}</summary>
+  }}><summary ref={summary}><span>{name}</span>{' '}
+      <small className="muted">{exerciseCountLabel(exerciseCount)}</small>
+    </summary>
     {day && <div>
       {saving ? <p role="status">
         {saving.action === 'complete_routine' && saving.body.habit_id

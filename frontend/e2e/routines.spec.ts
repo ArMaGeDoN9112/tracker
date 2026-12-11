@@ -272,7 +272,7 @@ test('leaves a stale plan visible and loads the newer template without overwriti
 
 
 test('appends a duplicate with its own plan without changing the saved completion', async ({page},info) => {
-  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Добавление позиции')
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,`Добавление${'я'.repeat(85)}`)
   const day='2007-04-06'
   await page.getByLabel('День по Москве:').fill(day)
   expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
@@ -280,7 +280,13 @@ test('appends a duplicate with its own plan without changing the saved completio
   }})).ok()).toBe(true)
   const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
     .filter({has:page.getByText(name,{exact:true})})
-  await card.getByText(name,{exact:true}).click()
+  const summary=card.locator(':scope > summary')
+  await expect(card).toHaveJSProperty('open',false)
+  await expect(summary).toHaveAccessibleName(`${name} 3 упражнения`)
+  await expect(summary.getByText('3 упражнения',{exact:true})).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  if (info.project.name === 'phone') await summary.tap()
+  else await summary.press('Enter')
   const current=card.getByRole('list',{name:'Текущий состав комплекса'}).getByRole('listitem')
   const edit=card.getByRole('button',{name:'Добавить упражнение',exact:true})
   const form=card.getByRole('form',{name:'Добавление упражнения'})
@@ -301,6 +307,7 @@ test('appends a duplicate with its own plan without changing the saved completio
   await expect(edit).toBeFocused()
   await expect(current).toHaveCount(3)
   expect(writes).toEqual([])
+  await expect(summary).toHaveAccessibleName(`${name} 3 упражнения`)
 
   await edit.click()
   await expect(select).toHaveValue('')
@@ -324,6 +331,10 @@ test('appends a duplicate with its own plan without changing the saved completio
     `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Время · План: 12 сек`,
   ])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await summary.click()
+  await expect(card).toHaveJSProperty('open',false)
+  await expect(summary).toHaveAccessibleName(`${name} 4 упражнения`)
+  await expect(summary.getByText('4 упражнения',{exact:true})).toBeVisible()
 })
 
 test('appends a check-only position without a plan and stops at 100 items', async ({page},info) => {
@@ -428,6 +439,12 @@ test('removes just the selected position, preserves snapshots, and never empties
   await expect(save).toBeDisabled()
   await cancel.click()
   expect(writes).toHaveLength(3)
+  const summary=card.locator(':scope > summary')
+  await summary.click()
+  await expect(card).toHaveJSProperty('open',false)
+  await expect(summary).toHaveAccessibleName(`${name} 1 упражнение`)
+  await expect(summary.getByText('1 упражнение',{exact:true})).toBeVisible()
+  await summary.click()
   await expect(date).toHaveValue(day)
   await card.getByText('Состав на момент выполнения',{exact:true}).click()
   await expect(card.getByRole('list',{name:'Состав на момент выполнения'}).getByRole('listitem')).toHaveText([
@@ -1714,7 +1731,7 @@ test('jumps to a completed day across a month boundary only after a pending mark
   await date.fill(first)
   const row=page.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
     .filter({has:page.getByText(name,{exact:true})})
-  const heading=row.getByText(name,{exact:true})
+  const heading=row.locator('summary').filter({has:page.getByText(name,{exact:true})})
   await heading.click()
   await row.getByText('История выполнений',{exact:true}).click()
   const history=row.getByRole('group',{name:'История выполнений',exact:true})

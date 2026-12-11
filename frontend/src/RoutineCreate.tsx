@@ -302,7 +302,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         {hasPinnedOutside && <p className="muted">Комплекс с незавершённой правкой или записью остаётся видимым.</p>}
         <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
         {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
-        <RoutineDetails name={row.name} routineId={row.id} day={day} routineHabits={routineHabits}
+        <RoutineDetails name={row.name} exerciseCount={row.items.length} routineId={row.id} day={day} routineHabits={routineHabits}
           dayNavigation={{ locked: dayNavigation.locked || completionEdits.size > 0, select: dayNavigation.select }} refreshVersion={refreshVersion}
           csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}
           hiddenAfterCompletionEdit={!matches(row.name) && editing?.id !== row.id} onFocusSearch={focusSearch}>
