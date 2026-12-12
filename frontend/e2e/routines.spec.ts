@@ -811,6 +811,71 @@ test('replays lost minutes response on its original day and rereads a newer valu
   expect(await current.json()).toMatchObject({completion:{id:completionId,revision:3,minutes:21}})
 })
 
+test('weekly activity counts a minutes correction once after its response is lost', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Подтверждённая сумма')
+  const day=info.project.name==='phone'?'1994-09-04':'1995-09-04'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const saved=await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,minutes:11,
+  }})
+  expect(saved.ok()).toBe(true)
+  const completionId=(await saved.json()).result_id
+  const path=`/api/activity/routine-completions/${completionId}/minutes`
+  const dayPath=`/api/activity/routines/${id}/completion?day=${day}`
+  const summaryPath=`/api/activity/routine-completions/summary?days=7&end=${day}`
+
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const activity=page.getByRole('region',{name:'Сводка активности',exact:true})
+  const totals=activity.getByRole('group',{name:'Итоги комплексов',exact:true})
+  await activity.getByRole('button',{name:'Сводка активности',exact:true}).click()
+  await expect(totals.getByText('Записано: 11 мин (для 1 из 1 выполнений)',{exact:true})).toBeVisible()
+
+  const writes:{method:string;path:string;data:unknown}[]=[]
+  page.on('request',req=>{
+    const {pathname}=new URL(req.url())
+    if (pathname.startsWith('/api/activity/') && !['GET','HEAD'].includes(req.method())) {
+      writes.push({method:req.method(),path:pathname,data:req.postDataJSON()})
+    }
+  })
+  let attempts=0
+  await page.route(`**${path}`,async route=>{
+    const attempt=++attempts
+    const response=await route.fetch()
+    expect(response.ok()).toBe(true)
+    expect(await response.json()).toMatchObject({result_id:completionId,revision:2,replayed:attempt!==1})
+    if (attempt===1) await route.abort('failed')
+    else await route.fulfill({response})
+  })
+
+  await card.getByRole('button',{name:'Изменить минуты',exact:true}).click()
+  await card.getByLabel('Минуты (необязательно)',{exact:true}).fill('37')
+  await card.getByRole('button',{name:'Сохранить минуты',exact:true}).click()
+  await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить сохранение минут')
+  const beforeRetry=await page.request.get(dayPath)
+  expect(beforeRetry.ok()).toBe(true)
+  expect(await beforeRetry.json()).toMatchObject({completion:{id:completionId,revision:2,minutes:37}})
+  expect(writes).toHaveLength(1)
+
+  await card.getByRole('button',{name:'Повторить сохранение минут',exact:true}).click()
+  await expect(card.getByText('Длительность: 37 мин',{exact:true})).toBeVisible()
+  await expect(totals.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
+  await expect(totals.getByText('Записано: 37 мин (для 1 из 1 выполнений)',{exact:true})).toBeVisible()
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([
+    {path,method:'PUT',data:{operation_id:expect.any(String),expected_revision:1,minutes:37}},
+    writes[0],
+  ])
+  const afterRetry=await page.request.get(dayPath)
+  expect(afterRetry.ok()).toBe(true)
+  expect(await afterRetry.json()).toMatchObject({completion:{id:completionId,revision:2,minutes:37}})
+  const weekly=await page.request.get(summaryPath)
+  expect(weekly.ok()).toBe(true)
+  expect(await weekly.json()).toMatchObject({end:day,completions:1,completions_with_minutes:1,total_minutes:37})
+})
+
 test('shows independent weekly activity totals and updates recorded minutes without inventing zero', async ({page},testInfo) => {
   const {name,id,headers}=await seedRoutineOrder(page,testInfo.project.name,'Итоги активности')
   if (testInfo.project.name==='phone') await page.setViewportSize({width:320,height:720})
