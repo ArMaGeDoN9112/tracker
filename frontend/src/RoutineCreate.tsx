@@ -319,16 +319,15 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
             disabled={open || editing !== null || locked || row.items.some(item => !byId.has(item.exercise_id))}
             onClick={() => copyToDraft(row)}>Скопировать состав в новый комплекс</button>
           <RoutineNameEditor row={row} csrfToken={csrfToken} active={editing?.id === row.id && editing.mode === 'name'}
+            visible={matches(row.name) || pinned(row.id)} onFocusSearch={focusSearch}
             unavailable={open || (editing !== null && !(editing.id === row.id && editing.mode === 'name'))}
             onStart={() => { setEditSaved(null); setSaved(false); setEditing({id: row.id, mode: 'name'}) }}
             onRefresh={updateRow}
             onClose={refresh => {
               setEditing(null)
               if (refresh) { heading.current?.focus(); setReload(current => current + 1) }
-              else if (!matches(row.name) && !completionEdits.has(row.id)) search.current?.focus()
             }}
             onSaved={(next, superseded) => {
-              if (!matches(next.name) && !completionEdits.has(row.id)) search.current?.focus()
               updateRow(next)
               setEditSaved(superseded ? 'Показано актуальное название из более поздней правки.' : 'Название комплекса сохранено.')
               setEditing(null)
@@ -371,11 +370,13 @@ function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {
     + (item.planned_count !== null && label ? ` · ${item.planned_count} ${label}` : '')
 }
 
-function RoutineNameEditor({row, active, unavailable, csrfToken, onStart, onClose, onRefresh, onSaved}: {
+function RoutineNameEditor({row, active, visible, unavailable, csrfToken, onStart, onClose, onRefresh, onSaved, onFocusSearch}: {
   row: SavedRoutine
   active: boolean
+  visible: boolean
   unavailable: boolean
   csrfToken: () => Promise<string>
+  onFocusSearch: () => void
   onStart: () => void
   onClose: (refresh: boolean) => void
   onRefresh: (next: SavedRoutine) => void
@@ -384,19 +385,25 @@ function RoutineNameEditor({row, active, unavailable, csrfToken, onStart, onClos
   const trigger = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const id = `routine-name-${row.id}`
+  const cardHasFocus = useCallback(() => {
+    const focused = document.activeElement
+    // Disabling a pending submit control may already have moved focus to body.
+    return focused === document.body || Boolean(trigger.current?.closest('li')?.contains(focused))
+  }, [])
   useLayoutEffect(() => {
-    if (!active && restoreFocus.current) {
-      trigger.current?.focus()
-      restoreFocus.current = false
-    }
-  }, [active])
+    if (active || !restoreFocus.current) return
+    restoreFocus.current = false
+    if (!cardHasFocus()) return
+    if (visible) trigger.current?.focus()
+    else onFocusSearch()
+  }, [active, visible, cardHasFocus, onFocusSearch])
   return <>
     <button ref={trigger} type="button" className="secondary" disabled={unavailable}
       aria-expanded={active} aria-controls={active ? id : undefined}
       aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>Переименовать комплекс</button>
     {active && <RoutineNameDraft id={id} row={row} csrfToken={csrfToken} onRefresh={onRefresh}
-      onClose={refresh => { restoreFocus.current = !refresh; onClose(refresh) }}
-      onSaved={(next, superseded) => { restoreFocus.current = true; onSaved(next, superseded) }} />}
+      onClose={refresh => { restoreFocus.current = !refresh && cardHasFocus(); onClose(refresh) }}
+      onSaved={(next, superseded) => { restoreFocus.current = cardHasFocus(); onSaved(next, superseded) }} />}
   </>
 }
 

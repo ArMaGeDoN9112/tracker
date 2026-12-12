@@ -2081,6 +2081,50 @@ test('updates active routine search only after a confirmed rename and restores s
   expect(writes).toEqual([`PUT ${path}`])
 })
 
+test('a late rename does not take focus from a different selected day', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const {name,id,items}=await seedRoutineOrder(page,info.project.name,'Ожидающий комплекс')
+  const newName=`Переназванный состав ${info.project.name}`
+  const date=page.getByLabel('День по Москве:')
+  const region=page.getByRole('region',{name:'Комплексы упражнений'})
+  const search=region.getByRole('searchbox',{name:'Поиск комплексов по названию'})
+  const list=region.getByRole('list',{name:'Сохранённые комплексы',exact:true})
+  const title=list.getByText(name,{exact:true})
+  const path=`/api/activity/routines/${id}/name`
+  await date.fill('1971-02-28')
+  await search.fill(name)
+  await title.click()
+  await list.getByRole('button',{name:'Переименовать комплекс',exact:true}).click()
+  const form=list.getByRole('form',{name:'Переименование комплекса'})
+  await form.getByLabel('Новое название комплекса').fill(newName)
+
+  let release=()=>{}
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  let attempts=0
+  await page.route(`**${path}`,async route=>{
+    attempts++
+    await gate
+    await route.continue()
+  })
+  try {
+    await form.getByRole('button',{name:'Сохранить название комплекса',exact:true}).click()
+    await expect.poll(()=>attempts).toBe(1)
+    await date.fill('1971-03-01')
+    await date.focus()
+    await expect(date).toBeFocused()
+    await expect(title).toBeVisible()
+  } finally { release() }
+  await expect(region.getByText('Комплексы не найдены.',{exact:true})).toBeVisible()
+  await expect(date).toBeFocused()
+  await expect(date).toHaveValue('1971-03-01')
+  await expect(search).toHaveValue(name)
+  await search.fill(newName)
+  await expect(list.getByText(newName,{exact:true})).toBeVisible()
+  const rows=await (await page.request.get('/api/activity/routines')).json()
+  expect(rows.find((row:{id:string})=>row.id===id)).toMatchObject({name:newName,items,revision:2})
+  expect(attempts).toBe(1)
+})
+
 test('distinguishes empty routine history, a load failure, and a completion without minutes', async ({page},info) => {
   if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
   const {name,id}=await seedRoutineOrder(page,info.project.name,'Пустая история комплекса')
