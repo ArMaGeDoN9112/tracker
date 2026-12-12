@@ -1862,3 +1862,70 @@ test('counts matching routines separately from an unmatched draft left visible',
   expect(writes).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('distinguishes empty routine history, a load failure, and a completion without minutes', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const {name,id}=await seedRoutineOrder(page,info.project.name,'Пустая история комплекса')
+  const day=info.project.name==='phone'?'1986-05-04':'1986-04-04'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const row=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await row.getByText(name,{exact:true}).click()
+  const mark=row.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await expect(mark).toBeEnabled()
+  const historyToggle=row.getByText('История выполнений',{exact:true})
+  const history=row.getByRole('group',{name:'История выполнений',exact:true})
+  const empty=history.getByRole('status').filter({hasText:'За этот период выполнений нет.'})
+  const recent=history.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const writes:string[]=[]
+  const path=`/api/activity/routines/${id}/completions`
+  let failFirst=true
+  let releaseFailure=()=>{}
+  const failureGate=new Promise<void>(resolve=>{releaseFailure=resolve})
+  await page.route(url=>url.pathname===path,async route=>{
+    expect([...new URL(route.request().url()).searchParams]).toEqual([['end',day],['days','7']])
+    if (!failFirst) return route.continue()
+    failFirst=false
+    await failureGate
+    await route.fulfill({status:503})
+  })
+  page.on('request',req=>{
+    const url=new URL(req.url())
+    if (url.pathname.startsWith('/api/activity/') && req.method()!=='GET') writes.push(req.method())
+  })
+
+  try {
+    await historyToggle.press('Enter')
+    await expect(history.getByRole('status')).toHaveText('Загружаем историю выполнений…')
+    await expect(empty).toHaveCount(0)
+    await expect(recent).toHaveCount(0)
+  } finally {
+    releaseFailure()
+  }
+  await expect(history.getByRole('alert')).toHaveText('Не удалось загрузить историю выполнений.')
+  await expect(empty).toHaveCount(0)
+  await history.getByRole('button',{name:'Повторить загрузку истории'}).press('Enter')
+  await expect(historyToggle).toBeFocused()
+  await expect(empty).toBeVisible()
+  await expect(history.getByRole('alert')).toHaveCount(0)
+  await expect(recent).toHaveCount(0)
+  expect(writes).toEqual([])
+
+  await mark.click()
+  await expect(recent.locator('time')).toHaveAttribute('datetime',day)
+  await expect(recent.getByRole('listitem')).toHaveCount(1)
+  await expect(recent.getByText('Длительность не указана',{exact:false})).toBeVisible()
+  await expect(recent.getByText(/\b0 мин/)).toHaveCount(0)
+  await expect(empty).toHaveCount(0)
+  await row.getByRole('button',{name:'Снять отметку комплекса',exact:true}).click()
+  await row.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(empty).toBeVisible()
+  await expect(recent).toHaveCount(0)
+  await expect(date).toHaveValue(day)
+  const confirmed=await page.request.get(`${path}?end=${day}&days=7`)
+  expect(confirmed.ok()).toBe(true)
+  expect((await confirmed.json()).completions).toEqual([])
+  expect(writes).toEqual(['POST','POST'])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
