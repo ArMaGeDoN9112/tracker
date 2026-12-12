@@ -172,3 +172,60 @@ test('opens the current Moscow reading day directly from a fresh home-screen lau
   await expect(readingDay).toHaveValue('1999-06-15')
   expect(writes).toEqual([])
 })
+
+test('startup retries after sign-out in another tab without restoring the private view', async ({ context, page }, info) => {
+  await page.goto('/?section=habits')
+  await page.getByLabel('Логин').fill('synthetic-owner')
+  await page.getByLabel('Пароль').fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const name = `Синтетическая привычка ${randomUUID().slice(0, 8)}`
+  await page.getByLabel('Название', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Добавить привычку', exact: true }).click()
+  await expect(page.getByText(name, { exact: true })).toBeVisible()
+
+  const app = await context.newPage()
+  if (info.project.name === 'phone') await app.setViewportSize({ width: 320, height: 720 })
+  const requests: string[] = []
+  app.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/')) requests.push(`${request.method()} ${path}`)
+  })
+  let attempts = 0
+  let release = () => {}
+  const available = new Promise<void>(resolve => { release = resolve })
+  await app.route('**/api/auth/session', async route => {
+    if (++attempts === 1) return route.abort('internetdisconnected')
+    await available
+    await route.continue()
+  })
+  await app.goto('/?section=habits')
+  let navigations = 0
+  app.on('framenavigated', frame => { if (frame === app.mainFrame()) navigations += 1 })
+  const retry = app.getByRole('button', { name: 'Повторить подключение', exact: true })
+  const privateView = app.getByRole('heading', { name: 'Привычки', exact: true, level: 1 })
+  await expect(retry).toBeVisible()
+  expect(requests).toEqual(['GET /api/auth/session'])
+  await expect(privateView).toHaveCount(0)
+
+  const response = app.waitForResponse(res => new URL(res.url()).pathname === '/api/auth/session')
+  try {
+    await retry.press('Enter')
+    await expect(app.getByRole('status')).toHaveText('Проверяем вход…')
+    await expect.poll(() => attempts).toBe(2)
+    await expect(app.getByText(name, { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Вход в дневник' })).toBeVisible()
+    await expect(privateView).toHaveCount(0)
+  } finally {
+    release()
+  }
+  expect((await response).status()).toBe(401)
+  await expect(app.getByLabel('Логин')).toBeFocused()
+  await expect(app.getByRole('button', { name: 'Войти', exact: true })).toBeEnabled()
+  await expect(app.getByRole('alert')).toHaveCount(0)
+  await expect(app.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
+  await expect(privateView).toHaveCount(0)
+  await expect(app.getByText(name, { exact: true })).toHaveCount(0)
+  expect(requests).toEqual(Array(2).fill('GET /api/auth/session'))
+  expect(navigations).toBe(0)
+})
