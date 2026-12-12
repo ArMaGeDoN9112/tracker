@@ -496,3 +496,70 @@ test('keeps the Moscow dates visible when both activity totals fail and retry in
   expect(writes).toBe(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('keeps large activity totals and the retry readable at 320 pixels with enlarged text', async ({page}) => {
+  await page.setViewportSize({width:320,height:760})
+  const {date,card}=await openHabits(page)
+  const day='1983-07-31'
+  await date.fill(day)
+  const summary=card.getByRole('region',{name:'Сводка активности',exact:true})
+  const totals=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+  const retry=walks.getByRole('button',{name:'Повторить загрузку сводки прогулок',exact:true})
+  const minutes=totals.getByText('Записано: 14400000 мин (для 10000 из 10000 выполнений)',{exact:true})
+  const writes:string[]=[]
+  const walkReads:string[]=[]
+  const routineReads:string[]=[]
+  page.on('request',req=>{
+    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET','HEAD'].includes(req.method())) writes.push(req.method())
+  })
+  let walkAvailable=false
+  await page.route(/\/api\/activity\/(walk|routine-completions)\/summary\?/,async route=>{
+    const url=new URL(route.request().url())
+    const days=url.searchParams.get('days')
+    expect(url.searchParams.get('end')).toBe(day)
+    if (url.pathname.endsWith('/walk/summary')) {
+      walkReads.push(days ?? '')
+      return walkAvailable ? route.continue() : route.fulfill({status:503})
+    }
+    routineReads.push(days ?? '')
+    await route.fulfill({json:{
+      start:days==='30'?'1983-07-02':'1983-07-25',end:day,
+      completions:10000,completions_with_minutes:10000,total_minutes:14400000,
+    }})
+  })
+
+  await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
+  await expect(minutes).toBeVisible()
+  await expect(walks.getByRole('alert')).toBeVisible()
+  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+  await expect(summary.locator('time')).toHaveText(['02.07.1983','31.07.1983'])
+  await expect(minutes).toBeVisible()
+  await expect(walks.getByRole('alert')).toBeVisible()
+  const originalFont=await minutes.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))
+  await page.evaluate(()=>{ document.documentElement.style.fontSize='200%' })
+  expect(await minutes.evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(originalFont*2)
+
+  for (const element of [minutes,retry]) {
+    expect(await element.evaluate(el=>{
+      const range=document.createRange()
+      range.selectNodeContents(el)
+      const box=el.getBoundingClientRect()
+      const textRects=[...range.getClientRects()].filter(rect=>rect.width>0)
+      return textRects.length>0 && textRects.every(rect=>
+        rect.left>=Math.max(0,box.left)-1 && rect.right<=Math.min(innerWidth,box.right)+1)
+    })).toBe(true)
+  }
+  expect(await retry.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+
+  walkAvailable=true
+  await retry.press('Enter')
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
+  await expect(minutes).toBeVisible()
+  await expect(date).toHaveValue(day)
+  await expect(summary.locator('time')).toHaveText(['02.07.1983','31.07.1983'])
+  expect(routineReads).toEqual(['7','30'])
+  expect(walkReads).toEqual(['7','30','30'])
+  expect(writes).toEqual([])
+})
