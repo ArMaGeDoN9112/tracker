@@ -1239,3 +1239,86 @@ test('keeps each quantity unit visible in its add and correction labels on a nar
     await expect(card(name).getByLabel(`Количество (${unit})`,{exact:true})).toBeVisible()
   }
 })
+test('keeps one habit search result when crossing its archive date in both directions', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  await openHabits(page)
+  const name=`Чтение у окна ${randomUUID().slice(0,8)}`
+  const input=page.getByLabel('Название',{exact:true})
+  await input.fill(name)
+  await page.getByRole('button',{name:'Добавить привычку'}).click()
+  const matching=page.getByText(name,{exact:true})
+  await expect(matching).toBeVisible()
+  const read=await page.request.get('/api/habits')
+  expect(read.ok()).toBe(true)
+  const id=(await read.json() as {id:string;name:string}[]).find(habit=>habit.name===name)?.id
+  expect(id).toBeTruthy()
+
+  const before='2002-04-30'
+  const start='2002-05-01'
+  await page.route(/\/api\/habits$/,async route=>{
+    if (route.request().method()!=='GET') return route.continue()
+    const response=await route.fetch()
+    const data=await response.json()
+    await route.fulfill({response,json:data.map((habit:{id:string})=>
+      habit.id===id ? {...habit,created_at:'2002-04-01T10:00:00Z'} : habit)})
+  })
+  await page.route('**/api/habits/lifecycle?day=*',async route=>{
+    const response=await route.fetch()
+    const info=await response.json()
+    const archived=info.day>=start
+    await route.fulfill({response,json:{...info,habits:info.habits.map((entry:{habit_id:string})=>
+      entry.habit_id!==id ? entry : {...entry,status:archived?'archived':'active',
+        today_status:'archived',archived_since:archived?start:null,scheduled:null,revision:1})}})
+  })
+  await page.reload()
+  const habits=page.getByRole('region',{name:'Мои привычки',exact:true})
+  const card=habits.getByRole('listitem').filter({has:matching})
+  const date=page.getByLabel('День по Москве:',{exact:true})
+  const search=habits.getByRole('searchbox',{name:'Поиск привычки по названию'})
+  const query=`  ${name.toUpperCase()}  `
+  const show=habits.getByRole('button',{name:/^Показать архив/})
+  const hide=habits.getByRole('button',{name:'Скрыть архив',exact:true})
+  const outside=habits.getByText('Среди привычек вне архива ничего не найдено.',{exact:true})
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if (path.startsWith('/api/habits') && req.method()!=='GET') writes.push(path)
+  })
+  await date.fill(before)
+  await search.fill(query)
+  await expect(card).toHaveCount(1)
+  await expect(card.getByText('Состояние на выбранный день: Активна',{exact:true})).toBeVisible()
+  await expect(card.getByRole('button',{name:'Выполнено',exact:true})).toBeVisible()
+  await expect(outside).toHaveCount(0)
+
+  const next=page.getByRole('button',{name:'Следующий день',exact:true})
+  const previous=page.getByRole('button',{name:'Предыдущий день',exact:true})
+  await next.click()
+  await expect(date).toHaveValue(start)
+  await expect(show).toHaveAttribute('aria-expanded','false')
+  await expect(card).toHaveCount(0)
+  await expect(outside).toBeVisible()
+  await show.click()
+  await expect(hide).toHaveAttribute('aria-expanded','true')
+  await expect(card).toHaveCount(1)
+  await expect(card.getByText('Состояние на выбранный день: В архиве',{exact:true})).toBeVisible()
+  await expect(card.locator('time')).toHaveAttribute('datetime',start)
+  await expect(card.getByRole('button',{name:'Выполнено',exact:true})).toHaveCount(0)
+
+  await previous.click()
+  await expect(date).toHaveValue(before)
+  await expect(card).toHaveCount(1)
+  await expect(card.getByText('Состояние на выбранный день: Активна',{exact:true})).toBeVisible()
+  await expect(card.locator('time')).toHaveCount(0)
+  await expect(outside).toHaveCount(0)
+  await expect(search).toHaveValue(query)
+  await next.click()
+  await expect(date).toHaveValue(start)
+  await expect(card.locator('time')).toHaveAttribute('datetime',start)
+  await expect(card).toHaveCount(1)
+  await expect(search).toHaveValue(query)
+  await hide.click()
+  await expect(card).toHaveCount(0)
+  await expect(outside).toBeVisible()
+  expect(writes).toEqual([])
+})
