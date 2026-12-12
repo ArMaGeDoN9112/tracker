@@ -1388,3 +1388,100 @@ test('keeps all 30 Moscow dates in the habit calendar across New Year',async({pa
   await expect(date).toBeFocused()
   expect(writes).toEqual([])
 })
+
+test('keeps the selected habit summary when opening and closing the archive', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const sharedName = `Чтение ${randomUUID().slice(0, 8)}`
+  const activeName = `${sharedName} утром`
+  const archivedName = `${sharedName} вечером`
+  const habits = page.getByRole('region', { name: 'Мои привычки', exact: true })
+  const card = (name: string) => habits.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  for (const name of [activeName, archivedName]) {
+    await page.getByLabel('Название', { exact: true }).fill(name)
+    await page.getByRole('button', { name: 'Добавить привычку' }).click()
+    await expect(card(name)).toBeVisible()
+  }
+  await card(activeName).getByRole('button', { name: 'Выполнено', exact: true }).click()
+  await expect(card(activeName).getByRole('status')).toHaveText('Выполнено')
+  const response = await page.request.get('/api/habits')
+  expect(response.ok()).toBe(true)
+  const archivedId = (await response.json() as { id: string; name: string }[])
+    .find(habit => habit.name === archivedName)?.id
+  expect(archivedId).toBeTruthy()
+  // Supply an already archived daily card without waiting for tomorrow's lifecycle change.
+  await page.route('**/api/habits/lifecycle?day=*', async route => {
+    const response = await route.fetch()
+    const info = await response.json()
+    await route.fulfill({ response, json: { ...info, habits: info.habits.map((entry: { habit_id: string }) =>
+      entry.habit_id === archivedId ? { ...entry, status: 'archived', today_status: 'archived', scheduled: null } : entry) } })
+  })
+  await page.reload()
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  await expect(card(activeName).getByRole('status')).toHaveText('Выполнено')
+  const selected = await date.inputValue()
+  expect(selected).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  const search = habits.getByRole('searchbox', { name: 'Поиск привычки по названию' })
+  await search.fill(sharedName)
+  const show = habits.getByRole('button', { name: /^Показать архив/ })
+  const hide = habits.getByRole('button', { name: 'Скрыть архив', exact: true })
+  await expect(show).toHaveAttribute('aria-expanded', 'false')
+  await expect(card(archivedName)).toHaveCount(0)
+
+  const summary = page.getByRole('region', { name: 'Сводка привычек', exact: true })
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек', exact: true })
+  const period = summary.getByRole('button', { name: '30 дней', exact: true })
+  const summarySearch = summary.getByRole('searchbox', { name: 'Поиск по названию в сводке' })
+  const calendar = summary.getByRole('button', { name: 'Календарь', exact: true })
+  const list = summary.getByRole('button', { name: 'Список', exact: true })
+  const reads: { days: string | null; end: string | null }[] = []
+  const writes: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/habits/summary') {
+      reads.push({ days: url.searchParams.get('days'), end: url.searchParams.get('end') })
+    }
+    if (url.pathname.startsWith('/api/habits') && !['GET', 'HEAD'].includes(request.method())) writes.push(url.pathname)
+  })
+  await toggle.click()
+  await period.click()
+  await summarySearch.fill(activeName)
+  const row = summary.getByRole('list', { name: 'Итоги по привычкам' }).getByRole('listitem')
+    .filter({ has: page.getByText(activeName, { exact: true }) })
+  await expect(row.getByText('Выполнено: 1', { exact: true })).toBeVisible()
+  await row.getByText('По дням', { exact: true }).click()
+  const expectedReads = [{ days: '7', end: selected }, { days: '30', end: selected }]
+  expect(reads).toEqual(expectedReads)
+
+  const checkSummary = async (mode: 'calendar' | 'list') => {
+    await expect(date).toHaveValue(selected)
+    await expect(search).toHaveValue(sharedName)
+    await expect(summarySearch).toHaveValue(activeName)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(period).toHaveAttribute('aria-pressed', 'true')
+    await expect(mode === 'calendar' ? calendar : list).toHaveAttribute('aria-pressed', 'true')
+    await expect(summary.locator('.habit-summary-range time').last()).toHaveAttribute('datetime', selected)
+    await expect(row.getByText('Выполнено: 1', { exact: true })).toBeVisible()
+    const days = row.getByRole('list', { name: `${mode === 'calendar' ? 'Календарь' : 'Дни'}: ${activeName}`, exact: true })
+    await expect(days.locator(`[data-state="done"] time[datetime="${selected}"]`)).toBeVisible()
+    if (mode === 'calendar') await expect(days.getByRole('listitem')).toHaveCount(30)
+  }
+
+  await calendar.click()
+  for (const mode of ['calendar', 'list'] as const) {
+    if (mode === 'list') await list.click()
+    await checkSummary(mode)
+    await show.click()
+    await expect(hide).toHaveAttribute('aria-expanded', 'true')
+    await expect(card(archivedName).getByText('Состояние на выбранный день: В архиве', { exact: true })).toBeVisible()
+    await checkSummary(mode)
+    if (info.project.name === 'phone') await hide.tap()
+    else await hide.press('Enter')
+    await expect(show).toHaveAttribute('aria-expanded', 'false')
+    await expect(card(archivedName)).toHaveCount(0)
+    await checkSummary(mode)
+  }
+  await expect(card(activeName).getByRole('status')).toHaveText('Выполнено')
+  expect(reads).toEqual(expectedReads)
+  expect(writes).toEqual([])
+})
