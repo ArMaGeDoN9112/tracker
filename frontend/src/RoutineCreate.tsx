@@ -113,7 +113,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const selected = byId.get(exerciseId)
   const matches = (name: string) => !searchTerm || searchKey(name).includes(searchTerm)
   const pinned = (id: string) => editing?.id === id || completionEdits.has(id)
-  const noneMatch = state.state === 'ready' && !state.rows.some(row => matches(row.name))
+  const matchCount = state.state === 'ready' ? state.rows.filter(row => matches(row.name)).length : null
+  const noneMatch = matchCount === 0
   const hasPinnedOutside = state.state === 'ready' && state.rows.some(row => !matches(row.name) && pinned(row.id))
 
   useEffect(() => {
@@ -300,7 +301,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           setQuery('')
           search.current?.focus()
         }}>Очистить поиск комплексов</button>}
-        {noneMatch && <p className="muted" role="status">Комплексы не найдены.</p>}
+        {searchTerm && matchCount !== null && <div role="status" className="muted">
+          <p>Совпадений: {matchCount.toLocaleString('ru-RU')} из {state.rows.length.toLocaleString('ru-RU')}.</p>
+          {noneMatch && <p>Комплексы не найдены.</p>}
+        </div>}
         {hasPinnedOutside && <p className="muted">Комплекс с незавершённой правкой или записью остаётся видимым.</p>}
         <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
         {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
