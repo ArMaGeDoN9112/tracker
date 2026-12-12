@@ -718,7 +718,8 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 
 .reading-log { margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 .reading-log h2 { margin:0; font-size:1.125rem; }
-.reading-log form { max-width:32rem; }
+.reading-log form,.reading-book-search { max-width:32rem; }
+.reading-book-search + form { margin-top:8px; }
 .reading-log select { min-width:0; max-width:100%; }
 .reading-log button { min-height:44px; }
 .reading-totals ul { padding-inline-start:20px; }

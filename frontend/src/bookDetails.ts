@@ -7,3 +7,5 @@ export const bookStatuses = {
 
 export type BookStatus = keyof typeof bookStatuses
 export type BookDetails = { title: string; author: string; status: BookStatus; total_pages: number | null }
+
+export const bookSearchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()

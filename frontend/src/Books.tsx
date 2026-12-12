@@ -4,7 +4,7 @@ import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
 import type { TrackingDate } from './trackingDate'
 import { useBookReadingStats } from './useBookReadingStats'
-import { bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
+import { bookSearchKey, bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
 
 type BookStatusFilter = BookStatus | 'all'
 type BookSort = 'catalog' | 'recent'
@@ -16,8 +16,6 @@ type EditTarget = { bookId: string; expected_revision: number }
 type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookDetailsDraft))
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
-
-const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
@@ -60,8 +58,8 @@ export function Books({ active, csrfToken, trackingDate }: {
   const busy = useRef(false)
   const createFieldsLocked = saving || pending !== null || savingEdit || editPending !== null
   const books = catalog.state === 'ready' ? catalog.books : null
-  const query = searchKey(search)
-  const matchesSearch = (book: Book) => !query || searchKey(book.title).includes(query) || searchKey(book.author).includes(query)
+  const query = bookSearchKey(search)
+  const matchesSearch = (book: Book) => !query || bookSearchKey(book.title).includes(query) || bookSearchKey(book.author).includes(query)
   const matchesStatus = (book: Book) => statusFilter === 'all' || book.status === statusFilter
   const matchingBooks = books?.filter(book => book.id === editDraft?.bookId || (matchesSearch(book) && matchesStatus(book)))
   let emptyFilterMessage = 'Книги не найдены.'

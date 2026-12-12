@@ -544,3 +544,63 @@ test('opens the exact last reading day without overwriting a draft or moving an 
   await expect(pages).toHaveValue('3')
   expect(writes).toEqual([expect.objectContaining({ book_id: 'two', pages: 3, day: firstDay })])
 })
+
+test('searches journal books by title and author without changing the catalog or writing the selected draft', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  const books = [
+    { id: 'woods-a', title: 'Тихий лес', author: 'Семён Берёзкин', status: 'reading' },
+    { id: 'woods-b', title: 'Тихий лес', author: 'Анна Орлова', status: 'paused' },
+    { id: 'river', title: 'Широкая река', author: 'Павел Ветров', status: 'finished' },
+  ].map(book => ({ ...book, revision: 1, total_pages: null, created_at: '2025-01-01T00:00:00Z' }))
+  await page.route('**/api/books', route => route.fulfill({ json: books }))
+  await page.goto('/?section=books')
+  await login(page)
+  const journal = page.getByRole('region', { name: 'Записать чтение' })
+  const picker = journal.getByLabel('Книга', { exact: true })
+  const search = journal.getByRole('searchbox', { name: 'Поиск книги для записи по названию или автору' })
+  const catalogSearch = catalog(page).getByRole('searchbox')
+  const options = picker.locator('option[value]:not([value=""])')
+  const date = journal.getByLabel('День чтения по Москве')
+  const pages = journal.getByLabel('Прочитано страниц')
+  const writes: string[] = []
+  await date.fill('1971-08-13')
+  await expect(options).toHaveCount(3)
+  await expect(search).toBeEnabled()
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(pathname)
+  })
+
+  await search.fill(' ТИХИИ\u0306 ЛЕС ')
+  await expect(options).toHaveText(['Тихий лес · Семён Берёзкин', 'Тихий лес · Анна Орлова'])
+  await expect(picker).toHaveValue('')
+  await search.fill('  БЕРЕ\u0308ЗКИН ')
+  await expect(options).toHaveText(['Тихий лес · Семён Берёзкин'])
+  await expect(picker).toHaveValue('')
+  await picker.selectOption('woods-a')
+  await pages.fill('16')
+
+  await search.fill('неизвестная книга')
+  await expect(journal.getByRole('status').getByText('По этому запросу книг для записи не найдено.')).toBeVisible()
+  await expect(options).toHaveText(['Тихий лес · Семён Берёзкин'])
+  await expect(picker.locator('optgroup')).toHaveAttribute('label', 'Выбрана, но не совпадает с поиском')
+  await search.press('Enter')
+  await expect(picker).toHaveValue('woods-a')
+  await expect(date).toHaveValue('1971-08-13')
+  await expect(pages).toHaveValue('16')
+  expect(writes).toEqual([])
+
+  await catalogSearch.fill('Павел Ветров')
+  await expect(options).toHaveCount(1)
+  await expect(catalog(page).getByRole('listitem')).toHaveCount(1)
+  await expect(catalog(page).getByText('Широкая река', { exact: true })).toBeVisible()
+  await journal.getByRole('button', { name: 'Очистить поиск книги для записи' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(options).toHaveCount(3)
+  await expect(catalogSearch).toHaveValue('Павел Ветров')
+  await expect(picker).toHaveValue('woods-a')
+  await expect(pages).toHaveValue('16')
+  expect(writes).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

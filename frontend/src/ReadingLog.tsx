@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
+import { bookSearchKey } from './bookDetails'
 import { TrackingDayControls } from './TrackingDayControls'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
@@ -41,6 +42,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const [writeSelection, setWriteSelection] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [bookId, setBookId] = useState('')
+  const [bookSearch, setBookSearch] = useState('')
   const [entryBookFilter, setEntryBookFilter] = useState('')
   const [pages, setPages] = useState('')
   const [pending, setPending] = useState<ReadingMutation | null>(null)
@@ -51,6 +53,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const [message, setMessage] = useState('')
   const busy = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const bookSearchInput = useRef<HTMLInputElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
   const locked = saving || pending !== null
@@ -229,8 +232,16 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const entryBooks = [...new Set(entries.map(entry => entry.book_id))]
   if (entryBookFilter && !entryBooks.includes(entryBookFilter)) entryBooks.push(entryBookFilter)
   const pendingAdd = pending?.kind === 'add' ? pending.body : null
+  const showBookSearch = (books?.length ?? 0) > 1
+  const bookQuery = showBookSearch ? bookSearchKey(bookSearch) : ''
+  const bookMatches = bookQuery
+    ? books?.filter(book => bookSearchKey(book.title).includes(bookQuery) || bookSearchKey(book.author).includes(bookQuery))
+    : books
+  const selectedBook = pendingAdd?.book_id ?? chosen
+  const pinnedTitle = bookQuery && selectedBook && !bookMatches?.some(book => book.id === selectedBook)
+    ? titles.get(selectedBook) : undefined
   const visibleDay = selected ?? today
-  const suggestion = !locked && day.state === 'ready' && !chosen && pages === '' && !edit && !deletion
+  const suggestion = !bookQuery && !locked && day.state === 'ready' && !chosen && pages === '' && !edit && !deletion
     ? suggestedBook : undefined
 
   return <section className="reading-log" aria-labelledby="reading-heading">
@@ -246,13 +257,28 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
       <p className="muted">Чтобы записать чтение, сначала добавьте книгу ниже.</p>
       {onStartFirstBook && <button type="button" onClick={onStartFirstBook}>К первой книге</button>}
     </>}
+    {showBookSearch && <div className="reading-book-search">
+      <label htmlFor="reading-book-search">Поиск книги для записи по названию или автору</label>
+      <input id="reading-book-search" ref={bookSearchInput} type="search" autoComplete="off"
+        value={bookSearch} disabled={locked || day.state !== 'ready'} onChange={event => setBookSearch(event.currentTarget.value)} />
+      {bookSearch && <button type="button" disabled={locked || day.state !== 'ready'} onClick={() => {
+        setBookSearch('')
+        bookSearchInput.current?.focus()
+      }}>Очистить поиск книги для записи</button>}
+      <div role="status" className="muted">
+        {bookQuery && bookMatches?.length === 0 && 'По этому запросу книг для записи не найдено.'}
+      </div>
+    </div>}
     {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
       <fieldset disabled={locked || day.state !== 'ready'}>
         <label htmlFor="reading-book">Книга</label>
-        <select id="reading-book" required value={pendingAdd?.book_id ?? chosen} onChange={event => setBookId(event.target.value)}>
+        <select id="reading-book" required value={selectedBook} onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
-          {!books && pendingAdd && <option value={pendingAdd.book_id}>Выбранная книга</option>}
-          {books?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+          {pendingAdd && !titles.has(pendingAdd.book_id) && <option value={pendingAdd.book_id}>Выбранная книга</option>}
+          {pinnedTitle && <optgroup label="Выбрана, но не совпадает с поиском">
+            <option value={selectedBook}>{pinnedTitle}</option>
+          </optgroup>}
+          {bookMatches?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
         {suggestion && <button type="button" onClick={() => {
           if (busy.current) return
