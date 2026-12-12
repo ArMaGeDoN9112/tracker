@@ -1322,3 +1322,69 @@ test('keeps one habit search result when crossing its archive date in both direc
   await expect(outside).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('keeps all 30 Moscow dates in the habit calendar across New Year',async({page},info)=>{
+  if(info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  await openHabits(page)
+  const habit=await addCheck(page)
+  const name=await habit.locator('strong').innerText()
+  const date=page.getByLabel('День по Москве:',{exact:true})
+  const start='2022-12-13', end='2023-01-11'
+  const days=[
+    {day:'2022-12-29',status:'done'},
+    {day:'2022-12-31',status:'not_done'},
+    {day:'2023-01-02',status:'no_record'},
+  ]
+  await page.route(/\/api\/habits\/summary\?/,route=>{
+    const params=new URL(route.request().url()).searchParams
+    if(params.get('days')!=='30'||params.get('end')!==end) return route.continue()
+    return route.fulfill({json:{start,end,habits:[{
+      habit_id:'year-grid-fixture',name,kind:'check',done:1,not_done:1,no_record:1,days,
+    }]}})
+  })
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if(path.startsWith('/api/habits')&&!['GET','HEAD'].includes(req.method())) writes.push(path)
+  })
+  await date.fill(end)
+  const summary=page.getByRole('region',{name:'Сводка привычек',exact:true})
+  const toggle=summary.getByRole('button',{name:'Сводка привычек',exact:true})
+  await toggle.click()
+  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+  const calendar=summary.getByRole('button',{name:'Календарь',exact:true})
+  await calendar.click()
+  await expect(calendar).toHaveAttribute('aria-pressed','true')
+  await expect(summary.getByText('Период по Москве: 13.12.2022 – 11.01.2023',{exact:true})).toBeVisible()
+  await summary.getByText('По дням',{exact:true}).click()
+  const grid=summary.getByRole('list',{name:`Календарь: ${name}`,exact:true})
+  const expected=[
+    ...Array.from({length:19},(_,i)=>`2022-12-${i+13}`),
+    ...Array.from({length:11},(_,i)=>`2023-01-${String(i+1).padStart(2,'0')}`),
+  ]
+  await expect(grid.getByRole('listitem')).toHaveCount(30)
+  expect(await grid.locator('time').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('datetime')))).toEqual(expected)
+  const axis=summary.locator('.habit-summary-weekdays')
+  await expect(axis.locator('span')).toHaveText(['Пн','Вт','Ср','Чт','Пт','Сб','Вс'])
+  const x=async(day:string)=>grid.getByRole('listitem').filter({has:page.locator(`time[datetime="${day}"]`)})
+    .evaluate(el=>el.getBoundingClientRect().x)
+  const left=await grid.evaluate(el=>el.getBoundingClientRect().x)
+  expect(await x('2022-12-19')).toBeCloseTo(left,0)
+  expect(await x('2023-01-02')).toBeCloseTo(left,0)
+  expect(await x('2022-12-13')).toBeGreaterThan(left)
+  expect(await x('2022-12-13')).toBeCloseTo(await x('2022-12-20'),0)
+  expect(await x('2023-01-01')).toBeGreaterThan(await x('2022-12-31'))
+  await expect(grid.getByRole('button')).toHaveCount(3)
+  await expect(grid.getByRole('img',{name:'30.12.2022: день не учитывается',exact:true})).toBeVisible()
+  await expect(grid.getByRole('img',{name:'01.01.2023: день не учитывается',exact:true})).toBeVisible()
+  const december=grid.getByRole('button',{name:'Открыть день привычки 31.12.2022: Не выполнено',exact:true})
+  await expect(grid.getByRole('button',{name:'Открыть день привычки 02.01.2023: Нет записи',exact:true})).toBeVisible()
+  expect(await grid.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  if(info.project.name==='phone') await december.tap()
+  else await december.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded','false')
+  await expect(date).toHaveValue('2022-12-31')
+  await expect(date).toBeFocused()
+  expect(writes).toEqual([])
+})
