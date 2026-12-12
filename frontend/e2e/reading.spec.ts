@@ -1527,3 +1527,47 @@ test('labels both reading summary dates as included when switching period by key
   expect(queries).toEqual([`?days=7&end=${end}`, `?days=30&end=${end}`])
   expect(writes).toEqual([])
 })
+
+test('returns focus to the same reading entry after cancelling a page correction', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const book = await newBook(page)
+  const selected = info.project.name === 'phone' ? '1982-05-13' : '1981-05-13'
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  await date.fill(selected)
+  await bookPicker(page).selectOption({ label: book })
+  for (const count of [1, 2]) {
+    await pages(page).fill('11')
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${11 * count} стр.`, { exact: true })).toBeVisible()
+  }
+  await page.getByText('Отдельные записи (2)', { exact: true }).click()
+  const entries = page.getByRole('list', { name: 'Записи чтения', exact: true }).getByRole('listitem')
+  await expect(entries).toHaveCount(2)
+  const correctionName = `Исправить страницы: ${book} (11 стр.)`
+  const first = entries.nth(0).getByRole('button', { name: correctionName, exact: true })
+  const second = entries.nth(1).getByRole('button', { name: correctionName, exact: true })
+  await expect(first).toBeVisible()
+  await expect(second).toBeVisible()
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/reading') && !['GET', 'HEAD'].includes(request.method())) {
+      writes.push(request.method())
+    }
+  })
+  await second.press('Enter')
+  const field = page.getByLabel('Исправленное число страниц', { exact: true })
+  await expect(field).toHaveValue('11')
+  await field.fill('27')
+  const cancel = entries.nth(1).getByRole('button', { name: 'Отмена', exact: true })
+  if (info.project.name === 'phone') await cancel.tap()
+  else await cancel.press('Enter')
+  await expect(field).toHaveCount(0)
+  await expect(second).toBeFocused()
+  await expect(first).not.toBeFocused()
+  await expect(date).toHaveValue(selected)
+  await expect(totals(page).getByText(`${book}: 22 стр.`, { exact: true })).toBeVisible()
+  await second.press('Enter')
+  await expect(field).toHaveValue('11')
+  expect(writes).toEqual([])
+})

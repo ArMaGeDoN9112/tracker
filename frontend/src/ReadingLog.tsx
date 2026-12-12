@@ -56,6 +56,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const bookSearchInput = useRef<HTMLInputElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
+  const cancelledEdit = useRef<string | null>(null)
   const locked = saving || pending !== null
   // Navigation can change the shared selection while a hidden journal write is pending.
   const { selected: sharedDay, today, onSelect, onToday } = trackingDate
@@ -216,6 +217,13 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
     }
   }
 
+  function focusCancelledEdit(button: HTMLButtonElement | null, entryId: string) {
+    if (button && cancelledEdit.current === entryId) {
+      cancelledEdit.current = null
+      button.focus()
+    }
+  }
+
   function focusDeletionControl(button: HTMLButtonElement | null, entryId: string, control: DeletionFocus['control']) {
     const target = deletionFocus.current
     if (button && target?.entryId === entryId && target.control === control) {
@@ -329,7 +337,11 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
                 <input id="reading-edit-pages" required inputMode="numeric" maxLength={10} value={edit.pages}
                   disabled={locked} onChange={event => setEdit({ ...edit, pages: event.target.value })} />
                 <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
-                <button type="button" disabled={locked} onClick={() => { setEdit(null); setError('') }}>Отмена</button>
+                <button type="button" disabled={locked} onClick={() => {
+                  cancelledEdit.current = entry.id
+                  setEdit(null)
+                  setError('')
+                }}>Отмена</button>
               </form>
               : deletion?.id === entry.id
                 ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения">
@@ -344,7 +356,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
                   })}>Да, удалить запись чтения</button>
                 </div>
                 : <div className="habit-mark-actions">
-                  <button type="button" disabled={locked}
+                  <button type="button" disabled={locked} ref={button => focusCancelledEdit(button, entry.id)}
                     aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
                     onClick={() => {
                       setDeletion(null); setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('')
