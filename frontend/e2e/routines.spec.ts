@@ -2191,3 +2191,69 @@ test('distinguishes empty routine history, a load failure, and a completion with
   expect(writes).toEqual(['POST','POST'])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
+
+test('marks the selected day while routine history is unavailable and retries only the history read', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'История недоступна при отметке')
+  const earlier='1977-08-31'
+  const day='1977-09-01'
+  const start='1977-08-26'
+  const create='/api/activity/routine-completions'
+  expect((await page.request.post(create,{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:earlier,minutes:19,
+  }})).ok()).toBe(true)
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const toggle=card.getByText('История выполнений',{exact:true})
+  const history=card.getByRole('group',{name:'История выполнений',exact:true})
+  const alert=history.getByRole('alert')
+  const range=history.getByText('Период по Москве:',{exact:false}).locator('time')
+  const recent=history.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const empty=history.getByText('За этот период выполнений нет.',{exact:true})
+  const path=`/api/activity/routines/${id}/completions`
+  const reads:string[][]=[]
+  const writes:{method:string;path:string;data:unknown}[]=[]
+  let available=false
+  await page.route(url=>url.pathname===path,async route=>{
+    const url=new URL(route.request().url())
+    reads.push([route.request().method(),url.searchParams.get('end')??'',url.searchParams.get('days')??''])
+    if (!available) return route.fulfill({status:503})
+    await route.continue()
+  })
+  page.on('request',req=>{
+    const url=new URL(req.url())
+    if (url.pathname.startsWith('/api/activity/')&&!['GET','HEAD'].includes(req.method())) {
+      writes.push({method:req.method(),path:url.pathname,data:req.postDataJSON()})
+    }
+  })
+  await toggle.press('Enter')
+  await expect(alert).toHaveText('Не удалось загрузить историю выполнений.')
+  await expect(range).toHaveText(['26.08.1977','01.09.1977'])
+  await expect(empty).toHaveCount(0)
+  const readsBeforeMark=reads.length
+  await card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true}).click()
+  await expect(card.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  await expect.poll(()=>reads.length).toBeGreaterThan(readsBeforeMark)
+  await expect(alert).toHaveText('Не удалось загрузить историю выполнений.')
+  await expect(recent).toHaveCount(0)
+  await expect(empty).toHaveCount(0)
+  await expect(range).toHaveText(['26.08.1977','01.09.1977'])
+  const readsBeforeRetry=reads.length
+  available=true
+  await history.getByRole('button',{name:'Повторить загрузку истории',exact:true}).press('Enter')
+  await expect(toggle).toBeFocused()
+  await expect(alert).toHaveCount(0)
+  await expect(recent.locator('time')).toHaveText(['01.09.1977','31.08.1977'])
+  await expect(recent.getByText('19 мин',{exact:false})).toBeVisible()
+  await expect(range).toHaveText(['26.08.1977','01.09.1977'])
+  await expect(date).toHaveValue(day)
+  expect(reads).toHaveLength(readsBeforeRetry+1)
+  expect(reads.every(r=>r.join('/')===`GET/${day}/7`)).toBe(true)
+  expect(writes).toEqual([{method:'POST',path:create,data:expect.objectContaining({routine_id:id,day})}])
+  const stored=await (await page.request.get(`${path}?end=${day}&days=7`)).json()
+  expect(stored).toMatchObject({start,end:day,routine_id:id})
+  expect(stored.completions.map((row:{day:string})=>row.day)).toEqual([day,earlier])
+})
