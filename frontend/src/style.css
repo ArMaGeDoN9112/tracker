@@ -538,6 +538,11 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .settings-grid>section { padding:28px; }
 .settings-grid h3 { margin:8px 0 20px; font-size:1.25rem; }
 .settings-grid p { font-size:.875rem; color:var(--muted); }
+.front-build code { user-select:all; }
+.front-build button,.front-build input { min-height:44px; }
+.front-build [role="status"]:empty { margin:0; }
+.front-build label { display:grid; }
+.front-build input { min-width:0; width:100%; }
 .settings-grid .download { justify-content:space-between; width:fit-content; min-width:220px; text-decoration:none; font-size:.875rem; margin-top:24px; }
 .backup-content { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:32px; }
 .backup-facts { margin:0; grid-template-columns:1fr; }

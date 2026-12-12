@@ -6,6 +6,7 @@ import { Books } from './Books'
 import { Habits } from './Habits'
 import { Nutrition } from './Nutrition'
 import { BackupStatus, useBackupStatus } from './BackupStatus'
+import { FrontBuild } from './FrontBuild'
 import { privateFetch, setAccess } from './access'
 import { localMinute } from './time'
 import type { TrackingDate } from './trackingDate'
@@ -244,11 +245,7 @@ function App() {
         {exportBusy && <p role="status">Проверяем вход перед скачиванием…</p>}
         {exportError && <p role="alert" className="error">{exportError}</p>}
         </section>
-        <section aria-labelledby="front-build-title">
-          <span className="eyebrow">TRACKER</span>
-          <h3 id="front-build-title">Версия интерфейса</h3>
-          <p>Сборка: {frontBuildSha ? <code>{frontBuildSha}</code> : 'неизвестна'}</p>
-        </section>
+        <FrontBuild sha={frontBuildSha} />
         <BackupStatus {...backup} />
         </div>
       </section>}

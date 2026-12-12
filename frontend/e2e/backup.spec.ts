@@ -100,4 +100,5 @@ test('settings show an unknown UI build during development, including after relo
   await expect(build).toContainText('Сборка: неизвестна')
   await page.reload()
   await expect(build).toContainText('Сборка: неизвестна')
+  await expect(build.getByRole('button', { name: 'Скопировать SHA сборки' })).toHaveCount(0)
 })
