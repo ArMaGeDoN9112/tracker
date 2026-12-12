@@ -1763,3 +1763,50 @@ test('jumps to a completed day across a month boundary only after a pending mark
   expect(snapshot.completion).toMatchObject({id:priorId,minutes:17})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('opens the exercise catalog without changing the selected day or routine draft', async ({page},info) => {
+  const {entries}=await seedRoutineOrder(page,info.project.name,'Переход к каталогу')
+  const date=page.getByLabel('День по Москве:')
+  await expect(date).toBeVisible()
+  await date.fill('2005-05-04')
+  const routines=page.getByRole('region',{name:'Комплексы упражнений'})
+  await routines.getByRole('button',{name:'Создать комплекс',exact:true}).click()
+  const draft=routines.getByRole('form',{name:'Новый комплекс'})
+  const name=draft.getByLabel('Название комплекса')
+  const select=draft.getByLabel('Упражнение из каталога')
+  await name.fill('Черновик для каталога')
+  await select.selectOption(entries[0].id)
+  await draft.getByRole('button',{name:'Добавить в комплекс',exact:true}).click()
+  const plan=draft.getByLabel(/План 1/)
+  await plan.fill('37')
+  await select.selectOption(entries[1].id)
+
+  const writes:string[]=[]
+  page.on('request',req=>{
+    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET','HEAD'].includes(req.method())) writes.push(req.method())
+  })
+  const jump=routines.getByRole('button',{name:'К каталогу упражнений',exact:true})
+  const heading=page.getByRole('heading',{name:'Каталог упражнений',exact:true})
+  await jump.scrollIntoViewIfNeeded()
+  if (info.project.name==='phone')   await expect(heading).not.toBeInViewport()
+  if (info.project.name==='phone') {
+    expect((await jump.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await jump.tap()
+  } else {
+    await jump.press('Enter')
+  }
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport()
+  if (info.project.name==='desktop') {
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('searchbox',{name:'Поиск упражнений по названию'})).toBeFocused()
+  }
+  await expect(date).toHaveValue('2005-05-04')
+  await expect(draft).toBeVisible()
+  await expect(name).toHaveValue('Черновик для каталога')
+  await expect(plan).toHaveValue('37')
+  await expect(select).toHaveValue(entries[1].id)
+  await expect(draft.getByRole('listitem')).toContainText(entries[0].name)
+  expect(writes).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

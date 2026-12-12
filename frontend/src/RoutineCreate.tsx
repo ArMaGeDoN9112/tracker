@@ -67,9 +67,10 @@ function invalidPlan(count: string) {
   return count !== '' && (!/^\d+$/.test(count) || +count < 1 || +count > maxPlan)
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation }: {
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
+  onOpenExerciseCatalog: () => void
   onCompletionChanged: (refreshHabits: boolean) => void
   day: string
   refreshVersion: number
@@ -244,6 +245,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         if (!open) { setSaved(false); setOpen(true) }
         else if (!busy.current && !pending) close()
       }}>Создать комплекс</button>
+    <button type="button" className="secondary" onClick={onOpenExerciseCatalog}>К каталогу упражнений</button>
     {saved && <p role="status">Комплекс сохранён.</p>}
     {editSaved && <p role="status">{editSaved}</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>

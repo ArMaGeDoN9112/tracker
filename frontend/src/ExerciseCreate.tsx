@@ -203,6 +203,10 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
       </>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
+      onOpenExerciseCatalog={() => {
+        heading.current?.focus({ preventScroll: true })
+        heading.current?.scrollIntoView({ block: 'center' })
+      }}
       day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} />
   </>
 }
