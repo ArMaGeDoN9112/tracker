@@ -2257,3 +2257,69 @@ test('marks the selected day while routine history is unavailable and retries on
   expect(stored).toMatchObject({start,end:day,routine_id:id})
   expect(stored.completions.map((row:{day:string})=>row.day)).toEqual([day,earlier])
 })
+
+test('keeps keyboard focus on the same saved snapshot without opening a neighboring routine', async ({page},info) => {
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Фокус истории')
+  const longName='ДлинноеНазвание'.repeat(7)
+  const otherName=`Второй комплекс • фокус ${info.project.name}`
+  const renamed=await page.request.put(`/api/activity/exercises/${entries[0].id}/name`,{headers,data:{
+    operation_id:crypto.randomUUID(),expected_revision:1,name:longName,
+  }})
+  expect(renamed.ok()).toBe(true)
+  const other=await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:otherName,items:[items[1]],
+  }})
+  expect(other.ok()).toBe(true)
+  const otherId=(await other.json()).result_id
+  const [day,prior,label]=info.project.name==='phone'
+    ? ['1995-09-10','1995-09-09','09.09.1995']
+    : ['1995-08-10','1995-08-09','09.08.1995']
+  for (const [routineId,minutes] of [[id,7],[otherId,13]] as const) {
+    expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:routineId,day:prior,minutes,
+    }})).ok()).toBe(true)
+  }
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if (path.startsWith('/api/activity/') && req.method()!=='GET') writes.push(path)
+  })
+  const saved=page.getByRole('list',{name:'Сохранённые комплексы',exact:true})
+  const card=saved.locator('details').filter({has:page.getByText(name,{exact:true})})
+  const otherCard=saved.locator('details').filter({has:page.getByText(otherName,{exact:true})})
+  await card.locator(':scope > summary').press('Enter')
+  await otherCard.locator(':scope > summary').press('Enter')
+  for (const row of [card,otherCard]) await row.getByText('История выполнений',{exact:true}).press('Enter')
+  const history=card.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const otherHistory=otherCard.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const toggle=history.locator('summary').filter({hasText:label})
+  const otherToggle=otherHistory.locator('summary').filter({hasText:label})
+  const snapshot=history.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+  const otherSnapshot=otherHistory.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+  const jump=history.getByRole('button',{name:`Открыть день ${label}`,exact:true})
+  await expect(toggle).toContainText('7 мин')
+  await expect(otherToggle).toContainText('13 мин')
+  await jump.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(toggle).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(snapshot.getByText(longName,{exact:true})).toHaveCount(2)
+  await expect(otherSnapshot).toHaveCount(0)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(snapshot).toHaveCount(0)
+  await expect(toggle).toBeFocused()
+  await expect(otherSnapshot).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(jump).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(toggle).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(snapshot.getByText('· Время · План: 30 сек',{exact:true})).toBeVisible()
+  await expect(otherSnapshot).toHaveCount(0)
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
+})
