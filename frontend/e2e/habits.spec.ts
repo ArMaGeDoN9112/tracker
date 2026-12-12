@@ -1187,3 +1187,55 @@ test('filters only the summary by normalized name and keeps separate totals for 
   expect(traffic).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('keeps each quantity unit visible in its add and correction labels on a narrow screen', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  await openHabits(page)
+  const longUnit='условнаяединицаизмерения'.repeat(2).slice(0,40)
+  const tags=[[`Привычка с длинной единицей ${randomUUID().slice(0,8)}`,longUnit],
+    [`Привычка с короткой единицей ${randomUUID().slice(0,8)}`,'км']] as const
+  const list=page.getByRole('list',{name:'Список привычек на день'})
+  const card=(name:string)=>list.getByRole('listitem').filter({has:page.getByText(name,{exact:true})})
+  for (const [name,unit] of tags) {
+    await page.getByLabel('Название',{exact:true}).fill(name)
+    await page.getByLabel('Как отслеживать').selectOption('quantity')
+    await page.getByLabel('Единица измерения').fill(unit)
+    await page.getByRole('button',{name:'Добавить привычку',exact:true}).click()
+    await expect(card(name).getByText(`Количество · ${unit}`,{exact:true})).toBeVisible()
+  }
+  const [first,second]=tags.map(([name])=>card(name))
+  const add=async(row:typeof first,unit:string,value:string,total:string)=>{
+    const label=`Количество (${unit})`
+    await expect(row.locator('label').filter({hasText:label})).toBeVisible()
+    const field=row.getByLabel(label,{exact:true})
+    await expect(field).toHaveAttribute('inputmode','decimal')
+    await field.fill(value)
+    await row.getByRole('button',{name:'Записать количество',exact:true}).click()
+    await expect(row.getByRole('status')).toHaveText(`За день: ${total} ${unit}`)
+  }
+  await expect(first.getByLabel('Количество (км)',{exact:true})).toHaveCount(0)
+  await expect(second.getByLabel(`Количество (${longUnit})`,{exact:true})).toHaveCount(0)
+  await add(first,longUnit,'1,25','1,25')
+  await add(second,'км','3,5','3,50')
+  await add(first,longUnit,'0,75','2,00')
+  await first.getByText('Записи за день (2)',{exact:true}).press('Enter')
+  await first.getByRole('button',{name:`Исправить запись: 0,75 ${longUnit}`,exact:true}).press('Enter')
+  const label=`Исправленное количество (${longUnit})`
+  const visibleLabel=first.locator('label').filter({hasText:label})
+  const correction=first.getByLabel(label,{exact:true})
+  await expect(visibleLabel).toBeVisible()
+  expect(await visibleLabel.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await expect(correction).toHaveValue('0,75')
+  await correction.fill('1,10')
+  await first.getByRole('button',{name:'Сохранить исправление',exact:true}).press('Enter')
+  await expect(first.getByRole('status')).toHaveText(`За день: 2,35 ${longUnit}`)
+  await expect(first.getByText('Записи за день (2)',{exact:true})).toBeVisible()
+  await page.reload()
+  await expect(first.getByRole('status')).toHaveText(`За день: 2,35 ${longUnit}`)
+  await expect(second.getByRole('status')).toHaveText('За день: 3,50 км')
+  for (const [name,unit] of tags) {
+    await expect(card(name).getByText(`Количество · ${unit}`,{exact:true})).toBeVisible()
+    await expect(card(name).getByLabel(`Количество (${unit})`,{exact:true})).toBeVisible()
+  }
+})
