@@ -67,6 +67,9 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   const current = result?.key === key ? result : null
   const query = habitNameSearchKey(search)
   const matches = (item: HabitSummaryItem) => !query || habitNameSearchKey(item.name).includes(query)
+  const filteredCount = query && current?.state === 'ready'
+    ? { matches: current.data.habits.filter(matches).length, total: current.data.habits.length }
+    : null
   const monthly = days === 30
   const grid = monthly ? calendarGrid : weeklyGrid
   const setGrid = monthly ? setCalendarGrid : setWeeklyGrid
@@ -100,6 +103,12 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
               searchField.current?.focus()
             }}>Очистить поиск в сводке</button>}
           </div>
+          <div className="muted" role="status">
+            {filteredCount && <>
+              <p>Совпадений: {filteredCount.matches.toLocaleString('ru-RU')} из {filteredCount.total.toLocaleString('ru-RU')}.</p>
+              {filteredCount.matches === 0 && filteredCount.total > 0 && <p>В сводке нет привычок с таким названием.</p>}
+            </>}
+          </div>
         </div>
         {!current && <p role="status">Загружаем сводку…</p>}
         {current?.state === 'error' && <>
@@ -117,8 +126,6 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           {grid && current.data.habits.length > 0 && <p className="muted habit-summary-range">
             ✓ Выполнено · × Не выполнено · ○ Нет записи · — День не учитывается
           </p>}
-          {query && current.data.habits.length > 0 && !current.data.habits.some(matches) &&
-            <p className="muted" role="status">В сводке нет привычок с таким названием.</p>}
           {current.data.habits.length === 0
             ? <p className="muted">В этот период привычек ещё не было.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">

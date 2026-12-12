@@ -1485,3 +1485,76 @@ test('keeps the selected habit summary when opening and closing the archive', as
   expect(reads).toEqual(expectedReads)
   expect(writes).toEqual([])
 })
+
+test('counts distinct habit cards for the loaded period and hides stale counts', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const end = '1991-04-30'
+  await date.fill(end)
+
+  const sameName = 'Чтение у окна'
+  const card = (id: string, name: string) => ({
+    habit_id: id, name, kind: 'check', done: 1, not_done: 0, no_record: 0, days: [{ day: end, status: 'done' }],
+  })
+  const first = card('summary-first-check', sameName)
+  const second = card('summary-second-check', sameName)
+  const unrelated = card('summary-other-check', 'Рисование')
+  let failMonth = true
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const reads: string[] = []
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/habits') && !['GET', 'HEAD'].includes(request.method())) writes.push(path)
+  })
+  await page.route(/\/api\/habits\/summary\?/, async route => {
+    const q = new URL(route.request().url()).searchParams
+    const days = q.get('days')
+    reads.push(`${days}/${q.get('end')}`)
+    if (days === '30' && failMonth) {
+      failMonth = false
+      await gate
+      return route.fulfill({ status: 503, json: {} })
+    }
+    const items = days === '7' ? [first, second, unrelated] : [first, second]
+    await route.fulfill({ json: { start: days === '7' ? '1991-04-24' : '1991-04-01', end, habits: items } })
+  })
+
+  const summary = page.getByRole('region', { name: 'Сводка привычек', exact: true })
+  const search = summary.getByRole('searchbox', { name: 'Поиск по названию в сводке', exact: true })
+  const count = summary.getByText(/^Совпадений:/)
+  const rows = summary.getByRole('list', { name: 'Итоги по привычкам' }).getByRole('listitem')
+  const month = summary.getByRole('button', { name: '30 дней', exact: true })
+  try {
+    await summary.getByRole('button', { name: 'Сводка привычек', exact: true }).click()
+    await expect(rows).toHaveCount(3)
+    await expect(count).toHaveCount(0)
+    await search.fill(`  ${sameName.toUpperCase()}  `)
+    await expect(count).toHaveText('Совпадений: 2 из 3.')
+    await expect(rows).toHaveCount(2)
+    await month.click()
+    await expect(summary.getByText('Загружаем сводку…', { exact: true })).toBeVisible()
+    await expect(count).toHaveCount(0)
+  } finally { release() }
+  await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить сводку.')
+  await expect(count).toHaveCount(0)
+  await summary.getByRole('button', { name: 'Повторить загрузку сводки', exact: true }).click()
+  await expect(count).toHaveText('Совпадений: 2 из 2.')
+  await search.fill('нет совпадений')
+  await expect(count).toHaveText('Совпадений: 0 из 2.')
+  await expect(summary.getByText('В сводке нет привычок с таким названием.', { exact: true })).toBeVisible()
+  await search.fill('  ')
+  await expect(count).toHaveCount(0)
+  await expect(rows).toHaveCount(2)
+  await search.fill(sameName)
+  await summary.getByRole('button', { name: 'Очистить поиск в сводке', exact: true }).press('Enter')
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(count).toHaveCount(0)
+  await expect(month).toHaveAttribute('aria-pressed', 'true')
+  await expect(date).toHaveValue(end)
+  expect(reads).toEqual([`7/${end}`, `30/${end}`, `30/${end}`])
+  expect(writes).toEqual([])
+})
