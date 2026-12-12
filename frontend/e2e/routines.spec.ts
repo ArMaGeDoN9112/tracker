@@ -2022,6 +2022,65 @@ test('counts matching routines separately from an unmatched draft left visible',
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
+test('updates active routine search only after a confirmed rename and restores search focus', async ({page},info) => {
+  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const {name,id,items}=await seedRoutineOrder(page,info.project.name,'Янтарный горизонт')
+  const newName=`Лазурный горизонт ${info.project.name}`
+  const day='1972-06-13'
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const region=page.getByRole('region',{name:'Комплексы упражнений'})
+  const search=region.getByRole('searchbox',{name:'Поиск комплексов по названию'})
+  const list=region.getByRole('list',{name:'Сохранённые комплексы',exact:true})
+  const count=region.getByText(/^Совпадений:/)
+  await expect(list.getByText(name,{exact:true})).toBeVisible()
+  const total=(await list.locator(':scope > li:not([hidden])').count()).toLocaleString('ru-RU')
+  await search.fill(name)
+  await expect(count).toHaveText(`Совпадений: 1 из ${total}.`)
+  const title=list.getByText(name,{exact:true})
+  await title.click()
+  await list.getByRole('button',{name:'Переименовать комплекс',exact:true}).press('Enter')
+  const form=list.getByRole('form',{name:'Переименование комплекса'})
+  await form.getByLabel('Новое название комплекса').fill(newName)
+
+  const path=`/api/activity/routines/${id}/name`
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const currentPath=new URL(req.url()).pathname
+    if (currentPath.startsWith('/api/activity/') && !['GET','HEAD'].includes(req.method())) {
+      writes.push(`${req.method()} ${currentPath}`)
+    }
+  })
+  let release=()=>{}
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  let saved=false
+  await page.route(`**${path}`,async route=>{
+    const response=await route.fetch()
+    saved=response.ok()
+    await gate
+    await route.fulfill({response})
+  })
+
+  try {
+    await form.getByRole('button',{name:'Сохранить название комплекса',exact:true}).press('Enter')
+    await expect.poll(()=>saved).toBe(true)
+    await expect(title).toBeVisible()
+    await expect(count).toHaveText(`Совпадений: 1 из ${total}.`)
+    await expect(date).toHaveValue(day)
+  } finally { release() }
+  await expect(count).toHaveText(`Совпадений: 0 из ${total}.`)
+  await expect(title).toBeHidden()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue(name)
+  await search.fill(`  ${newName.toUpperCase()}  `)
+  await expect(count).toHaveText(`Совпадений: 1 из ${total}.`)
+  await expect(list.getByText(newName,{exact:true})).toBeVisible()
+  await expect(date).toHaveValue(day)
+  const rows=await (await page.request.get('/api/activity/routines')).json()
+  expect(rows.find((row:{id:string})=>row.id===id)).toMatchObject({name:newName,items,revision:2})
+  expect(writes).toEqual([`PUT ${path}`])
+})
+
 test('distinguishes empty routine history, a load failure, and a completion without minutes', async ({page},info) => {
   if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
   const {name,id}=await seedRoutineOrder(page,info.project.name,'Пустая история комплекса')
