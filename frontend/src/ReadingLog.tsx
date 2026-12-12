@@ -289,12 +289,17 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         <input id="reading-pages" ref={pagesInput} required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
       </fieldset>
-      <button type="submit" className="primary-action" disabled={saving || (pending !== null && !pendingAdd) || (!pendingAdd && day.state !== 'ready')}>
+      <button type="submit" className="primary-action" aria-describedby={pendingAdd && error ? 'reading-write-error' : undefined}
+        disabled={saving || (pending !== null && !pendingAdd) || (!pendingAdd && day.state !== 'ready')}>
         {saving ? 'Сохраняем…' : pendingAdd ? 'Повторить запись страниц' : 'Записать страницы'}
       </button>
     </form>}
     {message && <p role="status">{message}</p>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p id="reading-write-error" className="error" role="alert">
+      {error}{pendingAdd && <> День записи по Москве: <time dateTime={pendingAdd.day}>
+        {pendingAdd.day.split('-').reverse().join('.')}
+      </time>.</>}
+    </p>}
     {pending && pending.kind !== 'add' && <button type="button" disabled={saving} onClick={() => void send(pending)}>
       {pending.kind === 'delete' ? 'Повторить удаление записи' : 'Повторить исправление страниц'}
     </button>}
