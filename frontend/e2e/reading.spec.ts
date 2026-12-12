@@ -1451,3 +1451,58 @@ test('offers first book only after empty catalogue loads and focuses the preserv
     releaseCatalogue()
   }
 })
+
+test('labels both reading summary dates as included when switching period by keyboard', async ({ page }, testInfo) => {
+  await openBooks(page)
+  const book = await newBook(page)
+  const year = testInfo.project.name === 'phone' ? 1974 : 1973
+  const end = `${year}-01-07`
+  const start30 = `${year - 1}-12-09`
+  const start7 = `${year}-01-01`
+  const journalDay = page.getByLabel('День чтения по Москве', { exact: true })
+  for (const [day, amount] of [
+    [`${year - 1}-12-08`, 17], [start30, 3], [start7, 5], [end, 7], [`${year}-01-08`, 23],
+  ] as const) {
+    await journalDay.fill(day)
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(String(amount))
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const day = page.getByLabel('День по Москве:', { exact: true })
+  await day.fill(end)
+  const reading = page.getByRole('region', { name: 'Чтение', exact: true })
+  await expect(reading.getByText('Выполнено · 7 стр.', { exact: true })).toBeVisible()
+  const queries: string[] = []
+  const writes: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/reading/summary') queries.push(url.search)
+    if (url.pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(url.pathname)
+  })
+
+  const summary = reading.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const toggle = summary.getByRole('button', { name: 'Сводка чтения', exact: true })
+  await toggle.focus()
+  await page.keyboard.press('Enter')
+  const range = summary.getByText(/Период по Москве:.*обе даты включены/)
+  await expect(range).toBeVisible()
+  await expect(range.locator('time[datetime]').first()).toHaveAttribute('datetime', start7)
+  await expect(range.locator('time[datetime]').last()).toHaveAttribute('datetime', end)
+  await expect(summary.getByText('Всего: 12 стр.', { exact: true })).toBeVisible()
+
+  const period30 = summary.getByRole('button', { name: '30 дней', exact: true })
+  await period30.focus()
+  await page.keyboard.press('Space')
+  await expect(period30).toBeFocused()
+  await expect(period30).toHaveAttribute('aria-pressed', 'true')
+  await expect(range).toBeVisible()
+  await expect(range.locator('time[datetime]').first()).toHaveAttribute('datetime', start30)
+  await expect(range.locator('time[datetime]').last()).toHaveAttribute('datetime', end)
+  await expect(summary.getByText('Всего: 15 стр.', { exact: true })).toBeVisible()
+  await expect(day).toHaveValue(end)
+  expect(queries).toEqual([`?days=7&end=${end}`, `?days=30&end=${end}`])
+  expect(writes).toEqual([])
+})

@@ -147,6 +147,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
           <p className="muted habit-summary-range">
             Период по Москве: <time dateTime={current.data.start}>{formatDate(current.data.start)}</time>
             {' – '}<time dateTime={current.data.end}>{formatDate(current.data.end)}</time>
+            {' · обе даты включены'}
           </p>
           <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
           <div className="habit-summary-counts">
