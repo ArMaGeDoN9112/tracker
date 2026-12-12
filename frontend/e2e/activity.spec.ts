@@ -366,7 +366,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
     expect(response.ok()).toBe(true)
     return (await response.json()).result_id as string
   }
-  await seed(name,'time')
+  const nameId=await seed(name,'time')
   const otherId=await seed(other,'repetitions')
   await page.reload()
   await date.fill('2008-07-26')
@@ -374,6 +374,8 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   const search=catalog.getByRole('searchbox',{name:'Поиск упражнений по названию'})
   const rows=catalog.getByRole('list',{name:'Сохранённые упражнения'}).getByRole('listitem')
   await expect(search).toBeVisible()
+  const clear=catalog.getByRole('button',{name:'Очистить поиск упражнений',exact:true})
+  await expect(clear).toHaveCount(0)
   const requests:string[]=[]
   await page.route(/\/api\/activity\/(exercises|routines)(?:[/?].*)?$/,route=>{
     requests.push(route.request().method())
@@ -387,15 +389,42 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await routines.getByRole('button',{name:'Создать комплекс',exact:true}).click()
   const compose=routines.getByRole('form',{name:'Новый комплекс'})
   const picker=compose.getByLabel('Упражнение из каталога')
+  const draftTitle=compose.getByLabel('Название комплекса')
+  await draftTitle.fill('Черновик без сохранения')
   await picker.selectOption(otherId)
   await expect(picker.locator('option:checked')).toContainText(other)
+  await compose.getByRole('button',{name:'Добавить в комплекс',exact:true}).click()
+  const draftRows=compose.getByRole('list',{name:'Состав нового комплекса'}).getByRole('listitem')
+  const plan=draftRows.first().getByRole('textbox')
+  await plan.fill('12')
+  await picker.selectOption(nameId)
+
+  async function checkReset() {
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect(clear).toHaveCount(0)
+    await expect(rows.filter({hasText:other})).toBeVisible()
+    await expect(rows.filter({hasText:name})).toBeVisible()
+    await expect(picker).toHaveValue(nameId)
+    await expect(draftTitle).toHaveValue('Черновик без сохранения')
+    await expect(draftRows).toHaveCount(1)
+    await expect(draftRows.first()).toContainText(other)
+    await expect(plan).toHaveValue('12')
+    await expect(date).toHaveValue('2008-07-26')
+  }
+
   await search.fill('неттакогосовпадения')
   await expect(catalog.getByRole('status')).toHaveText('Упражнения не найдены.')
-  await expect(picker).toHaveValue(otherId)
-  await catalog.getByRole('button',{name:'Очистить поиск упражнений'}).click()
-  await expect(search).toBeFocused()
-  await expect(search).toHaveValue('')
+  await search.press('Tab')
+  await expect(clear).toBeFocused()
+  await page.keyboard.press('Enter')
+  await checkReset()
+
+  await search.fill('   ')
+  await expect(rows.filter({hasText:name})).toBeVisible()
   await expect(rows.filter({hasText:other})).toBeVisible()
+  await clear.click()
+  await checkReset()
   expect(requests).toEqual([])
   await compose.getByRole('button',{name:'Отменить создание комплекса'}).click()
 
