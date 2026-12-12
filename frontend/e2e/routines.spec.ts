@@ -1485,6 +1485,100 @@ test('shares the activity range and ignores late replies for the previous range'
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
+test('ignores a late routine summary after changing the Moscow day while walks fail', async ({page},info) => {
+  const {id,headers}=await seedRoutineOrder(page,info.project.name,'Дни сводки активности')
+  const [first,second]=info.project.name==='desktop'
+    ? ['1996-02-29','1996-04-30']
+    : ['1992-02-29','1992-04-30']
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(first)
+  for (const [day,minutes] of [[first,19],[second,42]] as const) {
+    expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,minutes,
+    }})).ok()).toBe(true)
+  }
+  expect((await page.request.put('/api/activity/walk',{headers,data:{
+    operation_id:crypto.randomUUID(),day:first,walked:true,expected_revision:0,
+  }})).ok()).toBe(true)
+
+  const summary=page.getByRole('region',{name:'Сводка активности',exact:true})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+  const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  const toggle=summary.getByRole('button',{name:'Сводка активности',exact:true})
+  const month=summary.getByRole('button',{name:'30 дней',exact:true})
+  const total=(minutes:number)=>routines.getByText(`Записано: ${minutes} мин (для 1 из 1 выполнений)`,{exact:true})
+  const routineReads:string[]=[]
+  const walkReads:string[]=[]
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const {pathname}=new URL(req.url())
+    if (pathname.startsWith('/api/') && !['GET','HEAD'].includes(req.method())) writes.push(pathname)
+  })
+  let walkAvailable=false
+  let delayed: {day:string; gate:Promise<void>; fetched:boolean; finished:boolean} | undefined
+  await page.route(/\/api\/activity\/(walk|routine-completions)\/summary\?/,async route=>{
+    const url=new URL(route.request().url())
+    const end=url.searchParams.get('end') ?? ''
+    const days=url.searchParams.get('days')
+    expect(route.request().method()).toBe('GET')
+    if (url.pathname.endsWith('/walk/summary')) {
+      walkReads.push(`${end}/${days}`)
+      return walkAvailable ? route.continue() : route.fulfill({status:503})
+    }
+
+    routineReads.push(`${end}/${days}`)
+    const pending=delayed
+    if (!pending || end!==pending.day || days!=='30' || pending.fetched) return route.continue()
+    const result=await route.fetch()
+    expect(result.ok()).toBe(true)
+    pending.fetched=true
+    await pending.gate
+    try { await route.fulfill({response:result}) } catch { /* The old request may already be aborted. */ }
+    finally { pending.finished=true }
+  })
+
+  async function checkLate(from:string,to:string,oldMinutes:number,newMinutes:number,start:string,end:string,begin:()=>Promise<void>) {
+    let release!: () => void
+    const held={day:from,gate:new Promise<void>(resolve=>{release=resolve}),fetched:false,finished:false}
+    delayed=held
+    try {
+      await begin()
+      await expect.poll(()=>held.fetched).toBe(true)
+      await expect(routines.getByRole('status')).toHaveText('Загружаем сводку комплексов…')
+      await date.fill(to)
+      await expect(total(newMinutes)).toBeVisible()
+      await expect(walks.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
+    } finally { release() }
+    await expect.poll(()=>held.finished).toBe(true)
+    delayed=undefined
+    await expect(total(newMinutes)).toBeVisible()
+    await expect(total(oldMinutes)).toHaveCount(0)
+    await expect(date).toHaveValue(to)
+    await expect(summary.locator('time')).toHaveText([start,end])
+    await expect(month).toHaveAttribute('aria-pressed','true')
+    await expect(walks.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
+  }
+
+  await toggle.click()
+  await expect(total(19)).toBeVisible()
+  await checkLate(first,second,19,42,`01.04.${second.slice(0,4)}`,`30.04.${second.slice(0,4)}`,()=>month.click())
+  await date.fill(first)
+  await expect(total(19)).toBeVisible()
+  const febStart=info.project.name==='desktop' ? '31.01.1996' : '31.01.1992'
+  await checkLate(second,first,42,19,febStart,`29.02.${first.slice(0,4)}`,()=>date.fill(second))
+
+  expect(routineReads).toEqual([`${first}/7`,`${first}/30`,`${second}/30`,`${first}/30`,`${second}/30`,`${first}/30`])
+  expect(walkReads).toEqual(routineReads)
+  walkAvailable=true
+  await walks.getByRole('button',{name:'Повторить загрузку сводки прогулок'}).click()
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
+  await expect(total(19)).toBeVisible()
+  expect(walkReads.slice(routineReads.length)).toEqual([`${first}/30`])
+  expect(routineReads).toHaveLength(6)
+  expect(writes).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
+
 test('jumps from yesterday to routines without changing the day or its marks', async ({page},info) => {
   const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Быстрый переход')
   if (info.project.name==='phone') await page.setViewportSize({width:320,height:680})
