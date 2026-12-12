@@ -54,6 +54,8 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const busy = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const bookSearchInput = useRef<HTMLInputElement>(null)
+  const entryFilterSelect = useRef<HTMLSelectElement>(null)
+  const entryDetailsSummary = useRef<HTMLElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
   const cancelledEdit = useRef<string | null>(null)
@@ -238,7 +240,9 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const entries = day.state === 'ready' ? day.data.entries : []
   const visibleEntries = entries.filter(entry => !entryBookFilter || entry.book_id === entryBookFilter).reverse()
   const entryBooks = [...new Set(entries.map(entry => entry.book_id))]
+  const hasMultipleEntryBooks = entryBooks.length > 1
   if (entryBookFilter && !entryBooks.includes(entryBookFilter)) entryBooks.push(entryBookFilter)
+  const entryFilterLocked = locked || edit !== null || deletion !== null
   const pendingAdd = pending?.kind === 'add' ? pending.body : null
   const showBookSearch = (books?.length ?? 0) > 1
   const bookQuery = showBookSearch ? bookSearchKey(bookSearch) : ''
@@ -317,16 +321,24 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         {day.data.totals.map(total => <li key={total.book_id}>{label(total.book_id)}: {format(total.pages)} стр.</li>)}
       </ul>}
       {day.data.entries.length > 0 && <details>
-        <summary>Отдельные записи ({day.data.entries.length})</summary>
+        <summary ref={entryDetailsSummary}>Отдельные записи ({day.data.entries.length})</summary>
         {entryBooks.length > 1 && <>
           <label htmlFor="reading-entry-book-filter">Фильтр записей по книге</label>
-          <select id="reading-entry-book-filter" value={entryBookFilter} disabled={locked || edit !== null || deletion !== null}
+          <select id="reading-entry-book-filter" ref={entryFilterSelect} value={entryBookFilter} disabled={entryFilterLocked}
             onChange={event => setEntryBookFilter(event.currentTarget.value)}>
             <option value="">Все книги</option>
             {entryBooks.map(id => <option key={id} value={id}>{label(id)}</option>)}
           </select>
         </>}
-        <p className="muted" role="status">Показано записей: {format(visibleEntries.length)} из {format(entries.length)}.</p>
+        <div className="habit-mark-actions reading-entry-filter-actions">
+          <p className="muted" role="status">Показано записей: {format(visibleEntries.length)} из {format(entries.length)}.</p>
+          {entryBookFilter && <button type="button" className="secondary" disabled={entryFilterLocked} onClick={() => {
+            // The select can disappear after clearing a book with no remaining entries.
+            const target = hasMultipleEntryBooks ? entryFilterSelect.current : entryDetailsSummary.current
+            target?.focus()
+            setEntryBookFilter('')
+          }}>Сбросить фильтр записей</button>}
+        </div>
         {visibleEntries.length === 0 && <p role="status">За этот день нет записей по выбранной книге.</p>}
         <ul aria-label="Записи чтения">{visibleEntries.map(entry =>
           <li key={entry.id}>
