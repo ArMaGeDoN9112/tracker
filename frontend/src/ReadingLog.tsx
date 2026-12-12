@@ -278,7 +278,10 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         bookSearchInput.current?.focus()
       }}>Очистить поиск книги для записи</button>}
       <div role="status" className="muted">
-        {bookQuery && bookMatches?.length === 0 && 'По этому запросу книг для записи не найдено.'}
+        {bookQuery && bookMatches && books && <p>
+          Найдено книг: {format(bookMatches.length)} из {format(books.length)}.
+          {bookMatches.length === 0 && ' По этому запросу книг для записи не найдено.'}
+        </p>}
       </div>
     </div>}
     {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
