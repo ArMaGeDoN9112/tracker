@@ -21,7 +21,11 @@ type HabitKindFilter = 'all' | HabitKind
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
 type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string; revision?: number }
 type HabitCreate = HabitDraft & { operation_id: string }
-type HabitList = { state: 'loading' } | { state: 'error' } | { state: 'ready'; habits: Habit[] }
+type HabitList = { state: 'loading' | 'error'; hasKnownHabits: boolean } | { state: 'ready'; habits: Habit[] }
+
+function hasKnownHabits(list: HabitList) {
+  return list.state === 'ready' ? list.habits.length > 0 : list.hasKnownHabits
+}
 
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
@@ -29,7 +33,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   trackingDate: TrackingDate
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
-  const [list, setList] = useState<HabitList>({ state: 'loading' })
+  const [list, setList] = useState<HabitList>({ state: 'loading', hasKnownHabits: false })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [metadataResult, setMetadataResult] = useState<'saved' | 'conflict' | 'missing' | null>(null)
   const [search, setSearch] = useState('')
@@ -144,7 +148,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         const habits: Habit[] = await response.json()
         if (!controller.signal.aborted) setList({ state: 'ready', habits })
       } catch {
-        if (!controller.signal.aborted) setList({ state: 'error' })
+        if (!controller.signal.aborted) setList(previous => ({ state: 'error', hasKnownHabits: hasKnownHabits(previous) }))
       }
     }
     void read()
@@ -152,7 +156,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   }, [version])
 
   function refresh() {
-    setList({ state: 'loading' })
+    setList(previous => ({ state: 'loading', hasKnownHabits: hasKnownHabits(previous) }))
     setVersion(current => current + 1)
   }
 
@@ -244,9 +248,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           setRoutineSummaryVersion(current => current + 1)
           if (refreshHabits) refreshMarks()
         }} />
-      {hasHabits && selectedDay && <HabitSummary day={selectedDay}
+      {hasKnownHabits(list) && selectedDay && <HabitSummary day={selectedDay}
         version={`${version}/${markGeneration}/${quantity.version}/${lifecycle.generation}`}
-        dayLocked={dayLocked || !today} openDay={day => {
+        dayLocked={dayLocked || !today || list.state !== 'ready'} openDay={day => {
           if (!openDay(day)) return false
           if (day === selectedDay) dayField.current?.focus()
           else summaryFocusDay.current = day

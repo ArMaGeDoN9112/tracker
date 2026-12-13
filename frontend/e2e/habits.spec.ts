@@ -848,7 +848,7 @@ test('cancels card changes and retries a saved edit without changing quantity hi
   await expect(card(renamed).getByText('Описание после редактирования', { exact: true })).toBeVisible()
 })
 
-test('keeps separate period totals when a quantity habit is renamed to an existing name', async ({ page }, info) => {
+test('keeps the summary open with separate period totals after renaming to an existing name', async ({ page }, info) => {
   if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
   await openHabits(page)
   const target = await addQuantityHabit(page)
@@ -871,19 +871,36 @@ test('keeps separate period totals when a quantity habit is renamed to an existi
   await month.click()
   await expect(row(original).getByText('За период: 3,30 страниц', { exact: true })).toBeVisible()
   await expect(row(shared).getByText('За период: 9,00 страниц', { exact: true })).toBeVisible()
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек', exact: true })
+  const search = summary.getByRole('searchbox', { name: 'Поиск по названию в сводке', exact: true })
+  await search.fill('Чтение')
 
   const writes: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname
     if (path.startsWith('/api/habits') && request.method() !== 'GET') writes.push(`${request.method()} ${path}`)
   })
-  await target.getByRole('button', { name: `Изменить карточку: ${original}`, exact: true }).click()
-  const editor = page.getByRole('form', { name: 'Редактирование карточки привычки' })
-  await editor.getByLabel('Название привычки', { exact: true }).fill(shared)
-  await editor.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
-  await expect(page.getByText('Карточка привычки сохранена.', { exact: true })).toBeVisible()
-  const toggle = summary.getByRole('button', { name: 'Сводка привычек', exact: true })
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route(/\/api\/habits(?:$|\/summary\?)/, async route => {
+    if (route.request().method() === 'GET') await gate
+    await route.continue()
+  })
+  try {
+    await target.getByRole('button', { name: `Изменить карточку: ${original}`, exact: true }).click()
+    const editor = page.getByRole('form', { name: 'Редактирование карточки привычки' })
+    await editor.getByLabel('Название привычки', { exact: true }).fill(shared)
+    await editor.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
+    await expect(page.getByText('Карточка привычки сохранена.', { exact: true })).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(month).toHaveAttribute('aria-pressed', 'true')
+    await expect(search).toHaveValue('Чтение')
+    await expect(summary.getByText('Загружаем сводку…', { exact: true })).toBeVisible()
+    await expect(list).toHaveCount(0)
+    await expect(date).toHaveValue(selected)
+  } finally { release() }
+  await expect(row(shared)).toHaveCount(2)
+  await expect(row(original)).toHaveCount(0)
   for (const [period, button] of [[7, summary.getByRole('button', { name: '7 дней', exact: true })], [30, month]] as const) {
     await button.click()
     await expect(button).toHaveAttribute('aria-pressed', 'true')
