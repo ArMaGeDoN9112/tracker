@@ -156,6 +156,54 @@ test('filters only reading day details and keeps the entry draft and totals', as
   expect(writes).toBe(1)
 })
 
+test('jumps from the daily total to existing reading entries without losing the filter or draft', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const day = info.project.name === 'phone' ? '1991-04-15' : '1991-04-14'
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  const journal = page.getByRole('region', { name: 'Записать чтение' })
+  const jump = journal.getByRole('button', { name: 'К отдельным записям', exact: true })
+  await date.fill(day)
+  await expect(journal.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  await expect(jump).toHaveCount(0)
+  for (const [label, amount, total] of [[first, '5', 5], [second, '7', 12]] as const) {
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(amount)
+    await save(page).click()
+    await expect(journal.getByText(`За день: ${total} стр.`, { exact: true })).toBeVisible()
+  }
+  const details = journal.locator('.reading-totals details')
+  const summary = details.locator(':scope > summary')
+  const filter = details.getByLabel('Фильтр записей по книге', { exact: true })
+  const readsAndWrites: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/reading')) readsAndWrites.push(request.method())
+  })
+  const openEntries = async () => {
+    if (info.project.name === 'phone') await jump.tap()
+    else await jump.press('Enter')
+    await expect(summary).toBeFocused()
+    await expect(details).toHaveAttribute('open', '')
+  }
+  await expect(details).not.toHaveAttribute('open', '')
+  await pages(page).fill('18')
+  await openEntries()
+  await filter.selectOption({ label: first })
+  await summary.press('Space')
+  await expect(details).not.toHaveAttribute('open', '')
+  await openEntries()
+  await expect(filter.locator('option:checked')).toHaveText(first)
+  await expect(details.getByText('Показано записей: 1 из 2.', { exact: true })).toBeVisible()
+  await expect(bookPicker(page).locator('option:checked')).toHaveText(second)
+  await expect(pages(page)).toHaveValue('18')
+  await expect(date).toHaveValue(day)
+  await expect(journal.getByText('За день: 12 стр.', { exact: true })).toBeVisible()
+  expect(readsAndWrites).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('counts visible reading records, including after deleting the last matching record', async ({ page }, testInfo) => {
   if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
   await openBooks(page)

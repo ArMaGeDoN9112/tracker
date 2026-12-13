@@ -55,6 +55,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   const heading = useRef<HTMLHeadingElement>(null)
   const bookSearchInput = useRef<HTMLInputElement>(null)
   const entryFilterSelect = useRef<HTMLSelectElement>(null)
+  const entryDetails = useRef<HTMLDetailsElement>(null)
   const entryDetailsSummary = useRef<HTMLElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
@@ -320,10 +321,17 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
     </button>}
     {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
       <p aria-live="polite">{day.data.entries.length ? `За день: ${format(day.data.total_pages)} стр.` : 'За этот день записей чтения нет.'}</p>
+      {entries.length > 0 && <button type="button" className="secondary" aria-controls="reading-entry-details"
+        onClick={() => {
+          const details = entryDetails.current
+          if (!details) return
+          details.open = true
+          entryDetailsSummary.current?.focus()
+        }}>К отдельным записям</button>}
       {day.data.totals.length > 0 && <ul aria-label="Страницы по книгам">
         {day.data.totals.map(total => <li key={total.book_id}>{label(total.book_id)}: {format(total.pages)} стр.</li>)}
       </ul>}
-      {day.data.entries.length > 0 && <details>
+      {entries.length > 0 && <details id="reading-entry-details" ref={entryDetails}>
         <summary ref={entryDetailsSummary}>Отдельные записи ({day.data.entries.length})</summary>
         {entryBooks.length > 1 && <>
           <label htmlFor="reading-entry-book-filter">Фильтр записей по книге</label>
