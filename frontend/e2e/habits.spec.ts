@@ -848,6 +848,55 @@ test('cancels card changes and retries a saved edit without changing quantity hi
   await expect(card(renamed).getByText('Описание после редактирования', { exact: true })).toBeVisible()
 })
 
+test('keeps separate period totals when a quantity habit is renamed to an existing name', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const target = await addQuantityHabit(page)
+  const original = await target.locator('strong').innerText()
+  const other = await addQuantityHabit(page)
+  const shared = await other.locator('strong').innerText()
+  for (const [card, value, total] of [[target, '1,10', '1,10'], [target, '2,20', '3,30'], [other, '9', '9,00']] as const) {
+    await card.getByLabel('Количество (страниц)', { exact: true }).fill(value)
+    await card.getByRole('button', { name: 'Записать количество', exact: true }).click()
+    await expect(card.getByRole('status')).toHaveText(`За день: ${total} страниц`)
+  }
+
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const list = summary.getByRole('list', { name: 'Итоги по привычкам' })
+  const row = (name: string) => list.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const selected = await date.inputValue()
+  await summary.getByRole('button', { name: 'Сводка привычек', exact: true }).click()
+  const month = summary.getByRole('button', { name: '30 дней', exact: true })
+  await month.click()
+  await expect(row(original).getByText('За период: 3,30 страниц', { exact: true })).toBeVisible()
+  await expect(row(shared).getByText('За период: 9,00 страниц', { exact: true })).toBeVisible()
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/habits') && request.method() !== 'GET') writes.push(`${request.method()} ${path}`)
+  })
+  await target.getByRole('button', { name: `Изменить карточку: ${original}`, exact: true }).click()
+  const editor = page.getByRole('form', { name: 'Редактирование карточки привычки' })
+  await editor.getByLabel('Название привычки', { exact: true }).fill(shared)
+  await editor.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
+  await expect(page.getByText('Карточка привычки сохранена.', { exact: true })).toBeVisible()
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек', exact: true })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  for (const [period, button] of [[7, summary.getByRole('button', { name: '7 дней', exact: true })], [30, month]] as const) {
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await expect(row(shared), `Две независимые привычки за ${period} дней`).toHaveCount(2)
+    await expect(row(original)).toHaveCount(0)
+    for (const total of ['3,30', '9,00']) {
+      await expect(row(shared).getByText(`За период: ${total} страниц`, { exact: true })).toBeVisible()
+    }
+  }
+  await expect(date).toHaveValue(selected)
+  expect(writes).toEqual([expect.stringMatching(/^PUT \/api\/habits\/[^/]+\/metadata$/)])
+})
+
 test('loads a newer habit card on conflict without overwriting and can then edit it', async ({ page }) => {
   await openHabits(page)
   const original = await (await addCheck(page)).locator('strong').innerText()

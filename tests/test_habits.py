@@ -415,6 +415,64 @@ def test_habit_metadata_edit_preserves_history_and_replays(diary, kind):
     ]
 
 
+def test_renaming_quantity_habit_keeps_summary_and_same_named_habit_separate(marked_habit):
+    client, _, clock = marked_habit
+    base = "/api/habits"
+    original, shared = "Читать утром", "Читать"
+    first_day, second_day = "2026-10-19", "2026-10-20"
+
+    def create(name):
+        response = client.post(base, json={
+            "operation_id": str(uuid4()), "name": name, "kind": "quantity", "unit": "страниц",
+        })
+        assert response.status_code == 200, response.text
+        return response.json()["result_id"]
+
+    def add(habit_id, day, amount):
+        response = client.post(f"{base}/{habit_id}/quantities", json={
+            "operation_id": str(uuid4()), "day": day, "amount": amount,
+        })
+        assert response.status_code == 200, response.text
+
+    def summary(days):
+        response = client.get(f"{base}/summary", params={"days": days, "end": second_day})
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert len(result["habits"]) == 3
+        return result
+
+    target, other = create(original), create(shared)
+    add(target, first_day, "1.10")
+    clock[0] += 1000  # Cross midnight in Moscow.
+    add(target, second_day, "2.20")
+    add(other, second_day, "9")
+    days = (first_day, second_day)
+    history = [client.get(f"{base}/quantities", params={"day": day}).json() for day in days]
+    before = {period: summary(period) for period in (7, 30)}
+    for result in before.values():
+        rows = {row["habit_id"]: row for row in result["habits"]}
+        assert rows[target]["name"] == original
+        assert rows[target]["quantity_totals"] == [{"unit": "страниц", "amount": "3.30"}]
+        assert rows[other]["name"] == shared
+        assert rows[other]["quantity_totals"] == [{"unit": "страниц", "amount": "9.00"}]
+
+    edit = client.put(f"{base}/{target}/metadata", json={
+        "operation_id": str(uuid4()), "expected_revision": 1, "name": shared, "description": "",
+    })
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["result_id"] == target
+    assert [client.get(f"{base}/quantities", params={"day": day}).json() for day in days] == history
+    for period, result in before.items():
+        expected = [row | {"name": shared} if row["habit_id"] == target else row for row in result["habits"]]
+        actual = summary(period)
+        assert {key: value for key, value in actual.items() if key != "habits"} == {
+            key: value for key, value in result.items() if key != "habits"
+        }
+        assert {row["habit_id"]: row for row in actual["habits"]} == {
+            row["habit_id"]: row for row in expected
+        }
+
+
 def test_existing_habit_gets_first_revision_on_migration(tmp_path):
     from pathlib import Path
 
