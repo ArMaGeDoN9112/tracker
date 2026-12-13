@@ -613,3 +613,73 @@ test('searches journal books by title and author without changing the catalog or
   expect(writes).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('keeps pages with the exact book when selecting a namesake by author with the keyboard', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto('/?section=books')
+  await login(page)
+
+  const marker = randomUUID().slice(0, 8)
+  const name = `Северный путь ${marker}`
+  const authors = [`Лев ${marker}`, `Ирина ${marker}`]
+  const labels = authors.map(author => `${name} · ${author}`)
+  const view = catalog(page)
+  const search = view.getByRole('searchbox')
+  const rows = view.getByRole('list', { name: 'Список книг' }).getByRole('listitem')
+  const card = (author: string) => rows.filter({ has: page.getByText(author, { exact: true }) })
+  const journal = page.getByRole('region', { name: 'Записать чтение' })
+  const picker = journal.getByLabel('Книга', { exact: true })
+  const date = journal.getByLabel('День чтения по Москве')
+  const pages = journal.getByLabel('Прочитано страниц')
+  const save = journal.getByRole('button', { name: 'Записать страницы', exact: true })
+  const totals = journal.getByRole('list', { name: 'Страницы по книгам' })
+  const day = info.project.name === 'phone' ? '1973-01-19' : '1973-01-18'
+
+  for (const author of authors) {
+    await title(page).fill(name)
+    await page.getByLabel('Автор', { exact: true }).fill(author)
+    await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+    await expect(card(author)).toBeVisible()
+  }
+  await date.fill(day)
+  for (const [index, amount] of [7, 12].entries()) {
+    await picker.selectOption({ label: labels[index] })
+    await pages.fill(String(amount))
+    await save.click()
+    await expect(totals.getByText(`${labels[index]}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+  const writes: unknown[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reading' && request.method() === 'POST') {
+      writes.push(request.postDataJSON())
+    }
+  })
+
+  await search.fill(marker)
+  await expect(rows).toHaveCount(2)
+  await expect(card(authors[0]).getByText(/^Записано: 7 стр\./)).toBeVisible()
+  await expect(card(authors[1]).getByText(/^Записано: 12 стр\./)).toBeVisible()
+  await picker.selectOption({ label: labels[0] })
+  await pages.fill('3')
+  await search.fill(authors[1].toUpperCase())
+  await expect(rows).toHaveCount(1)
+  await expect(card(authors[0])).toHaveCount(0)
+  await expect(card(authors[1]).getByText(/^Записано: 12 стр\./)).toBeVisible()
+  const action = card(authors[1]).getByRole('button', { name: `К записи чтения: ${labels[1]}`, exact: true })
+  await action.focus()
+  await expect(action).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(picker.locator('option:checked')).toHaveText(labels[1])
+  await expect(pages).toBeFocused()
+  await expect(pages).toHaveValue('3')
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
+
+  const secondId = await picker.inputValue()
+  await save.click()
+  await expect(totals.getByText(`${labels[1]}: 15 стр.`, { exact: true })).toBeVisible()
+  await expect(totals.getByText(`${labels[0]}: 7 стр.`, { exact: true })).toBeVisible()
+  await expect(card(authors[1]).getByText(/^Записано: 15 стр\./)).toBeVisible()
+  expect(writes).toEqual([expect.objectContaining({ book_id: secondId, day, pages: 3 })])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
