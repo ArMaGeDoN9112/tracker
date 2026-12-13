@@ -95,6 +95,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const archived = states?.habits.filter(entry => entry.status === 'archived').length ?? 0
   const archiveOpen = showArchived && archived > 0
   const query = habitNameSearchKey(search)
+  const searchScope = archiveOpen ? 'Поиск включает архивные привычки.'
+    : archived > 0 && query ? 'Архив закрыт и не участвует в поиске.' : null
   const filtersLocked = editingId !== null || quantity.saving || quantity.pending !== null
     || quantity.edit !== null || quantity.deletion !== null
   const nonArchived = list.state === 'ready'
@@ -272,9 +274,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       {hasHabits && (nonArchived.length > 0 || archiveOpen || search || kindFilter !== 'all') && <div>
         <label htmlFor="habit-search">Поиск привычки по названию</label>
         <input id="habit-search" ref={searchField} type="search" autoComplete="off" value={search}
-          aria-describedby={archiveOpen ? 'habit-search-scope' : undefined}
+          aria-describedby={searchScope ? 'habit-search-scope' : undefined}
           disabled={filtersLocked} onChange={event => setSearch(event.currentTarget.value)} />
-        {archiveOpen && <p className="muted" id="habit-search-scope">Поиск включает архивные привычки.</p>}
+        {searchScope && <p className="muted" id="habit-search-scope">{searchScope}</p>}
         {search && <button type="button" disabled={filtersLocked} onClick={() => {
           setSearch('')
           searchField.current?.focus()
