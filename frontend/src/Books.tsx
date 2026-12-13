@@ -7,7 +7,7 @@ import { useBookReadingStats } from './useBookReadingStats'
 import { bookSearchKey, bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
 
 type BookStatusFilter = BookStatus | 'all'
-type BookSort = 'catalog' | 'recent'
+type BookSort = 'catalog' | 'recent' | 'title'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
 type Book = BookDetails & { id: string; created_at: string; revision: number }
 type BookRequest = BookDetails & { operation_id: string }
@@ -16,6 +16,8 @@ type EditTarget = { bookId: string; expected_revision: number }
 type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookDetailsDraft))
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
+
+const titleCollator = new Intl.Collator('ru', { sensitivity: 'accent' })
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
@@ -79,7 +81,13 @@ export function Books({ active, csrfToken, trackingDate }: {
     const b = byBook?.get(second.id)?.last_read_day ?? ''
     return a === b ? 0 : a > b ? -1 : 1
   }
-  const visibleBooks = sort === 'recent' && byBook ? matchingBooks?.sort(compareReadingDate) : matchingBooks
+  let visibleBooks = matchingBooks
+  if (sort === 'title') {
+    // The filtered array is separate from the catalogue used by the journal; stable ties retain catalogue order.
+    visibleBooks = matchingBooks?.sort((first, second) => titleCollator.compare(first.title, second.title))
+  } else if (sort === 'recent' && byBook) {
+    visibleBooks = matchingBooks?.sort(compareReadingDate)
+  }
   const journalBooks = books && byBook ? [...books].sort(compareReadingDate) : books
   const [mostRecent, secondMostRecent] = journalBooks ?? []
   const lastReadDay = mostRecent ? byBook?.get(mostRecent.id)?.last_read_day : undefined
@@ -308,9 +316,13 @@ export function Books({ active, csrfToken, trackingDate }: {
           }}>Сбросить фильтры</button>}
           <label htmlFor="book-sort">Порядок книг</label>
           <select id="book-sort" value={sort} disabled={editDraft !== null}
-            onChange={event => setSort(event.currentTarget.value === 'recent' ? 'recent' : 'catalog')}>
+            onChange={event => {
+              const value = event.currentTarget.value
+              setSort(value === 'recent' || value === 'title' ? value : 'catalog')
+            }}>
             <option value="catalog">Как в каталоге</option>
             <option value="recent">Недавно читали</option>
+            <option value="title">По названию</option>
           </select>
           {sort === 'recent' && !byBook && <p className="muted">Пока показан порядок каталога без статистики чтения.</p>}
         </div>}

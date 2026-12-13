@@ -1812,3 +1812,89 @@ test('filters displayed reading days without changing totals or writing records'
   await expect(rows).toHaveCount(30)
   expect(writes).toEqual([])
 })
+
+test('sorts filtered catalogue titles in Cyrillic even without reading stats', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 700 })
+  const statsUrl = '**/api/reading/book-stats'
+  await page.route(statsUrl, route => route.fulfill({ status: 503, json: {} }))
+  await openBooks(page)
+  const suffix = randomUUID().slice(0, 8)
+  const late = `Якорь ${suffix}`
+  const equal = `Ель ${suffix}`
+  const early = `блокнот ${suffix}`
+  const excluded = `Альбом ${suffix}`
+  const form = page.getByRole('region', { name: 'Новая книга' })
+  const catalog = page.getByRole('region', { name: 'Мои книги' })
+  const list = catalog.getByRole('list', { name: 'Список книг' })
+  for (const [title, author, status] of [
+    [late, 'Тестовый автор', 'want_to_read'],
+    [equal, 'Первый автор', 'want_to_read'],
+    [early, 'Тестовый автор', 'want_to_read'],
+    [equal, 'Второй автор', 'want_to_read'],
+    [excluded, 'Тестовый автор', 'finished'],
+  ]) {
+    await form.getByLabel('Название', { exact: true }).fill(title)
+    await form.getByLabel('Автор', { exact: true }).fill(author)
+    await form.getByLabel('Статус', { exact: true }).selectOption(status)
+    await form.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+    await expect(list.getByRole('button', { name: `К записи чтения: ${title} · ${author}`, exact: true })).toBeVisible()
+  }
+  await expect(catalog.getByText('Не удалось загрузить статистику книг.', { exact: true })).toBeVisible()
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  const selectedDay = info.project.name === 'phone' ? '1984-08-15' : '1984-11-15'
+  await date.fill(selectedDay)
+  const journal = bookPicker(page)
+  const [bookId] = await journal.selectOption({ label: `${late} · Тестовый автор` })
+  await pages(page).fill('18')
+  const journalOptions = async () => journal.locator('option').allTextContents()
+  const originalJournal = await journalOptions()
+  const search = catalog.getByLabel('Поиск по названию или автору', { exact: true })
+  const status = catalog.getByLabel('Фильтр по статусу', { exact: true })
+  const order = catalog.getByLabel('Порядок книг', { exact: true })
+  const cards = list.getByRole('listitem')
+  const titles = cards.locator('strong')
+  const cardAuthors = (title: string) => cards.filter({
+    has: page.getByText(title, { exact: true }),
+  }).locator(':scope > span:first-of-type')
+  const writes: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(pathname)
+  })
+
+  await search.fill(suffix)
+  await status.selectOption('want_to_read')
+  await expect(cards).toHaveCount(4)
+  const originalTitles = await titles.allTextContents()
+  const originalTie = await cardAuthors(equal).allTextContents()
+  expect(originalTie).toEqual(expect.arrayContaining(['Первый автор', 'Второй автор']))
+  await order.selectOption({ label: 'По названию' })
+  await expect(titles).toHaveText([early, equal, equal, late])
+  await expect(cardAuthors(equal)).toHaveText(originalTie)
+  await expect(search).toHaveValue(suffix)
+  await expect(status).toHaveValue('want_to_read')
+  await expect(catalog.getByText('Пока показан порядок каталога без статистики чтения.', { exact: true })).toHaveCount(0)
+  expect(await journalOptions()).toEqual(originalJournal)
+  await expect(journal).toHaveValue(bookId)
+  await expect(pages(page)).toHaveValue('18')
+  await expect(date).toHaveValue(selectedDay)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await order.selectOption('recent')
+  await expect(titles).toHaveText(originalTitles)
+  await expect(catalog.getByText('Пока показан порядок каталога без статистики чтения.', { exact: true })).toBeVisible()
+  await order.selectOption('title')
+  await page.unroute(statsUrl)
+  await catalog.getByRole('button', { name: 'Повторить загрузку статистики', exact: true }).click()
+  await expect(catalog.getByText('Нет записей чтения', { exact: true })).toHaveCount(4)
+  await expect(titles).toHaveText([early, equal, equal, late])
+  await expect(cardAuthors(equal)).toHaveText(originalTie)
+  const recoveredJournal = await journalOptions()
+  await order.selectOption('catalog')
+  await expect(titles).toHaveText(originalTitles)
+  expect(await journalOptions()).toEqual(recoveredJournal)
+  await expect(journal).toHaveValue(bookId)
+  await expect(date).toHaveValue(selectedDay)
+  await expect(pages(page)).toHaveValue('18')
+  expect(writes).toEqual([])
+})
