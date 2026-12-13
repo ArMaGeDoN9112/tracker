@@ -1709,3 +1709,106 @@ test('reopens the same filtered book with the keyboard without resetting the rea
   expect(reads).toEqual(before)
   expect(writes).toEqual([])
 })
+
+test('filters displayed reading days without changing totals or writing records', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name === 'phone'
+  if (phone) await page.setViewportSize({ width: 320, height: 700 })
+  const month = phone ? '10' : '04'
+  const firstDay = phone ? '1985-09-26' : '1985-03-27'
+  const firstLabel = phone ? '26.09.1985' : '27.03.1985'
+  const end = `1985-${month}-25`
+  const skip = `1985-${month}-23`
+  const emptyEnd = phone ? '1985-12-30' : '1985-06-30'
+
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const readingDate = page.getByLabel('День чтения по Москве', { exact: true })
+  for (const [date, book, count] of [[firstDay, first, '11'], [end, second, '5']]) {
+    await readingDate.fill(date)
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(count)
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${count} стр.`, { exact: true })).toBeVisible()
+  }
+
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const day = page.getByLabel('День по Москве:', { exact: true })
+  const card = page.getByRole('region', { name: 'Чтение', exact: true })
+  await day.fill(skip)
+  await card.getByRole('button', { name: 'Не читал', exact: true }).click()
+  await expect(card.getByRole('status')).toHaveText('Не выполнено')
+  await day.fill(end)
+  await expect(card.getByRole('status')).toHaveText('Выполнено · 5 стр.')
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(pathname)
+  })
+  const summary = card.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const list = summary.getByRole('list', { name: 'Дни чтения', exact: true })
+  const rows = list.getByRole('listitem')
+  const toggle = summary.getByRole('button', { name: 'Только дни с чтением', exact: true })
+  const details = summary.getByText('Чтение по дням', { exact: true })
+  const missingDay = summary.getByRole('button', { name: `Открыть день чтения 24.${month}.1985`, exact: true })
+  const emptyHint = summary.getByText('В этом периоде нет дней с чтением.', { exact: true })
+  const total = summary.getByRole('status')
+  const range = summary.locator('.habit-summary-range time')
+
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await details.click()
+  await expect(rows).toHaveCount(7)
+  await expect(list.getByText('Пропуск', { exact: true })).toHaveCount(1)
+  await expect(list.getByText('Нет записи', { exact: true })).toHaveCount(5)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  if (phone) await toggle.tap()
+  else await toggle.press('Space')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveCount(1)
+  await expect(list.getByText('5 стр.', { exact: true })).toBeVisible()
+  await expect(missingDay).toHaveCount(0)
+  await expect(total).toHaveText('Всего: 5 стр.')
+  await expect(range).toHaveText([`19.${month}.1985`, `25.${month}.1985`])
+  await expect(day).toHaveValue(end)
+
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(total).toHaveText('Всего: 16 стр.')
+  await details.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveCount(2)
+  await expect(list.getByRole('button', { name: `Открыть день чтения ${firstLabel}`, exact: true })).toBeVisible()
+  await expect(range).toHaveText([firstLabel, `25.${month}.1985`])
+  await expect(summary.getByText('Дни с чтением: 2', { exact: true })).toBeVisible()
+  await expect(summary.getByText('Пропуски: 1', { exact: true })).toBeVisible()
+  await expect(summary.getByText('Дни без записи: 27', { exact: true })).toBeVisible()
+
+  await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+  const books = summary.getByLabel('Фильтр итогов по книге')
+  const [bookId] = await books.selectOption({ label: second })
+  const bookRows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  await expect(bookRows).toHaveText([`${second}: 5 стр.`])
+  await toggle.click()
+  await expect(rows).toHaveCount(30)
+  await expect(books).toHaveValue(bookId)
+  await expect(bookRows).toHaveText([`${second}: 5 стр.`])
+  await expect(total).toHaveText('Всего: 16 стр.')
+  await expect(day).toHaveValue(end)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await missingDay.click()
+  await expect(day).toHaveValue(`1985-${month}-24`)
+  await expect(card.getByRole('status')).toHaveText('Нет записи')
+  await day.fill(emptyEnd)
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await expect(total).toHaveText('Всего: 0 стр.')
+  await details.click()
+  await toggle.click()
+  await expect(emptyHint).toBeVisible()
+  await expect(list).toHaveCount(0)
+  await toggle.click()
+  await expect(emptyHint).toHaveCount(0)
+  await expect(rows).toHaveCount(30)
+  expect(writes).toEqual([])
+})

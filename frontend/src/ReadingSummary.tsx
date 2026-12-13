@@ -101,11 +101,15 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
 }) {
   const [open, setOpen] = useState(false)
   const [showBooks, setShowBooks] = useState(false)
+  const [onlyReadingDays, setOnlyReadingDays] = useState(false)
+  const daysId = useId()
   const [duration, setDuration] = useState(7)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const key = `${version}/${duration}/${attempt}`
   const current = result?.key === key ? result : null
+  const summaryDays = current?.data?.days ?? []
+  const visibleDays = onlyReadingDays ? summaryDays.filter(entry => entry.status === 'done') : summaryDays
 
   useEffect(() => {
     if (!open) return
@@ -164,15 +168,24 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
           </>}
           <details>
             <summary>Чтение по дням</summary>
-            <ul className="habit-summary-days" aria-label="Дни чтения">
-              {current.data.days.map(entry => <li key={entry.day} data-state={entry.status}>
-                <button type="button" disabled={dayLocked} aria-label={`Открыть день чтения ${formatDate(entry.day)}`}
-                  onClick={() => { if (openDay(entry.day)) setOpen(false) }}>
-                  <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
-                </button>
-                <span>{entry.status === 'done' ? `${pages(entry.pages)} стр.` : entry.status === 'not_done' ? 'Пропуск' : 'Нет записи'}</span>
-              </li>)}
-            </ul>
+            <div className="habit-mark-actions">
+              <button type="button" aria-pressed={onlyReadingDays} aria-controls={daysId}
+                onClick={() => setOnlyReadingDays(value => !value)}>Только дни с чтением</button>
+            </div>
+            <div id={daysId}>
+              <div aria-live="polite">
+                {onlyReadingDays && visibleDays.length === 0 && <p className="muted">В этом периоде нет дней с чтением.</p>}
+              </div>
+              {visibleDays.length > 0 && <ul className="habit-summary-days" aria-label="Дни чтения">
+                {visibleDays.map(entry => <li key={entry.day} data-state={entry.status}>
+                  <button type="button" disabled={dayLocked} aria-label={`Открыть день чтения ${formatDate(entry.day)}`}
+                    onClick={() => { if (openDay(entry.day)) setOpen(false) }}>
+                    <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
+                  </button>
+                  <span>{entry.status === 'done' ? `${pages(entry.pages)} стр.` : entry.status === 'not_done' ? 'Пропуск' : 'Нет записи'}</span>
+                </li>)}
+              </ul>}
+            </div>
           </details>
         </>}
       </>}
