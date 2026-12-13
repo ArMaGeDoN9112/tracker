@@ -1643,3 +1643,68 @@ test('returns focus to the same reading entry after cancelling a page correction
   await expect(field).toHaveValue('11')
   expect(writes).toEqual([])
 })
+
+test('reopens the same filtered book with the keyboard without resetting the reading summary', async ({page},info) => {
+  await page.setViewportSize({width:320,height:720})
+  await openBooks(page)
+  const day=info.project.name==='phone'?'1991-10-24':'1991-04-24'
+  const first=await newBook(page)
+  const second=await newBook(page)
+  await page.getByLabel('День чтения по Москве',{exact:true}).fill(day)
+  for (const [label,count] of [[first,6],[second,11]] as const) {
+    await bookPicker(page).selectOption({label})
+    await pages(page).fill(String(count))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${count} стр.`,{exact:true})).toBeVisible()
+  }
+
+  const writes:string[]=[]
+  const reads:string[]=[]
+  page.on('request',req=>{
+    const url=new URL(req.url())
+    if (url.pathname.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(req.method())) writes.push(url.pathname)
+    if (url.pathname==='/api/reading/summary') reads.push(url.search)
+  })
+  await page.getByRole('link',{name:'Привычки',exact:true}).click()
+  const date=page.getByLabel('День по Москве:',{exact:true})
+  const summary=page.getByRole('region',{name:'Сводка чтения',exact:true})
+  await summary.getByRole('button',{name:'Сводка чтения',exact:true}).press('Enter')
+  const period=summary.getByRole('button',{name:'30 дней',exact:true})
+  const response=page.waitForResponse(res=>{
+    const url=new URL(res.url())
+    return url.pathname==='/api/reading/summary'&&url.searchParams.get('days')==='30'&&url.searchParams.get('end')===day
+  })
+  await period.press('Enter')
+  expect((await response).ok()).toBe(true)
+  await summary.getByRole('button',{name:'Итоги по книгам',exact:true}).press('Enter')
+  const rows=summary.getByRole('list',{name:'Страницы по книгам за период',exact:true}).getByRole('listitem')
+  await expect(rows).toHaveText([`${second}: 11 стр.`,`${first}: 6 стр.`])
+  const filter=summary.getByLabel('Фильтр итогов по книге')
+  await filter.selectOption({label:first})
+  const selected=await filter.inputValue()
+  expect(selected).not.toBe('')
+  const book=summary.getByRole('button',{name:`Карточка книги: ${first}`,exact:true})
+  const preview=summary.getByText('Страниц в книге',{exact:true})
+  const range=summary.getByText(/^Период по Москве:/).locator('time')
+  const labels=info.project.name==='phone'?['25.09.1991','24.10.1991']:['26.03.1991','24.04.1991']
+  const before=[...reads]
+  await filter.focus()
+  await page.keyboard.press('Tab')
+  await expect(book).toBeFocused()
+  for (const [key,expanded] of [['Enter',true],['Space',false],['Enter',true]] as const) {
+    await page.keyboard.press(key)
+    await expect(book).toHaveAttribute('aria-expanded',String(expanded))
+    await expect(book).toBeFocused()
+    if (expanded) await expect(preview).toBeVisible()
+    else await expect(preview).toHaveCount(0)
+    await expect(rows).toHaveCount(1)
+    await expect(summary.getByRole('button',{name:`Карточка книги: ${second}`,exact:true})).toHaveCount(0)
+    await expect(filter).toHaveValue(selected)
+    await expect(period).toHaveAttribute('aria-pressed','true')
+    await expect(range).toHaveText(labels)
+    await expect(summary.getByText('Всего: 17 стр.',{exact:true})).toBeVisible()
+    await expect(date).toHaveValue(day)
+  }
+  expect(reads).toEqual(before)
+  expect(writes).toEqual([])
+})
