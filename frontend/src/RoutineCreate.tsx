@@ -143,6 +143,15 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       : current)
   }
 
+  function openDraft() {
+    if (open) {
+      nameInput.current?.focus()
+      return
+    }
+    setSaved(false)
+    setOpen(true)
+  }
+
   function close() {
     setOpen(false)
     setName('')
@@ -243,7 +252,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     <h4 id={routineCatalogHeadingId} ref={heading} tabIndex={-1}>Комплексы упражнений</h4>
     <button ref={trigger} type="button" className="secondary" aria-expanded={open} aria-controls="routine-create"
       disabled={editing !== null} onClick={() => {
-        if (!open) { setSaved(false); setOpen(true) }
+        if (!open) openDraft()
         else if (!busy.current && !pending) close()
       }}>Создать комплекс</button>
     <button type="button" className="secondary" onClick={onOpenExerciseCatalog}>К каталогу упражнений</button>
@@ -292,7 +301,11 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         setReload(current => current + 1)
       }}>Повторить загрузку комплексов</button>
     </>}
-    {state.state === 'ready' && (state.rows.length === 0 ? <p>Комплексов пока нет.</p>
+    {state.state === 'ready' && (state.rows.length === 0 ? <>
+      <p>Комплексов пока нет.</p>
+      <button type="button" className="secondary" aria-controls="routine-create"
+        disabled={locked || editing !== null} onClick={openDraft}>К форме комплекса</button>
+    </>
       : <>
         <label className="routine-search" htmlFor="routine-catalog-search">Поиск комплексов по названию</label>
         <input id="routine-catalog-search" type="search" ref={search} value={query} autoComplete="off"
