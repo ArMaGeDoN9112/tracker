@@ -1647,7 +1647,8 @@ test('returns focus to the same reading entry after cancelling a page correction
 test('reopens the same filtered book with the keyboard without resetting the reading summary', async ({page},info) => {
   await page.setViewportSize({width:320,height:720})
   await openBooks(page)
-  const day=info.project.name==='phone'?'1991-10-24':'1991-04-24'
+  // Both projects share one seeded database; reserve two nonoverlapping 30-day windows.
+  const day=info.project.name==='phone'?'1988-10-24':'1988-04-24'
   const first=await newBook(page)
   const second=await newBook(page)
   await page.getByLabel('День чтения по Москве',{exact:true}).fill(day)
@@ -1686,7 +1687,7 @@ test('reopens the same filtered book with the keyboard without resetting the rea
   const book=summary.getByRole('button',{name:`Карточка книги: ${first}`,exact:true})
   const preview=summary.getByText('Страниц в книге',{exact:true})
   const range=summary.getByText(/^Период по Москве:/).locator('time')
-  const labels=info.project.name==='phone'?['25.09.1991','24.10.1991']:['26.03.1991','24.04.1991']
+  const labels=info.project.name==='phone'?['25.09.1988','24.10.1988']:['26.03.1988','24.04.1988']
   const before=[...reads]
   await filter.focus()
   await page.keyboard.press('Tab')
