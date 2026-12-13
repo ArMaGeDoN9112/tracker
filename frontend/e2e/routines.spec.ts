@@ -2378,3 +2378,74 @@ test('moves the inclusive seven-day routine history across New Year without writ
   expect(queries).toContainEqual({end:'1999-12-24',days:'7'})
   expect(writes).toEqual([])
 })
+
+test('removing a walk leaves the same-day routine and its minutes in both activity periods', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Раздельные отметки активности')
+  const [day,older,display]=info.project.name==='phone'
+    ? ['1998-09-24','1998-09-04','24.09.1998']
+    : ['1998-04-24','1998-04-04','24.04.1998']
+  const walkPath='/api/activity/walk'
+  for (const marked of [day,older]) {
+    expect((await page.request.put(walkPath,{headers,data:{
+      operation_id:crypto.randomUUID(),day:marked,walked:true,expected_revision:0,
+    }})).ok()).toBe(true)
+  }
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day,minutes:23,
+  }})).ok()).toBe(true)
+  const completionPath=`/api/activity/routines/${id}/completion?day=${day}`
+  const before=await page.request.get(completionPath)
+  expect(before.ok()).toBe(true)
+  const saved=await before.json()
+  expect(saved).toMatchObject({completion:{id:expect.any(String),minutes:23,revision:1}})
+
+  const writes:{method:string;path:string;data:unknown}[]=[]
+  page.on('request',req=>{
+    const {pathname}=new URL(req.url())
+    if (pathname.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(req.method())) {
+      writes.push({method:req.method(),path:pathname,data:req.postDataJSON()})
+    }
+  })
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const walk=page.getByRole('region',{name:'Прогулка',exact:true})
+  const summary=walk.getByRole('region',{name:'Сводка активности',exact:true})
+  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+  const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+  const week=summary.getByRole('button',{name:'7 дней',exact:true})
+  const month=summary.getByRole('button',{name:'30 дней',exact:true})
+  const totals=async (count:number)=>{
+    await expect(walks.getByRole('status')).toHaveText(`Дней с прогулкой: ${count}`)
+    await expect(routines.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
+    await expect(routines.getByText('Записано: 23 мин (для 1 из 1 выполнений)',{exact:true})).toBeVisible()
+  }
+  await summary.getByRole('button',{name:'Сводка активности',exact:true}).press('Enter')
+  await expect(week).toHaveAttribute('aria-pressed','true')
+  await totals(1)
+  await month.press('Enter')
+  await expect(month).toHaveAttribute('aria-pressed','true')
+  await totals(2)
+
+  await walk.getByRole('button',{name:'Снять отметку прогулки',exact:true}).press('Enter')
+  await expect(walk.getByRole('button',{name:'Отметить прогулку',exact:true})).toBeEnabled()
+  await expect(month).toHaveAttribute('aria-pressed','true')
+  await totals(1)
+  await week.press('Enter')
+  await expect(week).toHaveAttribute('aria-pressed','true')
+  await totals(0)
+
+  const card=page.getByRole('list',{name:'Сохранённые комплексы',exact:true}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.locator(':scope > summary').press('Enter')
+  await expect(card.getByText('Длительность: 23 мин',{exact:true})).toBeVisible()
+  await card.getByText('История выполнений',{exact:true}).press('Enter')
+  const recent=card.getByRole('list',{name:'Недавние выполнения',exact:true})
+  await expect(recent.locator('summary')).toHaveText([`${display} · 23 мин`])
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([{method:'PUT',path:walkPath,data:{
+    operation_id:expect.any(String),day,walked:false,expected_revision:1,
+  }}])
+  const after=await page.request.get(completionPath)
+  expect(after.ok()).toBe(true)
+  expect(await after.json()).toEqual(saved)
+})
