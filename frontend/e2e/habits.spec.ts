@@ -342,6 +342,53 @@ test('returns keyboard focus to the same quantity record after cancelling an edi
   expect(writes).toBe(0)
 })
 
+test('returns keyboard focus to the same duplicate quantity after cancelling deletion', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const habit = await addQuantityHabit(page)
+  const amount = habit.getByLabel('Количество (страниц)', { exact: true })
+  const total = habit.getByRole('status')
+  const save = habit.getByRole('button', { name: 'Записать количество', exact: true })
+  for (const sum of ['2,50', '5,00']) {
+    await amount.fill('2,50')
+    await save.click()
+    await expect(total).toHaveText(`За день: ${sum} страниц`)
+  }
+  await amount.fill('7,25')
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const selected = await date.inputValue()
+  const records = habit.getByRole('list', { name: 'Количественные записи за день', exact: true })
+  await habit.getByText('Записи за день (2)', { exact: true }).press('Enter')
+  const rows = records.getByRole('listitem')
+  const remove = (index: number) => rows.nth(index).getByRole('button', {
+    name: 'Удалить запись: 2,50 страниц', exact: true,
+  })
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/habits') && request.method() !== 'GET') writes.push(path)
+  })
+  await expect(remove(0)).toBeVisible()
+  await expect(remove(1)).toBeVisible()
+  await remove(1).press('Enter')
+  for (const key of ['Space', 'Enter']) {
+    const confirmation = rows.nth(1).getByRole('group', { name: 'Подтверждение удаления', exact: true })
+    const cancel = confirmation.getByRole('button', { name: 'Отмена', exact: true })
+    await expect(cancel).toBeFocused()
+    await expect(remove(0)).toBeVisible()
+    await page.keyboard.press(key)
+    await expect(confirmation).toHaveCount(0)
+    await expect(remove(1)).toBeFocused()
+    await expect(records).toBeVisible()
+    await expect(rows).toHaveCount(2)
+    if (key === 'Space') await page.keyboard.press('Enter')
+  }
+  await expect(total).toHaveText('За день: 5,00 страниц')
+  await expect(amount).toHaveValue('7,25')
+  await expect(date).toHaveValue(selected)
+  expect(writes).toEqual([])
+})
+
 test('retries an unconfirmed quantity without counting it twice', async ({ page }) => {
   await openHabits(page)
   const habit = await addQuantityHabit(page)
