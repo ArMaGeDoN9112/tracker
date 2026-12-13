@@ -2323,3 +2323,58 @@ test('keeps keyboard focus on the same saved snapshot without opening a neighbor
   await expect(date).toHaveValue(day)
   expect(writes).toEqual([])
 })
+
+test('moves the inclusive seven-day routine history across New Year without writing', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Границы истории комплекса')
+  const outside='1999-12-25'
+  const first='1999-12-26'
+  const last='2000-01-01'
+  const later='2000-01-02'
+  for (const [day,minutes] of [[last,12],[outside,8],[later,15],[first,6]] as const) {
+    const saved=await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,minutes,
+    }})
+    expect(saved.ok()).toBe(true)
+  }
+
+  const writes:string[]=[]
+  const queries:{end:string|null; days:string|null}[]=[]
+  const path=`/api/activity/routines/${id}/completions`
+  page.on('request',req=>{
+    const url=new URL(req.url())
+    if (url.pathname.startsWith('/api/') && !['GET','HEAD','OPTIONS'].includes(req.method())) writes.push(url.pathname)
+    if (url.pathname===path && req.method()==='GET') {
+      queries.push({end:url.searchParams.get('end'),days:url.searchParams.get('days')})
+    }
+  })
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(last)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы',exact:true}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.locator(':scope > summary').press('Enter')
+  await card.getByText('История выполнений',{exact:true}).press('Enter')
+  const history=card.getByRole('group',{name:'История выполнений',exact:true})
+  const range=history.getByText(/^Период по Москве:/).locator('time')
+  const recent=history.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const rows=recent.getByRole('listitem').locator('summary')
+  const expectWindow=async (day:string, start:string, labels:string[])=>{
+    await expect(date).toHaveValue(day)
+    const display=(value:string)=>value.split('-').reverse().join('.')
+    await expect(range).toHaveText([display(start),display(day)])
+    await expect(rows).toHaveText(labels)
+    expect(queries).toContainEqual({end:day,days:'7'})
+  }
+
+  await expectWindow(last,first,['01.01.2000 · 12 мин','26.12.1999 · 6 мин'])
+  await page.getByRole('button',{name:'Предыдущий день',exact:true}).press('Enter')
+  await expectWindow('1999-12-31',outside,['26.12.1999 · 6 мин','25.12.1999 · 8 мин'])
+  await page.getByRole('button',{name:'Следующий день',exact:true}).press('Enter')
+  await expectWindow(last,first,['01.01.2000 · 12 мин','26.12.1999 · 6 мин'])
+
+  await date.fill('1999-12-24')
+  await expect(range).toHaveText(['18.12.1999','24.12.1999'])
+  await expect(history.getByRole('status')).toHaveText('За этот период выполнений нет.')
+  await expect(recent).toHaveCount(0)
+  expect(queries).toContainEqual({end:'1999-12-24',days:'7'})
+  expect(writes).toEqual([])
+})
