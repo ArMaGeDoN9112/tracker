@@ -1758,7 +1758,7 @@ test('opens recent completions and their saved snapshots without changing the se
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
-test('copies an ordered routine into a new draft without replacing an open draft or copying completion', async ({page}, testInfo) => {
+test('copies an ordered routine into a new draft and discards an edited copy without touching the original or its completion', async ({page}, testInfo) => {
   const {name, entries, headers, items, id} = await seedRoutineOrder(page, testInfo.project.name, 'Копирование', true)
   const day = '2008-07-14'
   const saved = await page.request.post('/api/activity/routine-completions',{headers,data:{
@@ -1781,11 +1781,33 @@ test('copies an ordered routine into a new draft without replacing an open draft
     if (route.request().method() === 'POST') attempts.push(route.request().postDataJSON())
     return route.continue()
   })
-  const read = async () => (await page.request.get('/api/activity/routines')).json()
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/activity/') && request.method() !== 'GET') writes.push(`${request.method()} ${path}`)
+  })
+  const read = async () => {
+    const response = await page.request.get('/api/activity/routines')
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
   const completion = async (routineId: string) =>
     (await page.request.get(`/api/activity/routines/${routineId}/completion?day=${day}`)).json()
   const before = await completion(id)
   expect(before).toMatchObject({completion:{minutes:19}})
+  const catalogueBefore = await read()
+  const current = card.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')
+  const snapshot = card.getByRole('list',{name:'Состав на момент выполнения',exact:true}).getByRole('listitem')
+  await card.getByText('Состав на момент выполнения',{exact:true}).click()
+  const originalPlan = [
+    `${entries[0].name} · 30 сек`, entries[1].name, `${entries[0].name} · 12 сек`, `${entries[2].name} · 8 повт.`,
+  ]
+  const frozenPlan = [
+    `${entries[0].name} · Время · План: 30 сек`, `${entries[1].name} · Отметка`,
+    `${entries[0].name} · Время · План: 12 сек`, `${entries[2].name} · Повторения · План: 8 повт.`,
+  ]
+  await expect(current).toHaveText(originalPlan)
+  await expect(snapshot).toHaveText(frozenPlan)
 
   await start.click()
   await title.fill('Не заменять этот черновик')
@@ -1803,13 +1825,30 @@ test('copies an ordered routine into a new draft without replacing an open draft
   await expect(form.getByLabel('План 3 (сек, необязательно)')).toHaveValue('12')
   await expect(form.getByLabel('План 4 (повт., необязательно)')).toHaveValue('8')
   await expect(date).toHaveValue(day)
-  await cancel.click()
+  const discarded = `Отменённая копия ${testInfo.project.name}`
+  await title.fill(discarded)
+  const plan1 = form.getByLabel('План 1 (сек, необязательно)')
+  const plan3 = form.getByLabel('План 3 (сек, необязательно)')
+  await plan1.fill('47')
+  await plan3.fill('24')
+  await expect(plan1).toHaveValue('47')
+  await expect(plan3).toHaveValue('24')
+  if (testInfo.project.name === 'phone') await cancel.tap()
+  else await cancel.press('Enter')
+  await expect(form).toHaveCount(0)
+  await expect(region.getByText(discarded,{exact:true})).toHaveCount(0)
+  await expect(current).toHaveText(originalPlan)
+  await expect(snapshot).toHaveText(frozenPlan)
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
   expect(attempts).toEqual([])
-  expect((await read()).filter((row:{id:string}) => row.id === id)).toEqual([
-    expect.objectContaining({id,name,items}),
-  ])
+  expect(await read()).toEqual(catalogueBefore)
+  expect(await completion(id)).toEqual(before)
 
   await copy.click()
+  await expect(title).toHaveValue('')
+  await expect(plan1).toHaveValue('30')
+  await expect(plan3).toHaveValue('12')
   const newName = `Новый вариант комплекса ${testInfo.project.name}`
   await title.fill(newName)
   await form.getByLabel('План 3 (сек, необязательно)').fill('14')
@@ -1817,6 +1856,7 @@ test('copies an ordered routine into a new draft without replacing an open draft
   await expect(region.getByText(newName,{exact:true})).toBeVisible()
   expect(attempts).toEqual([expect.objectContaining({name:newName,items:items.map((item,index) =>
     index === 2 ? {...item,planned_count:14} : item)})])
+  expect(writes).toEqual(['POST /api/activity/routines'])
   const rows = await read()
   const variant = rows.find((row:{name:string}) => row.name === newName)
   expect(variant.id).not.toBe(id)
