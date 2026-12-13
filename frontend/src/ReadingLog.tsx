@@ -245,6 +245,8 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
   if (entryBookFilter && !entryBooks.includes(entryBookFilter)) entryBooks.push(entryBookFilter)
   const entryFilterLocked = locked || edit !== null || deletion !== null
   const pendingAdd = pending?.kind === 'add' ? pending.body : null
+  const submitDay = pendingAdd?.day ?? (day.state === 'ready' ? day.data.day : null)
+  const describeWriteError = Boolean(pendingAdd && error)
   const showBookSearch = (books?.length ?? 0) > 1
   const bookQuery = showBookSearch ? bookSearchKey(bookSearch) : ''
   const bookMatches = bookQuery
@@ -305,7 +307,11 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         <input id="reading-pages" ref={pagesInput} required inputMode="numeric" maxLength={10} value={pages}
           onChange={event => setPages(event.target.value)} />
       </fieldset>
-      <button type="submit" className="primary-action" aria-describedby={pendingAdd && error ? 'reading-write-error' : undefined}
+      {submitDay && !describeWriteError && <p id="reading-submit-day" className="muted reading-submit-day">
+        День записи по Москве: <time dateTime={submitDay}>{submitDay.split('-').reverse().join('.')}</time>.
+      </p>}
+      <button type="submit" className="primary-action"
+        aria-describedby={describeWriteError ? 'reading-write-error' : submitDay ? 'reading-submit-day' : undefined}
         disabled={saving || (pending !== null && !pendingAdd) || (!pendingAdd && day.state !== 'ready')}>
         {saving ? 'Сохраняем…' : pendingAdd ? 'Повторить запись страниц' : 'Записать страницы'}
       </button>
