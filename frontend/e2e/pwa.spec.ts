@@ -229,3 +229,51 @@ test('startup retries after sign-out in another tab without restoring the privat
   expect(requests).toEqual(Array(2).fill('GET /api/auth/session'))
   expect(navigations).toBe(0)
 })
+
+test('reopens habits and books from the home screen and reloads each section without writes', async ({ context, page }) => {
+  await page.goto('/')
+  const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href')
+  expect(manifestUrl).toBeTruthy()
+  const { start_url: start } = await (await page.request.get(manifestUrl!)).json() as { start_url: string }
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const calendar = { name: 'Календарь', exact: true, level: 1 } as const
+  await expect(page.getByRole('heading', calendar)).toBeVisible()
+
+  const app = await context.newPage()
+  await app.setViewportSize({ width: 320, height: 720 })
+  const writes: string[] = []
+  app.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      writes.push(`${request.method()} ${pathname}`)
+    }
+  })
+  const tabs = app.getByRole('navigation', { name: 'Страницы трекеров' })
+  for (const [section, shortcutName, title, tab, action, resource] of [
+    ['habits', 'К привычкам', 'Привычки', 'Мои привычки', 'Добавить привычку', '/api/habits'],
+    ['books', 'К чтению', 'Книги', 'Книги', 'Добавить книгу', '/api/books'],
+  ] as const) {
+    await app.goto(start)
+    await expect(app.getByRole('heading', calendar)).toBeVisible()
+    const heading = app.getByRole('heading', { name: title, exact: true, level: 1 })
+    const waitForCatalog = () => app.waitForResponse(response =>
+      new URL(response.url()).pathname === resource && response.request().method() === 'GET',
+    )
+    const [opened] = await Promise.all([
+      waitForCatalog(),
+      app.getByRole('button', { name: shortcutName, exact: true }).click(),
+    ])
+    expect(opened.ok()).toBe(true)
+    await expect(heading).toBeFocused()
+    const [reloaded] = await Promise.all([waitForCatalog(), app.reload()])
+    expect(reloaded.ok()).toBe(true)
+    await expect(app).toHaveURL(url => url.searchParams.get('section') === section)
+    await expect(heading).toBeVisible()
+    await expect(tabs.getByRole('link', { name: tab, exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(app.getByRole('button', { name: action, exact: true })).toBeEnabled()
+    await expect(app.getByRole('heading', calendar)).toHaveCount(0)
+  }
+  expect(writes).toEqual([])
+})
