@@ -1074,9 +1074,10 @@ test('shows a compact seven-day grid across a month boundary and opens a day wit
 
   await page.route(/\/api\/habits\/summary\?/, async route => {
     const params = new URL(route.request().url()).searchParams
-    if (params.get('days') !== '7' || params.get('end') !== end) return route.continue()
+    const period = params.get('days')
+    if (!['7', '30'].includes(period ?? '') || params.get('end') !== end) return route.continue()
     return route.fulfill({ json: {
-      start: '2026-08-27', end, habits: [{
+      start: period === '7' ? '2026-08-27' : '2026-08-04', end, habits: [{
         habit_id: 'grid-fixture', name, kind: 'check', done: 1, not_done: 1, no_record: 1,
         days: [
           { day: '2026-08-30', status: 'done' },
@@ -1098,11 +1099,30 @@ test('shows a compact seven-day grid across a month boundary and opens a day wit
   await summary.getByText('По дням', { exact: true }).click()
   await expect(summary.getByRole('list', { name: `Дни: ${name}` })).toBeVisible()
 
+  const weekRange = summary.getByText('Дни сетки: 27.08.2026 – 02.09.2026', { exact: true })
+  await expect(weekRange).toHaveCount(0)
+
   const week = summary.getByRole('button', { name: 'Неделя', exact: true })
   await week.click()
   await expect(week).toHaveAttribute('aria-pressed', 'true')
   await expect(summary.getByRole('list', { name: `Дни: ${name}` })).toHaveCount(0)
   const grid = summary.getByRole('list', { name: `Неделя: ${name}` })
+  await expect(weekRange).toBeVisible()
+  expect(await weekRange.locator('time').evaluateAll(elements => elements.map(el => el.getAttribute('datetime'))))
+    .toEqual(['2026-08-27', '2026-09-02'])
+  await expect(summary.getByText('Период по Москве: 27.08.2026 – 02.09.2026', { exact: true })).toBeVisible()
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(summary.getByText('Период по Москве: 04.08.2026 – 02.09.2026', { exact: true })).toBeVisible()
+  await expect(weekRange).toHaveCount(0)
+  await summary.getByRole('button', { name: 'Календарь', exact: true }).click()
+  await summary.getByText('По дням', { exact: true }).click()
+  await expect(summary.getByRole('list', { name: `Календарь: ${name}` }).getByRole('listitem')).toHaveCount(30)
+  await expect(summary.getByText(/^Дни сетки:/)).toHaveCount(0)
+  await summary.getByRole('button', { name: '7 дней', exact: true }).click()
+  await expect(summary.getByText('Период по Москве: 27.08.2026 – 02.09.2026', { exact: true })).toBeVisible()
+  await summary.getByText('По дням', { exact: true }).click()
+  await expect(weekRange).toBeVisible()
+  await expect(date).toHaveValue(end)
   await expect(grid.getByRole('listitem')).toHaveCount(7)
   const day = grid.getByRole('button', { name: 'Открыть день привычки 30.08.2026: Выполнено', exact: true })
   await expect(day).toBeVisible()

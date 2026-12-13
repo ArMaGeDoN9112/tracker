@@ -74,6 +74,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   const grid = monthly ? calendarGrid : weeklyGrid
   const setGrid = monthly ? setCalendarGrid : setWeeklyGrid
   const dates = grid && current?.state === 'ready' ? periodDates(current.data.start, current.data.end, days) : []
+  const weekStart = !monthly ? dates[0] : undefined
+  const weekEnd = !monthly ? dates[dates.length - 1] : undefined
   const firstColumn = monthly && dates.length ? (new Date(`${dates[0]}T12:00:00Z`).getUTCDay() + 6) % 7 + 1 : 1
   const navigateDay = (date: string) => {
     if (!dayLocked && openDay(date)) setOpen(false)
@@ -147,6 +149,10 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                   <details>
                     <summary>По дням</summary>
                     {stateByDay ? <>
+                      {weekStart && weekEnd && <p className="muted habit-summary-range">
+                        Дни сетки: <time dateTime={weekStart}>{displayDate(weekStart)}</time>
+                        {' – '}<time dateTime={weekEnd}>{displayDate(weekEnd)}</time>
+                      </p>}
                       {monthly && <div className="habit-summary-week habit-summary-weekdays" aria-hidden="true">
                         {weekdays.map(weekday => <span key={weekday}>{weekday}</span>)}
                       </div>}
