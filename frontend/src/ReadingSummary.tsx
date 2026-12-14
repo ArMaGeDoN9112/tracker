@@ -102,6 +102,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
   const [open, setOpen] = useState(false)
   const [showBooks, setShowBooks] = useState(false)
   const [onlyReadingDays, setOnlyReadingDays] = useState(false)
+  const [recentDaysFirst, setRecentDaysFirst] = useState(false)
   const daysId = useId()
   const [duration, setDuration] = useState(7)
   const [attempt, setAttempt] = useState(0)
@@ -109,7 +110,9 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
   const key = `${version}/${duration}/${attempt}`
   const current = result?.key === key ? result : null
   const summaryDays = current?.data?.days ?? []
-  const visibleDays = onlyReadingDays ? summaryDays.filter(entry => entry.status === 'done') : summaryDays
+  const matchingDays = onlyReadingDays ? summaryDays.filter(entry => entry.status === 'done') : summaryDays
+  // The API returns chronological order; reverse a copy so toggling never mutates the response.
+  const visibleDays = recentDaysFirst ? [...matchingDays].reverse() : matchingDays
 
   useEffect(() => {
     if (!open) return
@@ -171,6 +174,8 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             <div className="habit-mark-actions">
               <button type="button" aria-pressed={onlyReadingDays} aria-controls={daysId}
                 onClick={() => setOnlyReadingDays(value => !value)}>Только дни с чтением</button>
+              <button type="button" aria-pressed={recentDaysFirst} aria-controls={daysId}
+                onClick={() => setRecentDaysFirst(value => !value)}>Сначала последние дни</button>
             </div>
             <div id={daysId}>
               <div aria-live="polite">

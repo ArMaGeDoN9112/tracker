@@ -1898,3 +1898,84 @@ test('sorts filtered catalogue titles in Cyrillic even without reading stats', a
   await expect(pages(page)).toHaveValue('18')
   expect(writes).toEqual([])
 })
+
+test('reverses the reading day list over New Year without changing its dates or totals', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name === 'phone'
+  if (phone) await page.setViewportSize({ width: 320, height: 720 })
+  const year = phone ? 1987 : 1988
+  const older = `${year - 1}-12-31`
+  const newer = `${year}-01-01`
+  const end = `${year}-01-03`
+  const sevenDays = [...['28', '29', '30', '31'].map(day => `${year - 1}-12-${day}`),
+    newer, `${year}-01-02`, end]
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  const readingDay = page.getByLabel('День чтения по Москве', { exact: true })
+  for (const [date, book, count] of [[older, first, '9'], [newer, second, '4']]) {
+    await readingDay.fill(date)
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill(count)
+    await save(page).click()
+    await expect(totals(page).getByText(`${book}: ${count} стр.`, { exact: true })).toBeVisible()
+  }
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const day = page.getByLabel('День по Москве:', { exact: true })
+  await day.fill(end)
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const summaryToggle = summary.getByRole('button', { name: 'Сводка чтения', exact: true })
+  const details = summary.getByText('Чтение по дням', { exact: true })
+  const period = summary.getByRole('button', { name: '7 дней', exact: true })
+  const total = summary.getByRole('status')
+  const bookBreakdown = summary.getByRole('button', { name: 'Итоги по книгам', exact: true })
+  const bookFilter = summary.getByLabel('Фильтр итогов по книге')
+  const bookRows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  const listTimes = summary.getByRole('list', { name: 'Дни чтения', exact: true }).locator('time')
+  const reverse = summary.getByRole('button', { name: 'Сначала последние дни', exact: true })
+  const onlyReading = summary.getByRole('button', { name: 'Только дни с чтением', exact: true })
+  const order = () => listTimes.evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')))
+
+  await summaryToggle.click()
+  await expect(total).toHaveText('Всего: 13 стр.')
+  await bookBreakdown.click()
+  const [bookId] = await bookFilter.selectOption({ label: second })
+  await details.click()
+  await expect(listTimes).toHaveCount(7)
+  await expect.poll(order).toEqual(sevenDays)
+  const readsAndWrites: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && (request.method() !== 'GET' || pathname === '/api/reading/summary')) {
+      readsAndWrites.push(request.method() + ' ' + pathname)
+    }
+  })
+  await expect(reverse).toHaveAttribute('aria-pressed', 'false')
+  if (phone) await reverse.tap()
+  else await reverse.press('Space')
+  await expect(reverse).toHaveAttribute('aria-pressed', 'true')
+  await expect(reverse).toBeFocused()
+  await expect.poll(order).toEqual([...sevenDays].reverse())
+  await onlyReading.click()
+  await expect.poll(order).toEqual([newer, older])
+  await reverse.click()
+  await expect.poll(order).toEqual([older, newer])
+  await onlyReading.click()
+  await expect.poll(order).toEqual(sevenDays)
+  await expect(summary.locator('.habit-summary-range time')).toHaveText([`28.12.${year - 1}`, `03.01.${year}`])
+  await expect(summary.getByText('Дни с чтением: 2', { exact: true })).toBeVisible()
+  await expect(summary.getByText('Дни без записи: 5', { exact: true })).toBeVisible()
+  await expect(period).toHaveAttribute('aria-pressed', 'true')
+  await expect(total).toHaveText('Всего: 13 стр.')
+  await expect(bookFilter).toHaveValue(bookId)
+  await expect(bookRows).toHaveText([`${second}: 4 стр.`])
+  await expect(day).toHaveValue(end)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(readsAndWrites).toEqual([])
+
+  await reverse.click()
+  await summary.getByRole('button', { name: `Открыть день чтения 31.12.${year - 1}`, exact: true }).press('Enter')
+  await expect(day).toHaveValue(older)
+  await expect(summaryToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('region', { name: 'Чтение', exact: true }).getByRole('status')).toHaveText('Выполнено · 9 стр.')
+  expect(readsAndWrites).toEqual([])
+})
