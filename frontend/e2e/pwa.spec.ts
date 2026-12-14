@@ -277,3 +277,72 @@ test('reopens habits and books from the home screen and reloads each section wit
   }
   expect(writes).toEqual([])
 })
+
+test('home-screen launch keeps habits available when the books catalog fails and recovers', async ({ context, page }) => {
+  await page.goto('/')
+  const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href')
+  expect(manifestUrl).toBeTruthy()
+  const { start_url: start } = await (await page.request.get(manifestUrl!)).json() as { start_url: string }
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const calendar = { name: 'Календарь', exact: true, level: 1 } as const
+  await expect(page.getByRole('heading', calendar)).toBeVisible()
+
+  const title = `Книга для проверки запуска ${randomUUID()}`
+  const csrf = await page.request.get('/api/auth/csrf')
+  expect(csrf.ok()).toBe(true)
+  const seeded = await page.request.post('/api/books', {
+    headers: { Origin: 'https://localhost:5173', 'X-CSRF-Token': (await csrf.json()).csrf_token },
+    data: { operation_id: randomUUID(), title, author: 'Тестовый автор', status: 'reading' },
+  })
+  expect(seeded.ok()).toBe(true)
+
+  const app = await context.newPage()
+  await app.setViewportSize({ width: 320, height: 720 })
+  const writes: string[] = []
+  app.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      writes.push(`${request.method()} ${pathname}`)
+    }
+  })
+  let available = false
+  let reads = 0
+  await app.route('**/api/books', async route => {
+    expect(route.request().method()).toBe('GET')
+    reads++
+    if (available) await route.continue()
+    else await route.fulfill({ status: 503 })
+  })
+
+  await app.goto(start)
+  await expect(app.getByRole('heading', calendar)).toBeVisible()
+  expect(reads).toBe(0)
+  await app.getByRole('button', { name: 'К чтению', exact: true }).click()
+  const catalog = app.getByRole('region', { name: 'Мои книги', exact: true })
+  const tabs = app.getByRole('navigation', { name: 'Страницы трекеров' })
+  const alert = catalog.getByRole('alert')
+  await expect(alert).toHaveText('Не удалось загрузить список книг.')
+  await expect(catalog.getByText(title, { exact: true })).toHaveCount(0)
+
+  const [habits] = await Promise.all([
+    app.waitForResponse(response => new URL(response.url()).pathname === '/api/habits' && response.request().method() === 'GET'),
+    tabs.getByRole('link', { name: 'Мои привычки', exact: true }).click(),
+  ])
+  expect(habits.ok()).toBe(true)
+  await expect(app.getByRole('heading', { name: 'Привычки', exact: true, level: 1 })).toBeVisible()
+  await expect(app.getByRole('button', { name: 'Добавить привычку', exact: true })).toBeEnabled()
+  await expect(catalog).toHaveCount(0)
+  expect(reads).toBe(1)
+
+  await tabs.getByRole('link', { name: 'Книги', exact: true }).click()
+  await expect(alert).toHaveText('Не удалось загрузить список книг.')
+  available = true
+  await catalog.getByRole('button', { name: 'Повторить загрузку книг', exact: true }).click()
+  await expect(catalog.getByText(title, { exact: true })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await expect(app).toHaveURL(url => url.searchParams.get('section') === 'books')
+  expect(reads).toBe(3)
+  expect(writes).toEqual([])
+})
