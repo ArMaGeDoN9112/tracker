@@ -101,6 +101,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
 }) {
   const [open, setOpen] = useState(false)
   const [showBooks, setShowBooks] = useState(false)
+  const [daysOpenedFor, setDaysOpenedFor] = useState<string | null>(null)
   const [onlyReadingDays, setOnlyReadingDays] = useState(false)
   const [recentDaysFirst, setRecentDaysFirst] = useState(false)
   const daysId = useId()
@@ -141,6 +142,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
     <button type="button" aria-expanded={open} aria-controls="reading-period-content" onClick={() => {
       if (!open) setAttempt(value => value + 1)
       setShowBooks(false)
+      setDaysOpenedFor(null)
       setOpen(!open)
     }}>Сводка чтения</button>
     <div id="reading-period-content" hidden={!open}>
@@ -174,7 +176,9 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
               {showBooks && <PeriodBookTotals totals={current.data.book_totals} />}
             </div>
           </>}
-          <details>
+          <details open={daysOpenedFor === day} onToggle={event => {
+            setDaysOpenedFor(event.currentTarget.open ? day : null)
+          }}>
             <summary>Чтение по дням</summary>
             <div className="habit-mark-actions">
               <button type="button" aria-pressed={onlyReadingDays} aria-controls={daysId}
@@ -189,7 +193,12 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
               {visibleDays.length > 0 && <ul className="habit-summary-days" aria-label="Дни чтения">
                 {visibleDays.map(entry => <li key={entry.day} data-state={entry.status}>
                   <button type="button" disabled={dayLocked} aria-label={`Открыть день чтения ${formatDate(entry.day)}`}
-                    onClick={() => { if (openDay(entry.day)) setOpen(false) }}>
+                    onClick={() => {
+                      if (openDay(entry.day)) {
+                        setDaysOpenedFor(null)
+                        setOpen(false)
+                      }
+                    }}>
                     <time dateTime={entry.day}>{formatDate(entry.day).slice(0, 5)}</time>
                   </button>
                   <span>{entry.status === 'done' ? `${pages(entry.pages)} стр.` : entry.status === 'not_done' ? 'Пропуск' : 'Нет записи'}</span>
