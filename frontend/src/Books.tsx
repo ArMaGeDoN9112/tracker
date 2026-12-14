@@ -43,6 +43,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
   const createTitle = useRef<HTMLInputElement>(null)
+  const catalogHeading = useRef<HTMLHeadingElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
   const statusField = useRef<HTMLSelectElement>(null)
   const readingLog = useRef<ReadingLogHandle>(null)
@@ -252,6 +253,7 @@ export function Books({ active, csrfToken, trackingDate }: {
 
   return <>
     <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate}
+      onOpenCatalog={() => catalogHeading.current?.focus()}
       onStartFirstBook={active && !createFieldsLocked ? () => {
         if (!busy.current) createTitle.current?.focus()
       } : undefined} onEntriesChanged={() => {
@@ -278,7 +280,7 @@ export function Books({ active, csrfToken, trackingDate }: {
         </form>
       </section>
       <section aria-labelledby="book-catalog-heading">
-        <h2 id="book-catalog-heading">Мои книги</h2>
+        <h2 id="book-catalog-heading" ref={catalogHeading} tabIndex={-1}>Мои книги</h2>
         {editMessage && <p role="status">{editMessage}</p>}
         {editError && <p className="error" role="alert">{editError}</p>}
         {catalog.state === 'loading' && <p role="status">Загружаем книги…</p>}

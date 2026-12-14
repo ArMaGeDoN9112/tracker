@@ -32,10 +32,11 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, onStartFirstBook, trackingDate, ref }: {
+export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
   trackingDate: TrackingDate; suggestedBook?: BookChoice
   onStartFirstBook?: () => void
+  onOpenCatalog: () => void
   ref: Ref<ReadingLogHandle>
 }) {
   const [loaded, setLoaded] = useState<{ selected: string | null; day: LoadState } | null>(null)
@@ -286,6 +287,8 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
           {bookMatches.length === 0 && ' По этому запросу книг для записи не найдено.'}
         </p>}
       </div>
+      {bookQuery && bookMatches?.length === 0 &&
+        <button type="button" onClick={onOpenCatalog}>К каталогу книг</button>}
     </div>}
     {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
       <fieldset disabled={locked || day.state !== 'ready'}>
