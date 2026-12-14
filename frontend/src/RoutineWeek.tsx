@@ -6,7 +6,7 @@ type Summary = {
   start: string
   end: string
   completions: number
-  completions_with_minutes: number
+  completions_with_minutes?: number
   total_minutes: number | null
 }
 
@@ -28,11 +28,13 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
         const data: Summary = await response.json()
         const { completions, completions_with_minutes: recorded, total_minutes: minutes } = data
         const start = activityStart(day, days)
+        // An older response can still provide the sum without the number of records behind it.
+        const maximumRecords = recorded ?? completions
         if (start === null || data.end !== day || data.start !== start
           || !Number.isSafeInteger(completions) || completions < 0
-          || !Number.isSafeInteger(recorded) || recorded < 0 || recorded > completions
-          || (recorded === 0 ? minutes !== null
-            : minutes === null || !Number.isSafeInteger(minutes) || minutes < recorded || minutes > recorded * 1440)) {
+          || (recorded !== undefined && (!Number.isSafeInteger(recorded) || recorded < 0 || recorded > completions))
+          || (minutes === null ? recorded !== undefined && recorded !== 0
+            : !Number.isSafeInteger(minutes) || minutes < (recorded || 1) || minutes > maximumRecords * 1440)) {
           throw new Error()
         }
         if (!controller.signal.aborted) setResult({ state: 'ready', data })
@@ -58,7 +60,9 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
         <p>Выполнено комплексов: {result.data.completions}</p>
         {result.data.completions > 0 && <p>{result.data.total_minutes === null
           ? 'Длительность не указана'
-          : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
+          : result.data.completions_with_minutes === undefined
+            ? `Записано: ${result.data.total_minutes} мин`
+            : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
       </div>}
   </div>
 }
