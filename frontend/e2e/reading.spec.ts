@@ -890,8 +890,13 @@ test('keeps a previously finished book separate from its journal history', async
   await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
   const status = card.getByText('Прочитана · 320 стр.', { exact: true })
   const noHistory = card.getByText('Нет записей чтения', { exact: true })
+  const noteText = 'Можно отметить книгу прочитанной без записей в журнале.'
+  const note = card.getByText(noteText, { exact: true })
   await expect(status).toBeVisible()
   await expect(noHistory).toBeVisible()
+  await expect(note).toBeVisible()
+  await expect(otherCard.getByText('Нет записей чтения', { exact: true })).toBeVisible()
+  await expect(otherCard.getByText(noteText, { exact: true })).toHaveCount(0)
   await expect(card.getByText(/Записано:|Последнее чтение:/)).toHaveCount(0)
   await expect(card.locator('time')).toHaveCount(0)
 
@@ -913,6 +918,7 @@ test('keeps a previously finished book separate from its journal history', async
   await expect(otherCard.locator('time')).toHaveAttribute('datetime', '2001-04-04')
   await expect(status).toBeVisible()
   await expect(noHistory).toHaveCount(0)
+  await expect(note).toHaveCount(0)
 
   await page.reload()
   await expect(card.getByText('Записано: 12 стр.', { exact: false })).toBeVisible()

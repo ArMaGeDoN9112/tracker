@@ -348,7 +348,10 @@ export function Books({ active, csrfToken, trackingDate }: {
               {byBook && (reading ? <span className="muted">
                 Записано: {reading.pages.toLocaleString('ru-RU')} стр. · Последнее чтение: {' '}
                 <time dateTime={lastDay}>{lastDate}</time>
-              </span> : <span className="muted">Нет записей чтения</span>)}
+              </span> : <>
+                <span className="muted">Нет записей чтения</span>
+                {book.status === 'finished' && <span className="muted">Можно отметить книгу прочитанной без записей в журнале.</span>}
+              </>)}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
                   <fieldset disabled={savingEdit || editPending !== null}>

@@ -692,3 +692,52 @@ test('keeps pages with the exact book when selecting a namesake by author with t
   expect(writes).toEqual([expect.objectContaining({ book_id: secondId, day, pages: 3 })])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('explains a finished book only after confirming that its reading history is empty', async ({ page }) => {
+  const title = 'Книга без истории'
+  const noteText = 'Можно отметить книгу прочитанной без записей в журнале.'
+  await page.route('**/api/books', route => route.fulfill({ json: [{
+    id: 'manual-finished', title, author: 'Тестовый автор', status: 'finished',
+    total_pages: null, created_at: '2000-01-01T00:00:00Z', revision: 1,
+  }] }))
+  let attempts = 0
+  let release: () => void = () => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/reading/book-stats', async route => {
+    if (++attempts === 1) {
+      await gate
+      return route.fulfill({ status: 503, json: {} })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/?section=books')
+  await login(page)
+  const view = catalog(page)
+  const card = view.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
+  const status = card.getByText('Прочитана', { exact: true })
+  const emptyHistory = card.getByText('Нет записей чтения', { exact: true })
+  const note = card.getByText(noteText, { exact: true })
+  try {
+    await expect(status).toBeVisible()
+    await expect(view.getByRole('status').filter({ hasText: 'Загружаем статистику книг' })).toBeVisible()
+    await expect(emptyHistory).toHaveCount(0)
+    await expect(note).toHaveCount(0)
+  } finally {
+    release()
+  }
+
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.method())
+  })
+  await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
+  await expect(status).toBeVisible()
+  await expect(emptyHistory).toHaveCount(0)
+  await expect(note).toHaveCount(0)
+  await view.getByRole('button', { name: 'Повторить загрузку статистики' }).click()
+  await expect(emptyHistory).toBeVisible()
+  await expect(note).toBeVisible()
+  await expect(status).toBeVisible()
+  await expect(card.getByText(/Записано:|Последнее чтение:/)).toHaveCount(0)
+  expect(writes).toEqual([])
+})
