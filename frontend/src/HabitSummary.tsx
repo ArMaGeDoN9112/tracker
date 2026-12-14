@@ -7,6 +7,7 @@ type Status = 'done' | 'not_done' | 'no_record'
 type HabitSummaryDay = { day: string; status: Status }
 type HabitSummaryItem = {
   habit_id: string; name: string; kind: 'check' | 'quantity'; done: number; not_done: number; no_record: number; days: HabitSummaryDay[]
+  unit?: string | null
   quantity_totals?: { unit: string; amount: string }[]
 }
 type Summary = { start: string; end: string; habits: HabitSummaryItem[] }
@@ -132,9 +133,13 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
             ? <p className="muted">В этот период привычек ещё не было.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">
               {current.data.habits.map(item => {
+                const unit = item.kind === 'quantity' ? item.unit : null
                 const stateByDay = grid ? new Map(item.days.map(date => [date.day, date.status])) : null
                 return <li key={item.habit_id} hidden={!matches(item)}>
-                  <strong>{item.name}</strong>
+                  <div className="habit-summary-title">
+                    <strong>{item.name}</strong>
+                    {unit && <span className="muted"> · {unit}</span>}
+                  </div>
                   <div className="habit-summary-counts">
                     <span>Учтено дней: {item.days.length}</span>
                     <span>Выполнено: {item.done}</span>
@@ -147,7 +152,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                       : 'За период нет количественных записей.'}
                   </p>}
                   <details>
-                    <summary>По дням</summary>
+                    <summary aria-label={unit ? `По дням: ${item.name}, ${unit}` : undefined}>По дням</summary>
                     {stateByDay ? <>
                       {weekStart && weekEnd && <p className="muted habit-summary-range">
                         Дни сетки: <time dateTime={weekStart}>{displayDate(weekStart)}</time>

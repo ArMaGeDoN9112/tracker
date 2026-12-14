@@ -350,10 +350,14 @@ def test_summary_counts_only_eligible_moscow_days_and_distinguishes_missing(mark
         {"day": "2026-10-20", "status": "done"}, {"day": "2026-10-21", "status": "no_record"},
     ]
     assert [indexed[quantity_id][key] for key in ("done", "not_done", "no_record")] == [1, 0, 1]
+    assert indexed[check_id]["unit"] is None
+    assert indexed[quantity_id]["unit"] == "страниц"
     assert indexed[check_id]["quantity_totals"] == []
     assert indexed[quantity_id]["quantity_totals"] == [{"unit": "страниц", "amount": "15.13"}]
     single = client.get("/api/habits/summary?days=1&end=2026-10-21").json()
-    assert next(row for row in single["habits"] if row["habit_id"] == quantity_id)["quantity_totals"] == []
+    empty_quantity = next(row for row in single["habits"] if row["habit_id"] == quantity_id)
+    assert empty_quantity["quantity_totals"] == []
+    assert empty_quantity["unit"] == "страниц"
     quantity("2026-10-21", "21474836.47")
     combined = client.get("/api/habits/summary?days=2&end=2026-10-21").json()
     assert next(row for row in combined["habits"] if row["habit_id"] == quantity_id)["quantity_totals"] == [

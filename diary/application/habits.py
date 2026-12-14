@@ -439,6 +439,7 @@ class HabitSummaryItem(BaseModel):
     habit_id: str
     name: str
     kind: HabitKind
+    unit: HabitUnit | None
     days: list[HabitSummaryDay]
     done: int
     not_done: int
@@ -499,7 +500,7 @@ class GetHabitSummary:
             if not states:
                 continue
             result.append(HabitSummaryItem(
-                habit_id=habit.id, name=habit.name, kind=habit.kind, days=states,
+                habit_id=habit.id, name=habit.name, kind=habit.kind, unit=habit.unit, days=states,
                 done=sum(row.status == HabitDayState.DONE for row in states),
                 not_done=sum(row.status == HabitDayState.NOT_DONE for row in states),
                 no_record=sum(row.status == HabitDayState.NO_RECORD for row in states),
