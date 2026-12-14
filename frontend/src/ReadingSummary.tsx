@@ -110,6 +110,10 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
   const key = `${version}/${duration}/${attempt}`
   const current = result?.key === key ? result : null
   const summaryDays = current?.data?.days ?? []
+  const confirmedBookTotals = current?.data?.book_totals
+  const readBookCount = Array.isArray(confirmedBookTotals)
+    ? new Set(confirmedBookTotals.map(book => book.book_id)).size
+    : null
   const matchingDays = onlyReadingDays ? summaryDays.filter(entry => entry.status === 'done') : summaryDays
   // The API returns chronological order; reverse a copy so toggling never mutates the response.
   const visibleDays = recentDaysFirst ? [...matchingDays].reverse() : matchingDays
@@ -161,6 +165,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             <span>Дни с чтением: {current.data.done}</span>
             <span>Пропуски: {current.data.not_done}</span>
             <span>Дни без записи: {current.data.no_record}</span>
+            {readBookCount !== null && <span>Книг с чтением: {pages(readBookCount)}</span>}
           </div>
           {Array.isArray(current.data.book_totals) && <>
             <button type="button" aria-expanded={showBooks} aria-controls="reading-period-books"
