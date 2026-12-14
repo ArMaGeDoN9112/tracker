@@ -194,7 +194,8 @@ test('replays an exercise save with the same operation after the server saves bu
     .getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })).toHaveCount(1)
 })
 
-test('exercise catalog distinguishes loading, failure and empty; retry only reads', async ({ page }) => {
+test('exercise catalog distinguishes loading, failure and empty; retry only reads', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
   let release!: () => void
   const allowed = new Promise<void>(resolve => { release = resolve })
   const requests: string[] = []
@@ -208,19 +209,54 @@ test('exercise catalog distinguishes loading, failure and empty; retry only read
   })
   const { date } = await openHabits(page)
   const catalog = page.getByRole('region', { name: 'Каталог упражнений', exact: true })
+  const jump = catalog.getByRole('button', { name: 'К форме упражнения', exact: true })
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method())) {
+      writes.push(request.method())
+    }
+  })
   try {
+    await expect(jump).toHaveCount(0)
     await expect(catalog.getByRole('status')).toHaveText('Загружаем упражнения…')
     await expect(catalog.getByText('Упражнений пока нет.')).toHaveCount(0)
   } finally { release() }
   await expect(catalog.getByRole('alert')).toHaveText('Не удалось загрузить каталог упражнений.')
   await expect(catalog.getByRole('list')).toHaveCount(0)
+  await expect(jump).toHaveCount(0)
   await expect(date).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Добавить упражнение' })).toBeEnabled()
   await catalog.getByRole('button', { name: 'Повторить загрузку упражнений' }).click()
   await expect(catalog.getByRole('status')).toHaveText('Упражнений пока нет.')
   await expect(catalog.getByRole('heading', { name: 'Каталог упражнений' })).toBeFocused()
   await expect(catalog.getByRole('alert')).toHaveCount(0)
+  await date.fill('2008-07-26')
+  const routines = page.getByRole('region', { name: 'Комплексы упражнений' })
+  await routines.getByRole('button', { name: 'Создать комплекс', exact: true }).click()
+  const draft = routines.getByLabel('Название комплекса', { exact: true })
+  await draft.fill('Несохранённый комплекс')
+  const name = page.getByLabel('Название упражнения', { exact: true })
+  const kind = page.getByLabel('Способ учёта', { exact: true })
+  await expect(name).toBeHidden()
+  await expect(jump).toHaveAttribute('aria-expanded', 'false')
+  const activate = async () => {
+    if (info.project.name === 'phone') await jump.tap()
+    else await jump.press('Enter')
+  }
+  await activate()
+  await expect(jump).toHaveAttribute('aria-expanded', 'true')
+  await expect(name).toBeFocused()
+  await expect(name).toBeInViewport()
+  await name.fill('Первое упражнение')
+  await kind.selectOption('time')
+  await activate()
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue('Первое упражнение')
+  await expect(kind).toHaveValue('time')
+  await expect(draft).toHaveValue('Несохранённый комплекс')
+  await expect(date).toHaveValue('2008-07-26')
   expect(requests).toEqual(['GET', 'GET'])
+  expect(writes).toEqual([])
 })
 
 test('renames from the catalog without overwriting a newer title or duplicating a saved rename', async ({ page }, testInfo) => {
@@ -428,6 +464,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await search.fill('неттакогосовпадения')
   await expect(catalog.getByText('Упражнения не найдены.',{exact:true})).toBeVisible()
   await expect(count).toHaveText(`Показано упражнений: 0 из ${total}`)
+  await expect(catalog.getByRole('button', { name: 'К форме упражнения', exact: true })).toHaveCount(0)
   await search.press('Tab')
   await expect(clear).toBeFocused()
   await page.keyboard.press('Enter')

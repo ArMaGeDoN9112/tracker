@@ -39,7 +39,12 @@ type ActivityDay = {
   onCompletionChanged: (refreshHabits: boolean) => void
 }
 
-function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation }: ActivityDay & { version: number }) {
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseForm, formOpen, formLocked }: ActivityDay & {
+  version: number
+  onOpenExerciseForm: () => void
+  formOpen: boolean
+  formLocked: boolean
+}) {
   const [state, setState] = useState<CatalogState>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -180,7 +185,11 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
         onClick={closeEditor}>Отменить переименование</button>
     </form>}
     {state.state === 'ready' && (state.rows.length === 0
-      ? <p className="muted" role="status">Упражнений пока нет.</p>
+      ? <>
+        <p className="muted" role="status">Упражнений пока нет.</p>
+        <button type="button" className="secondary" aria-controls="exercise-create-form"
+          aria-expanded={formOpen} disabled={formLocked} onClick={onOpenExerciseForm}>К форме упражнения</button>
+      </>
       : <>
         <label className="exercise-search" htmlFor="exercise-search">Поиск упражнений по названию</label>
         <input id="exercise-search" type="search" ref={search} value={query} autoComplete="off"
@@ -230,6 +239,15 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionCha
   useEffect(() => {
     if (open) field.current?.focus()
   }, [open])
+
+  function openForm() {
+    if (open) {
+      field.current?.focus()
+    } else {
+      setCreated(false)
+      setOpen(true)
+    }
+  }
 
   function close() {
     setOpen(false)
@@ -292,10 +310,8 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionCha
     <h3 id="exercise-create-heading">Упражнения</h3>
     <button ref={trigger} type="button" className="secondary" aria-expanded={open} aria-controls="exercise-create-form"
       onClick={() => {
-        if (!open) {
-          setCreated(false)
-          setOpen(true)
-        } else if (!busy.current && !pending) close()
+        if (!open) openForm()
+        else if (!busy.current && !pending) close()
       }}>Добавить упражнение</button>
     {created && <p role="status">Упражнение добавлено.</p>}
     <form id="exercise-create-form" hidden={!open} onSubmit={submit}>
@@ -316,6 +332,6 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionCha
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
     <ExerciseCatalog version={catalogVersion} day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken}
-      onCompletionChanged={onCompletionChanged} />
+      onCompletionChanged={onCompletionChanged} onOpenExerciseForm={openForm} formOpen={open} formLocked={saving || pending !== null} />
   </section>
 }
