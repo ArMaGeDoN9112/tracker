@@ -1760,6 +1760,13 @@ test('opens recent completions and their saved snapshots without changing the se
 
 test('copies an ordered routine into a new draft and discards an edited copy without touching the original or its completion', async ({page}, testInfo) => {
   const {name, entries, headers, items, id} = await seedRoutineOrder(page, testInfo.project.name, 'Копирование', true)
+  await page.setViewportSize({width:320,height:740})
+  const secondName = `Другой ${crypto.randomUUID().slice(0,8)} ${'Д'.repeat(90)}`
+  const second = await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:secondName,items:[items[1]],
+  }})
+  expect(second.ok()).toBe(true)
+  await page.reload()
   const day = '2008-07-14'
   const saved = await page.request.post('/api/activity/routine-completions',{headers,data:{
     operation_id:crypto.randomUUID(),routine_id:id,day,minutes:19,
@@ -1775,6 +1782,11 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   const form = region.getByRole('form',{name:'Новый комплекс'})
   const start = region.getByRole('button',{name:'Создать комплекс'})
   const title = form.getByLabel('Название комплекса')
+  const source = form.getByText('Состав скопирован из:',{exact:false})
+  const secondCard = region.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
+    .filter({has:page.getByText(secondName,{exact:true})})
+  await secondCard.getByText(secondName,{exact:true}).click()
+  const secondCopy = secondCard.getByRole('button',{name:'Скопировать состав в новый комплекс',exact:true})
   const cancel = form.getByRole('button',{name:'Отменить создание комплекса'})
   const attempts: unknown[] = []
   await page.route('**/api/activity/routines', route => {
@@ -1810,6 +1822,7 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   await expect(snapshot).toHaveText(frozenPlan)
 
   await start.click()
+  await expect(source).toHaveCount(0)
   await title.fill('Не заменять этот черновик')
   await expect(copy).toBeDisabled()
   await expect(title).toHaveValue('Не заменять этот черновик')
@@ -1817,6 +1830,8 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   if (testInfo.project.name === 'phone') await copy.tap()
   else await copy.press('Enter')
   await expect(title).toBeFocused()
+  await expect(source).toHaveText(`Состав скопирован из: ${name}`)
+  await expect(title).toHaveAccessibleDescription(`Состав скопирован из: ${name}`)
   await expect(title).toHaveValue('')
   await expect(form.getByRole('list',{name:'Состав нового комплекса'}).locator('strong'))
     .toHaveText([entries[0].name,entries[1].name,entries[0].name,entries[2].name])
@@ -1845,7 +1860,17 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   expect(await read()).toEqual(catalogueBefore)
   expect(await completion(id)).toEqual(before)
 
+  await start.click()
+  await expect(source).toHaveCount(0)
+  await expect(title).toHaveValue('')
+  await cancel.click()
+  await secondCopy.click()
+  await expect(source).toHaveText(`Состав скопирован из: ${secondName}`)
+  await expect(title).toHaveValue('')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await cancel.click()
   await copy.click()
+  await expect(source).toHaveText(`Состав скопирован из: ${name}`)
   await expect(title).toHaveValue('')
   await expect(plan1).toHaveValue('30')
   await expect(plan3).toHaveValue('12')
@@ -1854,8 +1879,8 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   await form.getByLabel('План 3 (сек, необязательно)').fill('14')
   await form.getByRole('button',{name:'Сохранить комплекс',exact:true}).click()
   await expect(region.getByText(newName,{exact:true})).toBeVisible()
-  expect(attempts).toEqual([expect.objectContaining({name:newName,items:items.map((item,index) =>
-    index === 2 ? {...item,planned_count:14} : item)})])
+  expect(attempts).toEqual([{operation_id:expect.any(String),name:newName,items:items.map((item,index) =>
+    index === 2 ? {...item,planned_count:14} : item)}])
   expect(writes).toEqual(['POST /api/activity/routines'])
   const rows = await read()
   const variant = rows.find((row:{name:string}) => row.name === newName)
@@ -1863,6 +1888,9 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   expect(rows.find((row:{id:string}) => row.id === id)).toEqual(expect.objectContaining({name,items}))
   expect(await completion(variant.id)).toMatchObject({completion:null})
   expect(await completion(id)).toEqual(before)
+  await start.click()
+  await expect(source).toHaveCount(0)
+  await expect(title).toHaveValue('')
   await expect(date).toHaveValue(day)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

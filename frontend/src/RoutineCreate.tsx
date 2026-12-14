@@ -97,6 +97,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [editSaved, setEditSaved] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
+  const [sourceName, setSourceName] = useState<string | null>(null)
   const [exerciseId, setExerciseId] = useState('')
   const [items, setItems] = useState<DraftItem[]>([])
   const [saving, setSaving] = useState(false)
@@ -154,6 +155,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
 
   function close() {
     setOpen(false)
+    setSourceName(null)
     setName('')
     setItems([])
     setExerciseId('')
@@ -170,6 +172,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       draft.push({key: draft.length + 1, exercise, count: item.planned_count?.toString() ?? ''})
     }
     nextId.current = draft.length
+    setSourceName(row.name)
     setName('')
     setItems(draft)
     setExerciseId('')
@@ -260,8 +263,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     {editSaved && <p role="status">{editSaved}</p>}
     <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
       <p className="muted">Чтобы скопировать другой состав, сначала сохраните или закройте этот черновик.</p>
+      {sourceName !== null && <p id="routine-copy-source">Состав скопирован из: <strong>{sourceName}</strong></p>}
       <label htmlFor="routine-name">Название комплекса</label>
-      <input id="routine-name" ref={nameInput} value={name} disabled={locked} onChange={event => setName(event.currentTarget.value)} />
+      <input id="routine-name" ref={nameInput} value={name} disabled={locked}
+        aria-describedby={sourceName === null ? undefined : 'routine-copy-source'} onChange={event => setName(event.currentTarget.value)} />
       <label htmlFor="routine-exercise">Упражнение из каталога</label>
       <select id="routine-exercise" value={selected?.id ?? ''} disabled={locked || !exercises?.length || items.length >= maxItems}
         onChange={event => setExerciseId(event.currentTarget.value)}>
