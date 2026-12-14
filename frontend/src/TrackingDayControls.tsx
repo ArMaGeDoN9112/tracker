@@ -15,6 +15,7 @@ type TrackingDayControlsProps = {
 
 export function TrackingDayControls({ inputId, inputRef, label, groupLabel, day, today, locked, onSelect, onRefresh }: TrackingDayControlsProps) {
   const atToday = day >= today
+  const yesterday = today > earliestTrackingDay ? adjacentDay(today, -1) : null
   const hintId = `${inputId}-future-hint`
   return <div className="habit-day" role="group" aria-label={groupLabel}>
     <label htmlFor={inputId}>{label}</label>
@@ -23,9 +24,9 @@ export function TrackingDayControls({ inputId, inputRef, label, groupLabel, day,
       onChange={event => {
         if (event.currentTarget.validity.valid && event.currentTarget.value) onSelect(event.currentTarget.value)
       }} />
-    <button type="button" disabled={locked} onClick={() => onSelect(null)}>Сегодня</button>
-    <button type="button" disabled={locked || today <= earliestTrackingDay}
-      onClick={() => onSelect(adjacentDay(today, -1))}>Вчера</button>
+    <button type="button" aria-pressed={day === today} disabled={locked} onClick={() => onSelect(null)}>Сегодня</button>
+    <button type="button" aria-pressed={day === yesterday} disabled={locked || yesterday === null}
+      onClick={() => { if (yesterday) onSelect(yesterday) }}>Вчера</button>
     <button type="button" disabled={locked || day <= earliestTrackingDay}
       onClick={() => onSelect(adjacentDay(day, -1))}>Предыдущий день</button>
     <button type="button" disabled={locked || atToday}

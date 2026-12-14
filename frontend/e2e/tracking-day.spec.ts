@@ -103,3 +103,64 @@ test('keeps date navigation keyboard-accessible at 320px with double-sized text'
   }
   expect(writes).toEqual([])
 })
+
+test('highlights only the matching Moscow shortcut across a month boundary and empty days', async ({ page }) => {
+  const firstOfMarch = '1980-03-01'
+  const leapDay = '1980-02-29'
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.clock.setFixedTime(new Date('2099-12-01T04:30:00Z'))
+  // Serve real empty historical days while controlling the server's default Moscow day.
+  await page.route(/\/api\/(?:habits\/marks|reading)(?:\?.*)?$/, async route => {
+    const url = new URL(route.request().url())
+    if (route.request().method() !== 'GET' || url.searchParams.has('day')) return route.continue()
+    url.searchParams.set('day', firstOfMarch)
+    return route.fulfill({ response: await route.fetch({ url: url.href }) })
+  })
+  await page.goto('/?section=habits')
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const habits = page.getByRole('group', { name: 'День привычек', exact: true })
+  const reading = page.getByRole('group', { name: 'День чтения', exact: true })
+  const habitDay = habits.getByLabel('День по Москве:', { exact: true })
+  const readingDay = reading.getByLabel('День чтения по Москве', { exact: true })
+  const today = (g: typeof habits) => g.getByRole('button', { name: 'Сегодня', exact: true })
+  const yesterday = (g: typeof habits) => g.getByRole('button', { name: 'Вчера', exact: true })
+  const assertPressed = async (group: typeof habits, expected: 'today' | 'yesterday' | 'neither') => {
+    await expect(today(group)).toHaveAttribute('aria-pressed', String(expected === 'today'))
+    await expect(yesterday(group)).toHaveAttribute('aria-pressed', String(expected === 'yesterday'))
+    await expect(today(group)).toHaveCSS('font-weight', expected === 'today' ? '700' : '500')
+    await expect(yesterday(group)).toHaveCSS('font-weight', expected === 'yesterday' ? '700' : '500')
+  }
+
+  await expect(habitDay).toHaveValue(firstOfMarch)
+  await expect(habitDay).toHaveAttribute('max', firstOfMarch)
+  const writes: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(pathname)
+  })
+  await assertPressed(habits, 'today')
+  await habitDay.fill(leapDay)
+  await assertPressed(habits, 'yesterday')
+  await expect(page.getByRole('region', { name: 'Чтение', exact: true }).getByRole('status')).toHaveText('Нет записи')
+
+  await page.getByRole('link', { name: 'Открыть книги', exact: true }).click()
+  await expect(readingDay).toHaveValue(leapDay)
+  await assertPressed(reading, 'yesterday')
+  await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  await reading.getByRole('button', { name: 'Предыдущий день', exact: true }).press('Enter')
+  await expect(readingDay).toHaveValue('1980-02-28')
+  await assertPressed(reading, 'neither')
+  await yesterday(reading).press('Space')
+  await expect(readingDay).toHaveValue(leapDay)
+  await assertPressed(reading, 'yesterday')
+  await expect(yesterday(reading)).toBeFocused()
+  await readingDay.fill(firstOfMarch)
+  await assertPressed(reading, 'today')
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  await expect(habitDay).toHaveValue(firstOfMarch)
+  await assertPressed(habits, 'today')
+  await expect(habits.getByRole('button', { name: 'Следующий день', exact: true })).toBeDisabled()
+  expect(writes).toEqual([])
+})
