@@ -99,6 +99,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [name, setName] = useState('')
   const [sourceName, setSourceName] = useState<string | null>(null)
   const [exerciseId, setExerciseId] = useState('')
+  const [exerciseQuery, setExerciseQuery] = useState('')
+  const exerciseSearch = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<DraftItem[]>([])
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<RoutineWrite | null>(null)
@@ -113,7 +115,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const draftMoveFocus = useRef<string | null>(null)
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
-  const selected = byId.get(exerciseId)
+  const exerciseTerm = searchKey(exerciseQuery)
+  const exerciseOptions = exercises?.filter(row => searchKey(row.name).includes(exerciseTerm)) ?? []
+  const selected = exerciseOptions.find(row => row.id === exerciseId)
+  const draftPickerLocked = locked || items.length >= maxItems
   const matches = (name: string) => !searchTerm || searchKey(name).includes(searchTerm)
   const pinned = (id: string) => editing?.id === id || completionEdits.has(id)
   const matchCount = state.state === 'ready' ? state.rows.filter(row => matches(row.name)).length : null
@@ -181,6 +186,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     setName('')
     setItems([])
     setExerciseId('')
+    setExerciseQuery('')
     setError('')
     trigger.current?.focus()
   }
@@ -198,6 +204,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     setName('')
     setItems(draft)
     setExerciseId('')
+    setExerciseQuery('')
     setSaved(false)
     setEditSaved(null)
     setError('')
@@ -289,11 +296,30 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       <label htmlFor="routine-name">Название комплекса</label>
       <input id="routine-name" ref={nameInput} value={name} disabled={locked}
         aria-describedby={sourceName === null ? undefined : 'routine-copy-source'} onChange={event => setName(event.currentTarget.value)} />
+      {!!exercises?.length && <>
+        <label htmlFor="routine-exercise-search">Поиск упражнения в черновике</label>
+        <input id="routine-exercise-search" type="search" autoComplete="off" ref={exerciseSearch}
+          value={exerciseQuery} disabled={draftPickerLocked}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault()
+          }}
+          onChange={event => {
+            const query = event.currentTarget.value
+            if (selected && !searchKey(selected.name).includes(searchKey(query))) setExerciseId('')
+            setExerciseQuery(query)
+          }} />
+        {exerciseQuery !== '' && <button type="button" className="secondary" disabled={draftPickerLocked}
+          onClick={() => {
+            setExerciseQuery('')
+            exerciseSearch.current?.focus()
+          }}>Очистить поиск в черновике</button>}
+        {exerciseTerm && exerciseOptions.length === 0 && <p role="status">Упражнения по запросу не найдены.</p>}
+      </>}
       <label htmlFor="routine-exercise">Упражнение из каталога</label>
-      <select id="routine-exercise" value={selected?.id ?? ''} disabled={locked || !exercises?.length || items.length >= maxItems}
+      <select id="routine-exercise" value={selected?.id ?? ''} disabled={draftPickerLocked || exerciseOptions.length === 0}
         onChange={event => setExerciseId(event.currentTarget.value)}>
         <option value="">Выберите упражнение</option>
-        {exercises?.map(row => <option key={row.id} value={row.id}>
+        {exerciseOptions.map(row => <option key={row.id} value={row.id}>
           {row.name} ({unit(row.kind) ?? 'отметка'})
         </option>)}
       </select>

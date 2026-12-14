@@ -1,0 +1,70 @@
+import {expect, test} from '@playwright/test'
+
+test('filters exercise choices without changing the copy, the day or the exercise catalog', async ({page}) => {
+  await page.setViewportSize({width:320,height:780})
+  await page.goto('/?section=habits')
+  await page.getByLabel('Логин').fill('synthetic-owner')
+  await page.getByLabel('Пароль').fill('😀'.repeat(600))
+  await page.getByRole('button',{name:'Войти',exact:true}).click()
+  const date=page.getByLabel('День по Москве:')
+  await expect(date).toBeVisible()
+  const headers={Origin:'https://localhost:5173','X-CSRF-Token':
+    (await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
+  const create=async(path:string,data:object)=>{
+    const response=await page.request.post(path,{headers,data:{operation_id:crypto.randomUUID(),...data}})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const tag=crypto.randomUUID().slice(0,8), name=`Подъём ${tag}`
+  const a=await create('/api/activity/exercises',{name,kind:'repetitions'})
+  const b=await create('/api/activity/exercises',{name,kind:'time'})
+  const c=await create('/api/activity/exercises',{name:`Шаг ${tag}`,kind:'check'})
+  const source=`Источник ${tag}`, copy=`Копия ${tag}`, day='2011-06-11'
+  await create('/api/activity/routines',{name:source,items:[{exercise_id:a,planned_count:7}]})
+  await page.reload()
+  await date.fill(day)
+  const section=page.getByRole('region',{name:'Комплексы упражнений'})
+  await section.getByText(source,{exact:true}).click()
+  await section.getByRole('button',{name:'Скопировать состав в новый комплекс',exact:true}).click()
+  const form=section.getByRole('form',{name:'Новый комплекс'})
+  const search=form.getByLabel('Поиск упражнения в черновике')
+  const picker=form.getByLabel('Упражнение из каталога')
+  const options=picker.locator('option')
+  const add=form.getByRole('button',{name:'Добавить в комплекс',exact:true})
+  const writes:unknown[]=[]
+  await page.route('**/api/activity/routines',async route=>{
+    if(route.request().method()==='POST') writes.push(route.request().postDataJSON())
+    await route.continue()
+  })
+  await form.getByLabel('Название комплекса').fill(copy)
+  await picker.selectOption(c)
+  await search.fill(`  ${name.normalize('NFD').toUpperCase()}  `)
+  await expect(options).toHaveCount(3)
+  await expect(options.filter({hasText:`${name} (повт.)`})).toHaveAttribute('value',a)
+  await expect(options.filter({hasText:`${name} (сек)`})).toHaveAttribute('value',b)
+  await expect(picker).toHaveValue('')
+  await expect(add).toBeDisabled()
+  await picker.selectOption(b)
+  await add.click()
+  await form.getByLabel('План 2 (сек, необязательно)').fill('21')
+  await search.fill(`Нет ${tag}`)
+  await search.press('Enter')
+  await expect(picker).toBeDisabled()
+  await expect(form.getByText('Упражнения по запросу не найдены.')).toBeVisible()
+  await form.getByRole('button',{name:'Очистить поиск в черновике'}).click()
+  await expect(search).toBeFocused()
+  await expect(options.filter({hasText:`Шаг ${tag}`})).toHaveCount(1)
+  await expect(form.getByLabel('Название комплекса')).toHaveValue(copy)
+  await expect(form.getByLabel('План 1 (повт., необязательно)')).toHaveValue('7')
+  await expect(form.getByLabel('План 2 (сек, необязательно)')).toHaveValue('21')
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await form.getByRole('button',{name:'Сохранить комплекс',exact:true}).click()
+  await expect(section.getByText(copy,{exact:true})).toBeVisible()
+  expect(writes).toEqual([{operation_id:expect.any(String),name:copy,
+    items:[{exercise_id:a,planned_count:7},{exercise_id:b,planned_count:21}]}])
+  await section.getByRole('button',{name:'Создать комплекс',exact:true}).click()
+  await expect(search).toHaveValue('')
+  await expect(page.getByLabel('Поиск упражнений по названию')).toHaveValue('')
+})
