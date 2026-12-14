@@ -1411,6 +1411,7 @@ test('keeps one habit search result when crossing its archive date in both direc
   const query=`  ${name.toUpperCase()}  `
   const show=habits.getByRole('button',{name:/^Показать архив/})
   const hide=habits.getByRole('button',{name:'Скрыть архив',exact:true})
+  const archiveCount=habits.getByText(/^Показано архивных привычек:/)
   const outside=habits.getByText('Среди привычек вне архива ничего не найдено.',{exact:true})
   const writes:string[]=[]
   page.on('request',req=>{
@@ -1438,6 +1439,7 @@ test('keeps one habit search result when crossing its archive date in both direc
   await expect(card).toHaveCount(1)
   await expect(card.getByText('Состояние на выбранный день: В архиве',{exact:true})).toBeVisible()
   await expect(card.locator('time')).toHaveAttribute('datetime',start)
+  await expect(archiveCount).toHaveText(/^Показано архивных привычек: 1 из /)
   await expect(card.getByRole('button',{name:'Выполнено',exact:true})).toHaveCount(0)
 
   await previous.click()
@@ -1445,12 +1447,14 @@ test('keeps one habit search result when crossing its archive date in both direc
   await expect(card).toHaveCount(1)
   await expect(card.getByText('Состояние на выбранный день: Активна',{exact:true})).toBeVisible()
   await expect(card.locator('time')).toHaveCount(0)
+  await expect(archiveCount).toHaveCount(0)
   await expect(outside).toHaveCount(0)
   await expect(habits.locator('#habit-search-scope')).toHaveCount(0)
   await expect(search).toHaveValue(query)
   await next.click()
   await expect(date).toHaveValue(start)
   await expect(card.locator('time')).toHaveAttribute('datetime',start)
+  await expect(archiveCount).toHaveText(/^Показано архивных привычек: 1 из /)
   await expect(card).toHaveCount(1)
   await expect(search).toHaveValue(query)
   await hide.click()
@@ -1618,6 +1622,7 @@ test('keeps the selected habit summary when opening and closing the archive', as
     await show.click()
     await expect(hide).toHaveAttribute('aria-expanded', 'true')
     await expect(scope).toHaveText('Поиск включает архивные привычки.')
+    await expect(habits.getByText(/^Показано архивных привычек: 1 из /)).toBeVisible()
     await expect(card(archivedName).getByText('Состояние на выбранный день: В архиве', { exact: true })).toBeVisible()
     await checkSummary(mode)
     if (info.project.name === 'phone') await hide.tap()
@@ -1625,6 +1630,7 @@ test('keeps the selected habit summary when opening and closing the archive', as
     await expect(show).toHaveAttribute('aria-expanded', 'false')
     await expect(search).toHaveAccessibleDescription('Архив закрыт и не участвует в поиске.')
     await expect(card(archivedName)).toHaveCount(0)
+    await expect(habits.getByText(/^Показано архивных привычек:/)).toHaveCount(0)
     await checkSummary(mode)
   }
   await expect(card(activeName).getByRole('status')).toHaveText('Выполнено')

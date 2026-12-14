@@ -110,18 +110,18 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     ? list.habits.filter(habit => stateById.get(habit.id)?.status !== 'archived') : []
   const matchesName = (habit: Habit) => !query || habitNameSearchKey(habit.name).includes(query)
   const matches = (habit: Habit) => (kindFilter === 'all' || habit.kind === kindFilter) && matchesName(habit)
-  const archiveHasMatch = list.state === 'ready' && list.habits.some(habit =>
-    stateById.get(habit.id)?.status === 'archived' && matchesName(habit))
   const visibleHabits = list.state === 'ready' ? list.habits.filter(habit => {
     if (habit.id === editingId || habit.id === quantity.pending?.habitId) return true
     if (stateById.get(habit.id)?.status === 'archived') return archiveOpen && matchesName(habit)
     return matches(habit)
   }) : []
   const isActive = (habit: Habit) => stateById.get(habit.id)?.status === 'active'
-  const activeHabitsForCount = (query || kindFilter !== 'all') && list.state === 'ready'
-    && lifecycle.fresh && !lifecycleLocked && states?.day === selectedDay
-    && list.habits.every(habit => stateById.has(habit.id))
-    ? list.habits.filter(isActive) : null
+  const confirmedHabits = list.state === 'ready' && lifecycle.fresh && !lifecycleLocked
+    && states?.day === selectedDay && list.habits.every(habit => stateById.has(habit.id)) ? list.habits : null
+  const activeHabitsForCount = query || kindFilter !== 'all' ? confirmedHabits?.filter(isActive) : null
+  const archivedHabitsForCount = archiveOpen && query
+    ? confirmedHabits?.filter(habit => stateById.get(habit.id)?.status === 'archived') : null
+  const archiveMatchCount = archivedHabitsForCount?.filter(matchesName).length
   const sortedActive = sort === 'title' ? visibleHabits.filter(isActive)
     .sort((first, second) => titleCollator.compare(first.name, second.name)).values() : null
   // Only active cards exchange positions; other visible cards keep their slots.
@@ -332,8 +332,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           : query ? 'Нет привычек с таким названием и типом вне архива.' : 'Нет привычек выбранного типа вне архива.'}</p>}
       {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
-      {archiveOpen && query && list.state === 'ready' && !archiveHasMatch &&
-        <p role="status" className="muted">В архиве ничего не найдено.</p>}
+      <div role="status" className="muted">
+        {archivedHabitsForCount && archiveMatchCount !== undefined && <>
+          <p>Показано архивных привычек: {archiveMatchCount.toLocaleString('ru-RU')} из {archivedHabitsForCount.length.toLocaleString('ru-RU')}.</p>
+          {archiveMatchCount === 0 && <p>В архиве ничего не найдено.</p>}
+        </>}
+      </div>
       {metadataResult === 'saved' && <p role="status">Карточка привычки сохранена.</p>}
       {metadataResult === 'conflict' && <p className="error" role="alert">
         Карточка уже изменилась. Дождитесь обновления списка и откройте её снова.
