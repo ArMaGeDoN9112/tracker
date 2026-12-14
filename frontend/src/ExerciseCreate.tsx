@@ -189,8 +189,11 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
           setQuery('')
           search.current?.focus()
         }}>Очистить поиск упражнений</button>}
-        {visibleRows.length === 0 ? <p className="muted" role="status">Упражнения не найдены.</p>
-          : <ul aria-label="Сохранённые упражнения">
+        <div role="status" className="muted">
+          {key && <p>Показано упражнений: {visibleRows.length} из {state.rows.length}</p>}
+          {visibleRows.length === 0 && <p>Упражнения не найдены.</p>}
+        </div>
+        {visibleRows.length > 0 && <ul aria-label="Сохранённые упражнения">
             {visibleRows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span>
               <button type="button" className="secondary" disabled={editing !== null}
                 aria-label={`Переименовать: ${row.name}`} onClick={() => {

@@ -359,7 +359,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   const {date,card}=await openHabits(page)
   const headers={Origin:'https://localhost:5173','X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
   const name=`Подъём • ${info.project.name}`
-  const other=`Выпады для поиска • ${info.project.name}`
+  const other=`Выпады для поиска • ${info.project.name} ${'Д'.repeat(65)}`
   const renamed=`Ступенька • ${info.project.name}`
   const seed=async (name:string,kind:string)=>{
     const response=await page.request.post('/api/activity/exercises',{headers,data:{operation_id:crypto.randomUUID(),name,kind}})
@@ -376,15 +376,26 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await expect(search).toBeVisible()
   const clear=catalog.getByRole('button',{name:'Очистить поиск упражнений',exact:true})
   await expect(clear).toHaveCount(0)
+  const count=catalog.getByText(/^Показано упражнений:/)
+  const total=await rows.count()
+  await expect(count).toHaveCount(0)
   const requests:string[]=[]
-  await page.route(/\/api\/activity\/(exercises|routines)(?:[/?].*)?$/,route=>{
+  let failRead=false
+  let release!:()=>void
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  await page.route(/\/api\/activity\/(exercises|routines)(?:[/?].*)?$/,async route=>{
     requests.push(route.request().method())
+    if(failRead && route.request().method()==='GET' && new URL(route.request().url()).pathname==='/api/activity/exercises'){
+      await gate
+      return route.fulfill({status:503,json:{}})
+    }
     return route.continue()
   })
   const spelling=`  ПОДЪЕ\u0308М • ${info.project.name.toUpperCase()}  `
   await search.fill(spelling)
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(name)
+  await expect(count).toHaveText(`Показано упражнений: 1 из ${total}`)
   const routines=page.getByRole('region',{name:'Комплексы упражнений'})
   await routines.getByRole('button',{name:'Создать комплекс',exact:true}).click()
   const compose=routines.getByRole('form',{name:'Новый комплекс'})
@@ -403,6 +414,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
     await expect(search).toBeFocused()
     await expect(search).toHaveValue('')
     await expect(clear).toHaveCount(0)
+    await expect(count).toHaveCount(0)
     await expect(rows.filter({hasText:other})).toBeVisible()
     await expect(rows.filter({hasText:name})).toBeVisible()
     await expect(picker).toHaveValue(nameId)
@@ -414,13 +426,15 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   }
 
   await search.fill('неттакогосовпадения')
-  await expect(catalog.getByRole('status')).toHaveText('Упражнения не найдены.')
+  await expect(catalog.getByText('Упражнения не найдены.',{exact:true})).toBeVisible()
+  await expect(count).toHaveText(`Показано упражнений: 0 из ${total}`)
   await search.press('Tab')
   await expect(clear).toBeFocused()
   await page.keyboard.press('Enter')
   await checkReset()
 
   await search.fill('   ')
+  await expect(count).toHaveCount(0)
   await expect(rows.filter({hasText:name})).toBeVisible()
   await expect(rows.filter({hasText:other})).toBeVisible()
   await clear.click()
@@ -431,15 +445,28 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await search.fill(spelling)
   await catalog.getByRole('button',{name:`Переименовать: ${name}`,exact:true}).click()
   await catalog.getByLabel('Новое название').fill(renamed)
+  failRead=true
   await catalog.getByRole('button',{name:'Сохранить название',exact:true}).click()
+  try {
+    await expect(catalog.getByText('Загружаем упражнения…',{exact:true})).toBeVisible()
+    await expect(count).toHaveCount(0)
+  } finally {release()}
+  await expect(catalog.getByRole('alert')).toHaveText('Не удалось загрузить каталог упражнений.')
+  await expect(count).toHaveCount(0)
+  failRead=false
+  await catalog.getByRole('button',{name:'Повторить загрузку упражнений',exact:true}).click()
+  await expect(count).toHaveText(`Показано упражнений: 0 из ${total}`)
   await expect(catalog.getByText('Упражнения не найдены.',{exact:true})).toBeVisible()
   await expect(search).toHaveValue(spelling)
   await search.fill(renamed.toUpperCase())
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(renamed)
+  await expect(count).toHaveText(`Показано упражнений: 1 из ${total}`)
   await expect(date).toHaveValue('2008-07-26')
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   expect(requests.filter(method=>method!=='GET')).toEqual(['PUT'])
+  await search.fill('выпады для поиска')
+  await expect(rows.filter({hasText:other})).toBeVisible()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
