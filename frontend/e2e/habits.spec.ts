@@ -1757,3 +1757,79 @@ test('sorts only visible active habits and preserves ties, filters and archive',
   await expect(labels).toHaveText(initial)
   expect(requests).toEqual([])
 })
+
+test('counts only matching active habits after their selected-day states are confirmed', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const rows = [
+    { id: 'check-stretch', name: 'Растяжка', kind: 'check', status: 'active' },
+    { id: 'quantity-stretch', name: 'Растяжка', kind: 'quantity', status: 'active' },
+    { id: 'active-other', name: 'Разминка', kind: 'check', status: 'active' },
+    { id: 'paused-stretch', name: 'Растяжка', kind: 'check', status: 'paused' },
+    { id: 'archived-stretch', name: 'Растяжка', kind: 'check', status: 'archived' },
+  ]
+  await page.route(/\/api\/habits$/, route => route.fulfill({ json: rows.map(({ id, name, kind }) => ({
+    id, name, kind, description: id, unit: kind === 'quantity' ? 'мин' : null,
+    created_at: '1997-03-01T10:00:00Z', revision: 1,
+  })) }))
+  const less = '1997-03-03'
+  let fail = true
+  let release: () => void = () => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/habits/lifecycle?day=*', async route => {
+    const day = new URL(route.request().url()).searchParams.get('day')
+    if (day === less && fail) {
+      await gate
+      return route.fulfill({ status: 503, json: {} })
+    }
+    return route.fulfill({ json: {
+      day, today: '2025-01-21', next_effective_day: '2025-01-22',
+      habits: rows.map(({ id, status }) => ({
+        habit_id: id, status: day === less && id === 'check-stretch' ? 'paused' : status,
+        today_status: status, revision: 1, scheduled: null,
+      })),
+    } })
+  })
+
+  await openHabits(page)
+  const list = page.getByRole('region', { name: 'Мои привычки', exact: true })
+  const count = list.getByText(/^Показано активных привычек:/)
+  const search = list.getByRole('searchbox', { name: 'Поиск привычки по названию' })
+  const type = list.getByLabel('Тип привычки', { exact: true })
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  await expect(search).toBeVisible()
+  await expect(list.getByRole('button', { name: /^Показать архив/ })).toBeVisible()
+  const writes: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/habits') && request.method() !== 'GET') writes.push(request.method())
+  })
+  await expect(count).toHaveCount(0)
+  await type.selectOption('check')
+  await expect(count).toHaveText('Показано активных привычек: 2 из 3.')
+  await search.fill('  РАСТЯЖКА  ')
+  await expect(count).toHaveText('Показано активных привычек: 1 из 3.')
+  await type.selectOption('all')
+  await expect(count).toHaveText('Показано активных привычек: 2 из 3.')
+  await list.getByRole('button', { name: /^Показать архив/ }).click()
+  await expect(list.getByRole('listitem').filter({ has: page.getByText('Растяжка', { exact: true }) })).toHaveCount(4)
+  await expect(count).toHaveText('Показано активных привычек: 2 из 3.')
+  await search.fill('нет совпадений')
+  await expect(count).toHaveText('Показано активных привычек: 0 из 3.')
+  await search.fill('Растяжка')
+  try {
+    await date.fill(less)
+    await expect(count).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(list.getByText('Не удалось загрузить состояния привычек.')).toBeVisible()
+  await expect(count).toHaveCount(0)
+  fail = false
+  await list.getByRole('button', { name: 'Повторить загрузку состояний' }).click()
+  await expect(count).toHaveText('Показано активных привычек: 1 из 2.')
+  await expect(search).toHaveValue('Растяжка')
+  await expect(date).toHaveValue(less)
+  await list.getByRole('button', { name: 'Очистить поиск' }).click()
+  await expect(count).toHaveCount(0)
+  expect(writes).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

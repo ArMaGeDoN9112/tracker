@@ -118,6 +118,10 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     return matches(habit)
   }) : []
   const isActive = (habit: Habit) => stateById.get(habit.id)?.status === 'active'
+  const activeHabitsForCount = (query || kindFilter !== 'all') && list.state === 'ready'
+    && lifecycle.fresh && !lifecycleLocked && states?.day === selectedDay
+    && list.habits.every(habit => stateById.has(habit.id))
+    ? list.habits.filter(isActive) : null
   const sortedActive = sort === 'title' ? visibleHabits.filter(isActive)
     .sort((first, second) => titleCollator.compare(first.name, second.name)).values() : null
   // Only active cards exchange positions; other visible cards keep their slots.
@@ -319,6 +323,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           else listHeading.current?.focus()
         }}>Сбросить фильтры</button>}
       </div>}
+      <div role="status" className="muted">
+        {activeHabitsForCount && <p>Показано активных привычек: {activeHabitsForCount.filter(matches).length.toLocaleString('ru-RU')} из {activeHabitsForCount.length.toLocaleString('ru-RU')}.</p>}
+      </div>
       {(query || kindFilter !== 'all') && list.state === 'ready' && !nonArchived.some(matches) &&
         <p role="status" className="muted">{kindFilter === 'all'
           ? 'Среди привычек вне архива ничего не найдено.'
