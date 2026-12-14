@@ -356,8 +356,11 @@ export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVer
             </form>}
             <button type="button" ref={removeButton} className="secondary" hidden={confirming || editing}
               onClick={() => setConfirmKey(key)}>Снять отметку комплекса</button>
-            {confirming && <div role="group" aria-label="Подтверждение снятия отметки комплекса">
-              <p>Снять отметку за {day}?</p>
+            {confirming && <div role="group" aria-label="Подтверждение снятия отметки комплекса"
+              aria-describedby={`routine-remove-day-${routineId}`}>
+              <p id={`routine-remove-day-${routineId}`}>Дата отметки по Москве:{' '}
+                <time dateTime={day}>{day.split('-').reverse().join('.')}</time>
+              </p>
               <HabitLink habitId={current.completion.habitId} labelsById={routineHabits.labelsById} confirming />
               <button type="button" ref={keepButton} className="secondary" onClick={() => {
                 restoreFocus.current = true
