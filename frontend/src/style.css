@@ -709,6 +709,12 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-summary-days>li { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px 6px; border:1px solid var(--border); border-radius:6px; }
 .habit-summary-days button { min-width:44px; min-height:44px; }
 .habit-summary-symbol { font-weight:700; }
+.habit-summary-legend {
+  display:flex; flex-wrap:wrap; gap:4px 12px; list-style:none; margin:8px 0; padding:0;
+  font-size:.875rem;
+}
+.habit-summary-legend>li { display:flex; align-items:baseline; gap:4px; }
+.habit-summary-legend .habit-summary-symbol { flex:0 0 1.15em; text-align:center; }
 .habit-summary-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; list-style:none; margin:4px 0; padding:0; max-width:32rem; }
 .habit-summary-weekdays { text-align:center; font-size:.75rem; color:var(--muted); }
 .habit-summary-week button,.habit-summary-excluded {

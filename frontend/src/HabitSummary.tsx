@@ -13,10 +13,11 @@ type HabitSummaryItem = {
 type Summary = { start: string; end: string; habits: HabitSummaryItem[] }
 type SummaryState = { key: string; state: 'ready'; data: Summary } | { key: string; state: 'error' }
 
-const labels: Record<Status, { text: string; mark: string }> = {
+const labels: Record<Status | 'excluded', { text: string; mark: string }> = {
   done: { text: 'Выполнено', mark: '✓' },
   not_done: { text: 'Не выполнено', mark: '×' },
   no_record: { text: 'Нет записи', mark: '○' },
+  excluded: { text: 'День не учитывается', mark: '—' },
 }
 
 function displayDate(day: string) {
@@ -126,9 +127,13 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           {current.data.habits.length > 0 && <p className="muted habit-summary-range">
             Дни до создания привычки, во время паузы и в архиве не учитываются.
           </p>}
-          {grid && current.data.habits.length > 0 && <p className="muted habit-summary-range">
-            ✓ Выполнено · × Не выполнено · ○ Нет записи · — День не учитывается
-          </p>}
+          {grid && current.data.habits.length > 0 && <ul className="habit-summary-legend" role="list"
+            aria-label="Обозначения календаря привычек">
+            {Object.values(labels).map(({ text, mark }) => <li key={text}>
+              <span className="habit-summary-symbol" aria-hidden="true">{mark}</span>
+              <span>{text}</span>
+            </li>)}
+          </ul>}
           {current.data.habits.length === 0
             ? <p className="muted">В этот период привычек ещё не было.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">
@@ -172,8 +177,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                               aria-label={`Открыть день привычки ${fullDate}: ${labels[status].text}`}
                               onClick={() => navigateDay(date)}>
                               {shortDate}<span aria-hidden="true">{labels[status].mark}</span>
-                            </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: день не учитывается`}
-                              role="img">{shortDate}<span aria-hidden="true">—</span></span>}
+                            </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: ${labels.excluded.text.toLowerCase()}`}
+                              role="img">{shortDate}<span aria-hidden="true">{labels.excluded.mark}</span></span>}
                           </li>
                         })}
                       </ul>
