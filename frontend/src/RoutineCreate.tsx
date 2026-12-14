@@ -279,6 +279,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       {exercises === null && <p>Упражнения пока недоступны. После загрузки каталога можно продолжить.</p>}
       <button type="button" className="secondary" disabled={locked || !selected || items.length >= maxItems}
         onClick={add}>Добавить в комплекс</button>
+      <p role="status" className="muted">Позиций в черновике: {items.length}</p>
       {items.length > 0 && <ol aria-label="Состав нового комплекса">{items.map((item, index) => {
         const label = unit(item.exercise.kind)
         return <li key={item.key}><strong>{byId.get(item.exercise.id)?.name ?? item.exercise.name}</strong>
