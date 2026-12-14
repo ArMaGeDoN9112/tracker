@@ -876,17 +876,21 @@ test('weekly activity counts a minutes correction once after its response is los
   expect(await weekly.json()).toMatchObject({end:day,completions:1,completions_with_minutes:1,total_minutes:37})
 })
 
-test('shows independent weekly activity totals and updates recorded minutes without inventing zero', async ({page},testInfo) => {
+test('shows independent activity totals for 7 and 30 days and counts only recorded minutes', async ({page},testInfo) => {
   const {name,id,headers}=await seedRoutineOrder(page,testInfo.project.name,'Итоги активности')
   if (testInfo.project.name==='phone') await page.setViewportSize({width:320,height:720})
   const desktop=testInfo.project.name==='desktop'
   const day=desktop?'2007-10-12':'2007-11-12'
   const earlier=desktop?'2007-10-06':'2007-11-06'
+  const monthOnly=desktop?'2007-10-01':'2007-11-01'
   const later=desktop?'2007-10-20':'2007-11-20'
   const date=page.getByLabel('День по Москве:')
   await date.fill(day)
   expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
     operation_id:crypto.randomUUID(),routine_id:id,day:earlier,
+  }})).ok()).toBe(true)
+  expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+    operation_id:crypto.randomUUID(),routine_id:id,day:monthOnly,minutes:19,
   }})).ok()).toBe(true)
   const walk=page.getByRole('region',{name:'Прогулка',exact:true})
   await walk.getByRole('button',{name:'Отметить прогулку',exact:true}).click()
@@ -894,15 +898,15 @@ test('shows independent weekly activity totals and updates recorded minutes with
   const summary=walk.getByRole('region',{name:'Сводка активности',exact:true})
   const routines=summary.getByRole('group',{name:'Итоги комплексов'})
   const walks=summary.getByRole('group',{name:'Итоги прогулок'})
-  let reads=0
+  const reads:string[]=[]
   await page.route('**/api/activity/routine-completions/summary?*',async route=>{
     expect(route.request().method()).toBe('GET')
-    expect(new URL(route.request().url()).searchParams.get('days')).toBe('7')
-    if (++reads===1) await route.fulfill({status:503})
+    reads.push(new URL(route.request().url()).searchParams.get('days') ?? '')
+    if (reads.length===1) await route.fulfill({status:503})
     else await route.continue()
   })
   await expect(summary.getByRole('button',{name:'Сводка активности'})).toHaveAttribute('aria-expanded','false')
-  expect(reads).toBe(0)
+  expect(reads).toEqual([])
   await summary.getByRole('button',{name:'Сводка активности'}).click()
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
   await expect(routines.getByRole('alert')).toHaveText('Не удалось загрузить сводку комплексов.')
@@ -919,15 +923,25 @@ test('shows independent weekly activity totals and updates recorded minutes with
   await card.getByLabel('Минуты (необязательно)').fill('12')
   await card.getByRole('button',{name:'Сохранить минуты',exact:true}).click()
   await expect(routines.getByText('Записано: 12 мин (для 1 из 2 выполнений)',{exact:true})).toBeVisible()
+  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+  await expect(routines.getByText('Выполнено комплексов: 3',{exact:true})).toBeVisible()
+  await expect(routines.getByText('Записано: 31 мин (для 2 из 3 выполнений)',{exact:true})).toBeVisible()
+  await expect(date).toHaveValue(day)
+  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
   await card.getByRole('button',{name:'Снять отметку комплекса',exact:true}).click()
   await card.getByRole('button',{name:'Подтвердить снятие',exact:true}).click()
+  await expect(routines.getByText('Выполнено комплексов: 2',{exact:true})).toBeVisible()
+  await expect(routines.getByText('Записано: 19 мин (для 1 из 2 выполнений)',{exact:true})).toBeVisible()
+  await summary.getByRole('button',{name:'7 дней',exact:true}).click()
   await expect(routines.getByText('Выполнено комплексов: 1',{exact:true})).toBeVisible()
   await expect(routines.getByText('Длительность не указана',{exact:true})).toBeVisible()
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
   await date.fill(later)
   await expect(routines.getByText('Выполнено комплексов: 0',{exact:true})).toBeVisible()
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
-  await expect(routines.getByText(/0 мин/)).toHaveCount(0)
+  await expect(routines.getByText(/Записано:|Длительность не указана/)).toHaveCount(0)
+  expect(reads).toContain('30')
+  expect(reads.at(-1)).toBe('7')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
