@@ -109,6 +109,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const heading = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const draftForm = useRef<HTMLFormElement>(null)
+  const draftMoveFocus = useRef<string | null>(null)
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
   const selected = byId.get(exerciseId)
@@ -137,6 +139,26 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   }, [reload])
 
   useEffect(() => { if (open) nameInput.current?.focus() }, [open])
+
+  useLayoutEffect(() => {
+    const target = draftMoveFocus.current
+    if (!target) return
+    draftMoveFocus.current = null
+    draftForm.current?.querySelector<HTMLButtonElement>(`[data-draft-move="${target}"]`)?.focus()
+  }, [items])
+
+  function moveDraft(key: number, step: -1 | 1) {
+    if (busy.current || locked) return
+    const index = items.findIndex(item => item.key === key)
+    const target = index + step
+    if (index < 0 || target < 0 || target >= items.length) return
+    const next = [...items]
+    next[index] = items[target]
+    next[target] = items[index]
+    const edge = target + step < 0 || target + step >= next.length
+    draftMoveFocus.current = `${key}:${edge ? -step : step}`
+    setItems(next)
+  }
 
   function updateRow(next: SavedRoutine) {
     setState(current => current.state === 'ready'
@@ -261,7 +283,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     <button type="button" className="secondary" onClick={onOpenExerciseCatalog}>К каталогу упражнений</button>
     {saved && <p role="status">Комплекс сохранён.</p>}
     {editSaved && <p role="status">{editSaved}</p>}
-    <form id="routine-create" aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
+    <form id="routine-create" ref={draftForm} aria-label="Новый комплекс" hidden={!open} onSubmit={submit}>
       <p className="muted">Чтобы скопировать другой состав, сначала сохраните или закройте этот черновик.</p>
       {sourceName !== null && <p id="routine-copy-source">Состав скопирован из: <strong>{sourceName}</strong></p>}
       <label htmlFor="routine-name">Название комплекса</label>
@@ -289,6 +311,16 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
               setItems(rows => rows.map(row => row.key === item.key ? {...row, count} : row))
             }} />
           </label>}
+          {items.length > 1 && <div className="habit-mark-actions">
+            <button type="button" className="secondary" disabled={locked || index === 0}
+              data-draft-move={`${item.key}:-1`}
+              aria-label={`Поднять упражнение ${index + 1} в черновике`}
+              onClick={() => moveDraft(item.key, -1)}>Выше</button>
+            <button type="button" className="secondary" disabled={locked || index === items.length - 1}
+              data-draft-move={`${item.key}:1`}
+              aria-label={`Опустить упражнение ${index + 1} в черновике`}
+              onClick={() => moveDraft(item.key, 1)}>Ниже</button>
+          </div>}
           <button type="button" className="secondary" disabled={locked}
             aria-label={`Убрать упражнение ${index + 1} из комплекса`}
             onClick={() => setItems(rows => rows.filter(row => row.key !== item.key))}>Убрать</button>
