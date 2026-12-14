@@ -18,6 +18,7 @@ import { useHabitQuantities } from './useHabitQuantities'
 
 type HabitKind = 'check' | 'quantity'
 type HabitKindFilter = 'all' | HabitKind
+type HabitSort = 'original' | 'title'
 type HabitDraft = { name: string; kind: HabitKind; unit: string; description: string }
 type Habit = Omit<HabitDraft, 'unit'> & { id: string; unit: string | null; created_at: string; revision?: number }
 type HabitCreate = HabitDraft & { operation_id: string }
@@ -27,6 +28,7 @@ function hasKnownHabits(list: HabitList) {
   return list.state === 'ready' ? list.habits.length > 0 : list.hasKnownHabits
 }
 
+const titleCollator = new Intl.Collator('ru', { sensitivity: 'accent' })
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
 export function Habits({ csrfToken, openBooks, trackingDate }: {
@@ -38,6 +40,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [metadataResult, setMetadataResult] = useState<'saved' | 'conflict' | 'missing' | null>(null)
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState<HabitKindFilter>('all')
+  const [sort, setSort] = useState<HabitSort>('original')
   const searchField = useRef<HTMLInputElement>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [readingLocked, setReadingLocked] = useState(false)
@@ -114,6 +117,13 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     if (stateById.get(habit.id)?.status === 'archived') return archiveOpen && matchesName(habit)
     return matches(habit)
   }) : []
+  const isActive = (habit: Habit) => stateById.get(habit.id)?.status === 'active'
+  const sortedActive = sort === 'title' ? visibleHabits.filter(isActive)
+    .sort((first, second) => titleCollator.compare(first.name, second.name)).values() : null
+  // Only active cards exchange positions; other visible cards keep their slots.
+  const orderedHabits = sortedActive
+    ? visibleHabits.map(habit => isActive(habit) ? sortedActive.next().value ?? habit : habit)
+    : visibleHabits
 
   useLayoutEffect(() => {
     const target = summaryFocusDay.current
@@ -294,6 +304,14 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           <option value="check">Отметка</option>
           <option value="quantity">Количество</option>
         </select>
+        {nonArchived.length > 0 && <>
+          <label htmlFor="habit-sort">Порядок привычек</label>
+          <select id="habit-sort" value={sort} disabled={filtersLocked || !states}
+            onChange={event => setSort(event.currentTarget.value === 'title' ? 'title' : 'original')}>
+            <option value="original">Исходный порядок</option>
+            <option value="title">По названию</option>
+          </select>
+        </>}
         {kindFilter !== 'all' && <button type="button" disabled={filtersLocked} onClick={() => {
           setSearch('')
           setKindFilter('all')
@@ -321,8 +339,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       </>}
       {list.state === 'ready' && (list.habits.length === 0
         ? <p className="muted">Здесь появятся добавленные привычки.</p>
-        : visibleHabits.length > 0 && <ul className="habit-list" aria-label="Список привычек на день">
-          {visibleHabits.map(habit => {
+        : orderedHabits.length > 0 && <ul className="habit-list" aria-label="Список привычек на день">
+          {orderedHabits.map(habit => {
             const entry = stateById.get(habit.id)
             const inactive = entry?.status === 'paused' || entry?.status === 'archived'
             const createdDay = localMinute(habit.created_at).slice(0, 10)

@@ -1704,3 +1704,56 @@ test('counts distinct habit cards for the loaded period and hides stale counts',
   expect(reads).toEqual([`7/${end}`, `30/${end}`, `30/${end}`])
   expect(writes).toEqual([])
 })
+
+test('sorts only visible active habits and preserves ties, filters and archive', async ({page},info) => {
+  if(info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+  const fixtures = [
+    {id:'last',name:'Тест Яблоко',description:'Последняя',state:'active',kind:'check'},
+    {id:'archive',name:'Тест Азбука',description:'Архивная',state:'archived',kind:'check'},
+    {id:'tie-one',name:'Тест Ёлка',description:'Первая одинаковая',state:'active',kind:'check'},
+    {id:'paused',name:'Тест Буква',description:'На паузе',state:'paused',kind:'check'},
+    {id:'tie-two',name:'ТЕСТ ёлка',description:'Вторая одинаковая',state:'active',kind:'check'},
+    {id:'first',name:'Тест Волна',description:'Первая',state:'active',kind:'check'},
+    {id:'hidden',name:'Тест Апельсин',description:'Другой тип',state:'active',kind:'quantity'},
+  ]
+  await page.route(/\/api\/habits$/,route=>route.fulfill({json:fixtures.map(({id,name,kind,description})=>
+    ({id,name,kind,description,unit:kind==='quantity'?'шт.':null,created_at:'2010-01-01T00:00:00Z',revision:1}))}))
+  await page.route(/\/api\/habits\/lifecycle\?/,async route=>{
+    const real=await route.fetch()
+    const original=await real.json()
+    await route.fulfill({response:real,json:{...original,habits:fixtures.map(({id,state})=>
+      ({habit_id:id,status:state,today_status:state,revision:1,scheduled:null}))}})
+  })
+  await openHabits(page)
+  const day=page.getByLabel('День по Москве:',{exact:true})
+  const selected='1981-05-11'
+  await day.fill(selected)
+  const habits=page.getByRole('region',{name:'Мои привычки',exact:true})
+  const sort=habits.getByLabel('Порядок привычек',{exact:true})
+  const kind=habits.getByLabel('Тип привычки',{exact:true})
+  const search=habits.getByRole('searchbox',{name:'Поиск привычки по названию'})
+  const rows=habits.getByRole('list',{name:'Список привычек на день'}).locator(':scope > li')
+  await habits.getByRole('button',{name:/^Показать архив/}).click()
+  const archive=habits.getByRole('button',{name:'Скрыть архив',exact:true})
+  await search.fill('тест')
+  await kind.selectOption('check')
+  await expect(sort).toHaveValue('original')
+  const labels=rows.locator(':scope > p:first-of-type')
+  const initial=fixtures.slice(0,-1).map(item=>item.description)
+  await expect(labels).toHaveText(initial)
+  const requests:string[]=[]
+  page.on('request',req=>{
+    if(new URL(req.url()).pathname.startsWith('/api/')) requests.push(req.method()+' '+req.url())
+  })
+  await sort.focus()
+  await sort.selectOption('title')
+  await expect(sort).toBeFocused()
+  await expect(labels).toHaveText(['Первая','Архивная','Первая одинаковая','На паузе','Вторая одинаковая','Последняя'])
+  await expect(day).toHaveValue(selected)
+  await expect(search).toHaveValue('тест')
+  await expect(kind).toHaveValue('check')
+  await expect(archive).toHaveAttribute('aria-expanded','true')
+  await sort.selectOption('original')
+  await expect(labels).toHaveText(initial)
+  expect(requests).toEqual([])
+})
