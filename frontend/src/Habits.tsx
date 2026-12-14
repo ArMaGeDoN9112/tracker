@@ -43,6 +43,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [sort, setSort] = useState<HabitSort>('original')
   const searchField = useRef<HTMLInputElement>(null)
   const [showArchived, setShowArchived] = useState(false)
+  const archiveToggle = useRef<HTMLButtonElement>(null)
+  const focusArchiveToggle = useRef(false)
   const [readingLocked, setReadingLocked] = useState(false)
   const [walkLocked, setWalkLocked] = useState(false)
   const [routineSummaryVersion, setRoutineSummaryVersion] = useState(0)
@@ -118,6 +120,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const isActive = (habit: Habit) => stateById.get(habit.id)?.status === 'active'
   const confirmedHabits = list.state === 'ready' && lifecycle.fresh && !lifecycleLocked
     && states?.day === selectedDay && list.habits.every(habit => stateById.has(habit.id)) ? list.habits : null
+  const showArchiveShortcut = !archiveOpen && Boolean(query)
+    && confirmedHabits?.some(habit => stateById.get(habit.id)?.status === 'archived')
+  const archiveShortcutLocked = dayLocked || filtersLocked || saving || pending !== null
   const activeHabitsForCount = query || kindFilter !== 'all' ? confirmedHabits?.filter(isActive) : null
   const archivedHabitsForCount = archiveOpen && query
     ? confirmedHabits?.filter(habit => stateById.get(habit.id)?.status === 'archived') : null
@@ -128,6 +133,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const orderedHabits = sortedActive
     ? visibleHabits.map(habit => isActive(habit) ? sortedActive.next().value ?? habit : habit)
     : visibleHabits
+
+  useLayoutEffect(() => {
+    if (!archiveOpen || !focusArchiveToggle.current) return
+    focusArchiveToggle.current = false
+    archiveToggle.current?.focus()
+  }, [archiveOpen])
 
   useLayoutEffect(() => {
     const target = summaryFocusDay.current
@@ -295,6 +306,13 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           aria-describedby={searchScope ? 'habit-search-scope' : undefined}
           disabled={filtersLocked} onChange={event => setSearch(event.currentTarget.value)} />
         {searchScope && <p className="muted" id="habit-search-scope">{searchScope}</p>}
+        {showArchiveShortcut && <div className="habit-mark-actions">
+          <button type="button" disabled={archiveShortcutLocked} onClick={() => {
+            if (archiveShortcutLocked) return
+            focusArchiveToggle.current = true
+            setShowArchived(true)
+          }}>Открыть архив</button>
+        </div>}
         {search && <button type="button" disabled={filtersLocked} onClick={() => {
           setSearch('')
           searchField.current?.focus()
@@ -330,7 +348,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         <p role="status" className="muted">{kindFilter === 'all'
           ? 'Среди привычек вне архива ничего не найдено.'
           : query ? 'Нет привычек с таким названием и типом вне архива.' : 'Нет привычек выбранного типа вне архива.'}</p>}
-      {archived > 0 && <button type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
+      {archived > 0 && <button ref={archiveToggle} type="button" aria-expanded={showArchived} disabled={lifecycleLocked}
         onClick={() => setShowArchived(value => !value)}>{showArchived ? 'Скрыть архив' : `Показать архив (${archived})`}</button>}
       <div role="status" className="muted">
         {archivedHabitsForCount && archiveMatchCount !== undefined && <>
