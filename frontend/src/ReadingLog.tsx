@@ -341,7 +341,11 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         {day.data.totals.map(total => <li key={total.book_id}>{label(total.book_id)}: {format(total.pages)} стр.</li>)}
       </ul>}
       {entries.length > 0 && <details id="reading-entry-details" ref={entryDetails}>
-        <summary ref={entryDetailsSummary}>Отдельные записи ({day.data.entries.length})</summary>
+        <summary ref={entryDetailsSummary}>
+          {entryBookFilter
+            ? `Отдельные записи (${format(visibleEntries.length)} из ${format(entries.length)}): ${label(entryBookFilter)}`
+            : `Отдельные записи (${format(entries.length)})`}
+        </summary>
         {entryBooks.length > 1 && <>
           <label htmlFor="reading-entry-book-filter">Фильтр записей по книге</label>
           <select id="reading-entry-book-filter" ref={entryFilterSelect} value={entryBookFilter} disabled={entryFilterLocked}
