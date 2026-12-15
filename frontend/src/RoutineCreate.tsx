@@ -693,6 +693,9 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
   const canRemove = row.items.length > 1
   const removing = mode === 'remove' && canRemove && removePosition !== null
     && removePosition >= 0 && removePosition < row.items.length
+  const removalPreview = removing && !stale
+    ? `Позиция №${removePosition + 1}. Позиций после удаления: ${pending?.items.length ?? row.items.length - 1}.`
+    : undefined
   const badPlan = plans.findIndex((count, i) => planUnits[i] !== null && invalidPlan(count))
   const nextItems = order.map(key => planUnits[key] === null ? row.items[key] : {
     exercise_id: row.items[key].exercise_id, planned_count: plans[key] === '' ? null : +plans[key],
@@ -816,6 +819,7 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
             {index + 1}. {itemText(item, byId)}
           </option>)}
         </select>
+        <div id={`${id}-preview`} role="status">{removalPreview}</div>
       </> : <p>В комплексе должно остаться хотя бы одно упражнение.</p>}
     </> : <ol aria-label={mode === 'order' ? 'Черновик порядка' : 'Черновик плана'}>{order.map((key, index) => <li key={key}>
       <strong>{mode === 'plan' && planUnits[key] !== null
@@ -841,7 +845,8 @@ function RoutineItemsDraft({mode, row, byId, catalogUnavailable, csrfToken, onCl
       </div>}
     </li>)}</ol>}
     {error && <p role="alert" className="error">{error}</p>}
-    <button type="submit" disabled={saving || stale || (!pending && !changed)}>{saving ? 'Сохраняем…' : pending
+    <button type="submit" aria-describedby={removalPreview ? `${id}-preview` : undefined}
+      disabled={saving || stale || (!pending && !changed)}>{saving ? 'Сохраняем…' : pending
       ? labels.retry : labels.save}</button>
     <button type="button" className="secondary" disabled={saving || pending !== null}
       onClick={() => onClose(stale)}>{stale ? 'Закрыть черновик и обновить список'
