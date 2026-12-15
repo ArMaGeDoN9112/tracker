@@ -40,6 +40,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [kind, setKind] = useState<HabitSummaryItem['kind'] | 'all'>('all')
   const searchField = useRef<HTMLInputElement>(null)
   const [days, setDays] = useState(7)
   const [weeklyGrid, setWeeklyGrid] = useState(false)
@@ -68,8 +69,9 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
 
   const current = result?.key === key ? result : null
   const query = habitNameSearchKey(search)
-  const matches = (item: HabitSummaryItem) => !query || habitNameSearchKey(item.name).includes(query)
-  const filteredCount = query && current?.state === 'ready'
+  const matches = (item: HabitSummaryItem) => (kind === 'all' || item.kind === kind)
+    && (!query || habitNameSearchKey(item.name).includes(query))
+  const filteredCount = (query || kind !== 'all') && current?.state === 'ready'
     ? { matches: current.data.habits.filter(matches).length, total: current.data.habits.length }
     : null
   const monthly = days === 30
@@ -107,10 +109,23 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
               searchField.current?.focus()
             }}>Очистить поиск в сводке</button>}
           </div>
+          <label htmlFor="habit-summary-kind">Тип привычки в сводке</label>
+          <select id="habit-summary-kind" value={kind} onChange={event => {
+            const value = event.currentTarget.value
+            if (value === 'all' || value === 'check' || value === 'quantity') setKind(value)
+          }}>
+            <option value="all">Все</option>
+            <option value="check">Отметки</option>
+            <option value="quantity">Количество</option>
+          </select>
           <div className="muted" role="status">
             {filteredCount && <>
               <p>Совпадений: {filteredCount.matches.toLocaleString('ru-RU')} из {filteredCount.total.toLocaleString('ru-RU')}.</p>
-              {filteredCount.matches === 0 && filteredCount.total > 0 && <p>В сводке нет привычок с таким названием.</p>}
+              {filteredCount.matches === 0 && filteredCount.total > 0 && <p>{
+                kind === 'all' ? 'В сводке нет привычок с таким названием.'
+                  : query ? 'В сводке нет привычок с таким названием и типом.'
+                    : 'В сводке нет привычек этого типа.'
+              }</p>}
             </>}
           </div>
         </div>

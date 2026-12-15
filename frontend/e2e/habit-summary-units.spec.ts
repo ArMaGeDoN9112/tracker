@@ -32,8 +32,10 @@ test('distinguishes same-name quantities in both periods, even without any entri
   await expect(firstHabit.getByRole('status')).toHaveText('За день: 2,25 минут')
 
   const writes: string[] = []
+  const summaryReads: string[] = []
   page.on('request', request => {
-    const path = new URL(request.url()).pathname
+    const { pathname: path, search } = new URL(request.url())
+    if (path === '/api/habits/summary') summaryReads.push(search)
     if (path.startsWith('/api/habits') && !['GET', 'HEAD'].includes(request.method())) writes.push(path)
   })
   const panel = page.getByRole('region', { name: 'Сводка привычек' })
@@ -57,6 +59,31 @@ test('distinguishes same-name quantities in both periods, even without any entri
     await expect(first.getByRole('list', { name: `Дни: ${name}` })).toBeVisible()
     const accessibleRow = await first.ariaSnapshot()
     expect(accessibleRow.match(/2,25/g)).toHaveLength(1)
+    const type = panel.getByLabel('Тип привычки в сводке', { exact: true })
+    const before = [...summaryReads]
+    const beforeDate = await page.getByLabel('День по Москве:', { exact: true }).inputValue()
+    const beforePeriod = await panel.locator('.habit-summary-range time').allTextContents()
+    await type.selectOption('check')
+    await expect(rows).toHaveCount(1)
+    await expect(check).toBeVisible()
+    await expect(first).toHaveCount(0)
+    await type.selectOption('quantity')
+    await expect(rows).toHaveCount(2)
+    await expect(first.getByText('За период: 2,25 минут', { exact: true })).toBeVisible()
+    await expect(first.getByRole('list', { name: `Дни: ${name}` })).toBeVisible()
+    await expect(second.getByText('За период нет количественных записей.', { exact: true })).toBeVisible()
+    await expect(check).toHaveCount(0)
+    const search = panel.getByRole('searchbox', { name: 'Поиск по названию в сводке' })
+    await search.fill(randomUUID())
+    await expect(rows).toHaveCount(0)
+    await expect(panel.getByText('В сводке нет привычок с таким названием и типом.')).toBeVisible()
+    await search.fill(name)
+    await expect(type).toHaveValue('quantity')
+    await type.selectOption('all')
+    await expect(rows).toHaveCount(3)
+    await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(beforeDate)
+    expect(await panel.locator('.habit-summary-range time').allTextContents()).toEqual(beforePeriod)
+    expect(summaryReads).toEqual(before)
     await disclosure.press('Enter')
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
