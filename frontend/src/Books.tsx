@@ -250,6 +250,15 @@ export function Books({ active, csrfToken, trackingDate }: {
     })
   }
 
+  function openBookEntries(bookId: string) {
+    const result = readingLog.current?.openBookEntries(bookId)
+    setReadingChoiceError(result === 'opened' ? null : {
+      bookId,
+      text: result === 'locked' ? 'Сначала завершите текущее действие в журнале чтения.'
+        : 'Не удалось открыть записи за выбранный день. Проверьте раздел «Записать чтение».',
+    })
+  }
+
   function openLastReadDay(bookId: string, lastDay: string) {
     const result = readingLog.current?.openReadingDay(lastDay)
     setReadingChoiceError(result === 'opened' ? null : {
@@ -395,6 +404,8 @@ export function Books({ active, csrfToken, trackingDate }: {
                 : <div className="habit-mark-actions">
                   <button type="button" className="book-status-edit" aria-label={`К записи чтения: ${book.title} · ${book.author}`}
                     onClick={() => chooseForReading(book.id)}>К записи чтения</button>
+                  <button type="button" className="book-status-edit" aria-label={`Записи за выбранный день: ${book.title} · ${book.author}`}
+                    onClick={() => openBookEntries(book.id)}>Записи за выбранный день</button>
                   {lastDay && <button type="button" className="book-status-edit"
                     aria-label={`Открыть день чтения ${lastDate}: ${book.title} · ${book.author}`}
                     onClick={() => openLastReadDay(book.id, lastDay)}>Открыть день чтения {lastDate}</button>}

@@ -29,6 +29,7 @@ export type ReadingDayJump = 'opened' | 'locked' | 'unavailable'
 
 export type ReadingLogHandle = {
   openReadingDay: (day: string) => ReadingDayJump
+  openBookEntries: (bookId: string) => ReadingDayJump
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
@@ -84,6 +85,22 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
       // Focus inside the click handler so a touch can open the mobile keyboard.
       pagesInput.current.focus()
       return 'selected'
+    },
+    openBookEntries(id) {
+      if (locked || busy.current || edit || deletion) return 'locked'
+      if (!active || day.state !== 'ready' || !heading.current || !books?.some(book => book.id === id)) {
+        return 'unavailable'
+      }
+      const details = entryDetails.current
+      const summary = entryDetailsSummary.current
+      if (!details || !summary) {
+        heading.current.focus()
+        return 'opened'
+      }
+      setEntryBookFilter(id)
+      details.open = true
+      summary.focus()
+      return 'opened'
     },
     openReadingDay(value) {
       // Do not discard an in-place edit or switch the target of an unconfirmed write.
