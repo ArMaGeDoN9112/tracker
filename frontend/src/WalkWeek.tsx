@@ -6,7 +6,8 @@ import { ActivitySummaryRange, activityDayCount, activityPeriods, activityStart,
 type Summary = { start: string; end: string; walk_days: number }
 type Result = { key: string; data: Summary | null }
 
-export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
+export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersion, waitingForMark }: {
+  today: string; dayLocked: boolean; openDay: (day: string) => boolean
   day: string; version: string; routineVersion: string; waitingForMark: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -14,6 +15,7 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const key = `${version}/${days}/${attempt}`
+  const returnDisabled = dayLocked || waitingForMark || !today || day === today
   const start = activityStart(day, days)
   const current = result?.key === key ? result : null
 
@@ -52,6 +54,9 @@ export function WalkWeek({ day, version, routineVersion, waitingForMark }: {
               setDays(period)
               setAttempt(value => value + 1)
             }}>{period} дней</button>)}
+          <button type="button" className="secondary" aria-disabled={returnDisabled} onClick={() => {
+            if (!returnDisabled) openDay(today)
+          }}>Сегодня по Москве</button>
         </div>
         {start !== null && <ActivitySummaryRange start={start} end={day} />}
         <div role="group" aria-label="Итоги прогулок">

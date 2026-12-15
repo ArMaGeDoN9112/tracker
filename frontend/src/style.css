@@ -747,6 +747,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-habit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .walk-mark button,.reading-habit-actions button,.reading-period button { min-height:44px; }
 .walk-week,.reading-period { margin-top:8px; }
+.walk-week button[aria-disabled="true"] { opacity:.65; cursor:default; }
 .reading-period-totals { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin-bottom:8px; }
 .reading-period .reading-period-totals p { margin:0; }
 .reading-period .habit-summary-counts { margin-bottom:8px; }

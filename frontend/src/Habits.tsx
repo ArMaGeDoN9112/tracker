@@ -263,7 +263,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         }}>К комплексам</button>
       </div>}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
-        dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
+        today={today} openDay={openDay} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}

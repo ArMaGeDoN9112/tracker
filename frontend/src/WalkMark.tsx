@@ -6,7 +6,8 @@ type WalkDay = { day: string; walked: boolean; revision: number }
 type WalkWrite = { operation_id: string; day: string; walked: boolean; expected_revision: number }
 type WalkRead = { key: string; kind: 'ready'; data: WalkDay } | { key: string; kind: 'error' }
 
-export function WalkMark({ day, refreshVersion, routineVersion, dayLocked, csrfToken, onLockChange }: {
+export function WalkMark({ day, today, openDay, refreshVersion, routineVersion, dayLocked, csrfToken, onLockChange }: {
+  today: string; openDay: (day: string) => boolean
   day: string; refreshVersion: number; routineVersion: number; dayLocked: boolean
   csrfToken: () => Promise<string>; onLockChange: (locked: boolean) => void
 }) {
@@ -100,6 +101,6 @@ export function WalkMark({ day, refreshVersion, routineVersion, dayLocked, csrfT
         operation_id: crypto.randomUUID(), day: current.data.day,
         walked: !current.data.walked, expected_revision: current.data.revision,
       })}>{current.data.walked ? 'Снять отметку прогулки' : 'Отметить прогулку'}</button>}
-    <WalkWeek day={day} version={key} routineVersion={`${refreshVersion}/${routineVersion}`} waitingForMark={saving || pending !== null} />
+    <WalkWeek day={day} today={today} dayLocked={dayLocked} openDay={openDay} version={key} routineVersion={`${refreshVersion}/${routineVersion}`} waitingForMark={saving || pending !== null} />
   </section>
 }
