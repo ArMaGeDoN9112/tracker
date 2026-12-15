@@ -41,6 +41,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState<HabitSummaryItem['kind'] | 'all'>('all')
+  const [onlyRecorded, setOnlyRecorded] = useState(false)
   const searchField = useRef<HTMLInputElement>(null)
   const [days, setDays] = useState(7)
   const [weeklyGrid, setWeeklyGrid] = useState(false)
@@ -69,11 +70,15 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
 
   const current = result?.key === key ? result : null
   const query = habitNameSearchKey(search)
-  const matches = (item: HabitSummaryItem) => (kind === 'all' || item.kind === kind)
+  const matchesNameAndKind = (item: HabitSummaryItem) => (kind === 'all' || item.kind === kind)
     && (!query || habitNameSearchKey(item.name).includes(query))
-  const filteredCount = (query || kind !== 'all') && current?.state === 'ready'
+  const matches = (item: HabitSummaryItem) => matchesNameAndKind(item)
+    && (!onlyRecorded || item.done > 0 || item.not_done > 0)
+  const filteredCount = (query || kind !== 'all' || onlyRecorded) && current?.state === 'ready'
     ? { matches: current.data.habits.filter(matches).length, total: current.data.habits.length }
     : null
+  const noRecordsInMatches = onlyRecorded && filteredCount?.matches === 0
+    && current?.state === 'ready' && current.data.habits.some(matchesNameAndKind)
   const monthly = days === 30
   const grid = monthly ? calendarGrid : weeklyGrid
   const setGrid = monthly ? setCalendarGrid : setWeeklyGrid
@@ -118,11 +123,17 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
             <option value="check">Отметки</option>
             <option value="quantity">Количество</option>
           </select>
+          <div className="habit-mark-actions">
+            <button type="button" aria-pressed={onlyRecorded} onClick={() => setOnlyRecorded(value => !value)}>
+              Только с записями за период
+            </button>
+          </div>
           <div className="muted" role="status">
             {filteredCount && <>
               <p>Совпадений: {filteredCount.matches.toLocaleString('ru-RU')} из {filteredCount.total.toLocaleString('ru-RU')}.</p>
               {filteredCount.matches === 0 && filteredCount.total > 0 && <p>{
-                kind === 'all' ? 'В сводке нет привычок с таким названием.'
+                noRecordsInMatches ? 'У подходящих привычек нет записей за этот период.'
+                  : kind === 'all' ? 'В сводке нет привычок с таким названием.'
                   : query ? 'В сводке нет привычок с таким названием и типом.'
                     : 'В сводке нет привычек этого типа.'
               }</p>}
