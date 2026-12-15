@@ -106,6 +106,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [exerciseQuery, setExerciseQuery] = useState('')
   const exerciseSearch = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<DraftItem[]>([])
+  const [showPlanError, setShowPlanError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<RoutineWrite | null>(null)
   const [error, setError] = useState('')
@@ -117,6 +118,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const nameInput = useRef<HTMLInputElement>(null)
   const draftForm = useRef<HTMLFormElement>(null)
   const draftMoveFocus = useRef<string | null>(null)
+  const firstInvalidPlan = items.find(row => invalidPlan(row.count))
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
   const exerciseTerm = searchKey(exerciseQuery)
@@ -189,6 +191,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     setSourceName(null)
     setName('')
     setItems([])
+    setShowPlanError(false)
     setExerciseId('')
     setExerciseQuery('')
     setError('')
@@ -237,8 +240,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         setError('Добавьте от 1 до 100 упражнений.')
         return
       }
-      if (items.some(row => invalidPlan(row.count))) {
-        setError('Укажите целое число от 1 до 1 000 000 или оставьте поле пустым.')
+      if (firstInvalidPlan) {
+        setError('')
+        setShowPlanError(true)
+        event.currentTarget.querySelector<HTMLInputElement>(`[data-draft-plan="${firstInvalidPlan.key}"]`)?.focus()
         return
       }
       input = {
@@ -248,6 +253,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     }
 
     busy.current = true
+    setShowPlanError(false)
     setSaving(true)
     setError('')
     let sent = false
@@ -339,13 +345,19 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       <p role="status" className="muted">Позиций в черновике: {items.length}</p>
       {items.length > 0 && <ol aria-label="Состав нового комплекса">{items.map((item, index) => {
         const label = unit(item.exercise.kind)
+        const invalid = showPlanError && firstInvalidPlan?.key === item.key
+        const planErrorId = `routine-draft-plan-error-${item.key}`
         return <li key={item.key}><strong>{byId.get(item.exercise.id)?.name ?? item.exercise.name}</strong>
           {label && <label>План {index + 1} ({label}, необязательно)
-            <input inputMode="numeric" value={item.count} disabled={locked} onChange={event => {
+            <input inputMode="numeric" value={item.count} disabled={locked} data-draft-plan={item.key}
+              aria-invalid={invalid || undefined} aria-describedby={invalid ? planErrorId : undefined} onChange={event => {
               const count = event.currentTarget.value
               setItems(rows => rows.map(row => row.key === item.key ? {...row, count} : row))
             }} />
           </label>}
+          {invalid && <p id={planErrorId} className="error" role="alert">
+            Позиция {index + 1}: укажите целое число от 1 до 1 000 000 или оставьте поле пустым.
+          </p>}
           {items.length > 1 && <div className="habit-mark-actions">
             <button type="button" className="secondary" disabled={locked || index === 0}
               data-draft-move={`${item.key}:-1`}
