@@ -365,8 +365,12 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
             {deletion?.id !== entry.id && <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>}
             {edit?.entry.id === entry.id
               ? <form className="habit-quantity-entry" onSubmit={saveEdit}>
+                <p id="reading-edit-day" className="muted reading-submit-day">
+                  День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.
+                </p>
                 <label htmlFor="reading-edit-pages">Исправленное число страниц</label>
-                <input id="reading-edit-pages" required inputMode="numeric" maxLength={10} value={edit.pages}
+                <input id="reading-edit-pages" aria-describedby="reading-edit-day"
+                  required inputMode="numeric" maxLength={10} value={edit.pages}
                   disabled={locked} onChange={event => setEdit({ ...edit, pages: event.target.value })} />
                 <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
                 <button type="button" disabled={locked} onClick={() => {

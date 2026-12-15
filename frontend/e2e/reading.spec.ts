@@ -89,7 +89,13 @@ test('shows newest records first and keeps edited records in place', async ({ pa
   await expect(rows).toHaveText([7, 5, 3].map(n => `${book}: ${n} стр.`))
 
   await page.getByRole('button', { name: `Исправить страницы: ${book} (3 стр.)`, exact: true }).click()
-  await page.getByLabel('Исправленное число страниц').fill('4')
+  const correctedPages = page.getByLabel('Исправленное число страниц', { exact: true })
+  const editForm = correctedPages.locator('xpath=ancestor::form')
+  const dateLabel = (value: string) => `День записи по Москве: ${value.split('-').reverse().join('.')}.`
+  await expect(editForm.getByText(dateLabel(day), { exact: true })).toBeVisible()
+  await expect(editForm.locator('time')).toHaveAttribute('datetime', day)
+  await expect(correctedPages).toHaveAccessibleDescription(dateLabel(day))
+  await correctedPages.fill('4')
   await page.getByRole('button', { name: 'Сохранить исправление страниц' }).click()
   await expect(totals(page).getByText(`${book}: 16 стр.`, { exact: true })).toBeVisible()
   await openDetails()
@@ -105,6 +111,12 @@ test('shows newest records first and keeps edited records in place', async ({ pa
   await expect(totals(page).getByText(`${book}: 9 стр.`, { exact: true })).toBeVisible()
   await openDetails()
   await expect(rows).toHaveText([`${book}: 9 стр.`])
+  await page.getByRole('button', { name: `Исправить страницы: ${book} (9 стр.)`, exact: true }).click()
+  await expect(editForm.locator('time')).toHaveAttribute('datetime', otherDay)
+  await expect(correctedPages).toHaveAccessibleDescription(dateLabel(otherDay))
+  await selectDay(day)
+  await expect(correctedPages).toHaveCount(0)
+  await expect(totals(page).getByText(`${book}: 11 стр.`, { exact: true })).toBeVisible()
 })
 
 test('filters only reading day details and keeps the entry draft and totals', async ({ page }, testInfo) => {
