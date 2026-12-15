@@ -75,8 +75,13 @@ export function WalkMark({ day, refreshVersion, routineVersion, dayLocked, csrfT
     }
   }
 
+  const markDay = pending?.day ?? day
+
   return <section className="walk-mark" aria-labelledby="walk-mark-heading">
     <h3 id="walk-mark-heading">Прогулка</h3>
+    <p id="walk-mark-day" className="muted">
+      День по Москве: <time dateTime={markDay}>{markDay.split('-').reverse().join('.')}</time>.
+    </p>
     {!current && <p role="status">Загружаем отметку прогулки…</p>}
     {current?.kind === 'error' && <>
       <p className="error" role="alert">Не удалось загрузить отметку прогулки.</p>
@@ -90,8 +95,8 @@ export function WalkMark({ day, refreshVersion, routineVersion, dayLocked, csrfT
     </p>}
     {error?.day === day && <p className="error" role="alert">{error.text}</p>}
     {pending
-      ? <button type="button" disabled={saving} onClick={() => void send(pending)}>Повторить сохранение прогулки</button>
-      : current?.kind === 'ready' && <button type="button" disabled={saving || dayLocked} onClick={() => void send({
+      ? <button type="button" aria-describedby="walk-mark-day" disabled={saving} onClick={() => void send(pending)}>Повторить сохранение прогулки</button>
+      : current?.kind === 'ready' && <button type="button" aria-describedby="walk-mark-day" disabled={saving || dayLocked} onClick={() => void send({
         operation_id: crypto.randomUUID(), day: current.data.day,
         walked: !current.data.walked, expected_revision: current.data.revision,
       })}>{current.data.walked ? 'Снять отметку прогулки' : 'Отметить прогулку'}</button>}

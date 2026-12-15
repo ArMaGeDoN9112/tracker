@@ -10,9 +10,12 @@ async function openHabits(page: Page) {
   return { date, card: page.getByRole('region', { name: 'Прогулка', exact: true }) }
 }
 
-test('marks and clears only the selected Moscow day, replaying the exact unconfirmed save', async ({ page }) => {
+test('marks and clears only the selected Moscow day, replaying the exact unconfirmed save', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
   const { date, card } = await openHabits(page)
   const day = '2000-02-28'
+  const markDay = card.locator('#walk-mark-day time')
+  const description = 'День по Москве: 28.02.2000.'
   await date.fill(day)
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   const attempts: unknown[] = []
@@ -24,17 +27,27 @@ test('marks and clears only the selected Moscow day, replaying the exact unconfi
     expect(applied.status()).toBe(200)
     await route.abort('failed')
   })
-  await card.getByRole('button', { name: 'Отметить прогулку', exact: true }).click()
+  const mark = card.getByRole('button', { name: 'Отметить прогулку', exact: true })
+  await expect(markDay).toBeVisible()
+  await expect(markDay).toHaveAttribute('datetime', day)
+  await expect(mark).toHaveAccessibleDescription(description)
+  await mark.click()
   await expect(card.getByRole('alert')).toContainText('Не удалось подтвердить')
   await expect(date).toBeDisabled()
-  await card.getByRole('button', { name: 'Повторить сохранение прогулки' }).click()
+  const retry = card.getByRole('button', { name: 'Повторить сохранение прогулки', exact: true })
+  await expect(retry).toHaveAccessibleDescription(description)
+  await retry.click()
   await expect(card.getByRole('status')).toHaveText('Прогулка отмечена')
   expect(attempts).toEqual([expect.objectContaining({ day, walked: true }), attempts[0]])
   await date.fill('2000-02-29')
+  await expect(markDay).toHaveAttribute('datetime', '2000-02-29')
+  await expect(mark).toHaveAccessibleDescription('День по Москве: 29.02.2000.')
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   await date.fill(day)
   await expect(card.getByRole('status')).toHaveText('Прогулка отмечена')
-  await card.getByRole('button', { name: 'Снять отметку прогулки' }).click()
+  const clear = card.getByRole('button', { name: 'Снять отметку прогулки', exact: true })
+  await expect(clear).toHaveAccessibleDescription(description)
+  await clear.click()
   await expect(card.getByRole('status')).toHaveText('Нет записи')
   expect(attempts[2]).toMatchObject({ day, walked: false })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
