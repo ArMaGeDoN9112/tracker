@@ -67,10 +67,14 @@ function invalidPlan(count: string) {
   return count !== '' && (!/^\d+$/.test(count) || +count < 1 || +count > maxPlan)
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog }: {
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog,
+  onOpenExerciseForm, exerciseFormOpen, exerciseFormLocked }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   onOpenExerciseCatalog: () => void
+  onOpenExerciseForm: () => void
+  exerciseFormOpen: boolean
+  exerciseFormLocked: boolean
   onCompletionChanged: (refreshHabits: boolean) => void
   day: string
   refreshVersion: number
@@ -323,7 +327,12 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           {row.name} ({unit(row.kind) ?? 'отметка'})
         </option>)}
       </select>
-      {exercises?.length === 0 && <p>Сначала добавьте упражнение в каталог.</p>}
+      {exercises?.length === 0 && <>
+        <p>Сначала добавьте упражнение в каталог.</p>
+        <button type="button" className="secondary" aria-controls="exercise-create-form"
+          aria-expanded={exerciseFormOpen} disabled={draftPickerLocked || exerciseFormLocked}
+          onClick={onOpenExerciseForm}>Создать первое упражнение</button>
+      </>}
       {exercises === null && <p>Упражнения пока недоступны. После загрузки каталога можно продолжить.</p>}
       <button type="button" className="secondary" disabled={locked || !selected || items.length >= maxItems}
         onClick={add}>Добавить в комплекс</button>

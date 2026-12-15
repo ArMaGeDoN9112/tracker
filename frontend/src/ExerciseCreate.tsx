@@ -215,6 +215,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
       </>)}
   </section>
     <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
+      onOpenExerciseForm={onOpenExerciseForm} exerciseFormOpen={formOpen} exerciseFormLocked={formLocked}
       onOpenExerciseCatalog={() => {
         heading.current?.focus({ preventScroll: true })
         heading.current?.scrollIntoView({ block: 'center' })
