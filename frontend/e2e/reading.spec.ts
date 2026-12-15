@@ -2011,3 +2011,68 @@ test('reverses the reading day list over New Year without changing its dates or 
   await expect(page.getByRole('region', { name: 'Чтение', exact: true }).getByRole('status')).toHaveText('Выполнено · 9 стр.')
   expect(readsAndWrites).toEqual([])
 })
+
+test('names the Moscow day and target of reading deletion across adjacent days', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const book = await newBook(page, 'Длинноеназвание'.repeat(7) + randomUUID())
+  const month = info.project.name === 'phone' ? '08' : '07'
+  const first = `1993-${month}-12`
+  const second = `1993-${month}-13`
+  const date = page.getByLabel('День чтения по Москве', { exact: true })
+  const readEntries = async (value: string) => {
+    const response = await page.request.get(`/api/reading?day=${value}`)
+    expect(response.ok()).toBe(true)
+    return (await response.json()).entries as Array<{ id: string; pages: number }>
+  }
+  for (const day of [first, second]) {
+    await date.fill(day)
+    await bookPicker(page).selectOption({ label: book })
+    await pages(page).fill('5')
+    await save(page).click()
+    await expect(page.getByText('За день: 5 стр.', { exact: true })).toBeVisible()
+  }
+  const firstEntries = await readEntries(first)
+  const secondEntries = await readEntries(second)
+  expect(firstEntries).toHaveLength(1)
+  expect(secondEntries).toHaveLength(1)
+  expect(firstEntries[0].id).not.toBe(secondEntries[0].id)
+  const writes: unknown[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/reading') && request.method() !== 'GET') writes.push(request.postDataJSON())
+  })
+  const group = page.getByRole('group', { name: 'Подтверждение удаления записи чтения', exact: true })
+  const cancel = group.getByRole('button', { name: 'Отмена', exact: true })
+  const openConfirmation = async (day: string) => {
+    const summary = page.getByText('Отдельные записи (1)', { exact: true })
+    await expect(summary).toBeVisible()
+    if (!(await summary.evaluate(el => (el.parentElement as HTMLDetailsElement).open))) await summary.click()
+    const remove = page.getByRole('button', { name: `Удалить запись чтения: ${book} (5 стр.)`, exact: true })
+    await remove.focus()
+    await page.keyboard.press('Enter')
+    const visibleDay = day.split('-').reverse().join('.')
+    await expect(group.locator('time')).toHaveAttribute('datetime', day)
+    await expect(group.locator('time')).toHaveText(visibleDay)
+    await expect(group).toHaveAccessibleDescription(`День записи по Москве: ${visibleDay}. ${book}: 5 стр.`)
+    await expect(cancel).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    return remove
+  }
+  await date.fill(first)
+  const remove = await openConfirmation(first)
+  await page.keyboard.press('Enter')
+  await expect(remove).toBeFocused()
+  expect(writes).toEqual([])
+  expect(await readEntries(first)).toEqual(firstEntries)
+  expect(await readEntries(second)).toEqual(secondEntries)
+  await date.fill(second)
+  await openConfirmation(second)
+  await page.keyboard.press('Tab')
+  await expect(group.getByRole('button', { name: 'Да, удалить запись чтения', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  await expect(date).toHaveValue(second)
+  expect(writes).toHaveLength(1)
+  expect(await readEntries(second)).toEqual([])
+  expect(await readEntries(first)).toEqual(firstEntries)
+})

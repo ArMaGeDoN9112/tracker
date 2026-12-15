@@ -362,7 +362,7 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         {visibleEntries.length === 0 && <p role="status">За этот день нет записей по выбранной книге.</p>}
         <ul aria-label="Записи чтения">{visibleEntries.map(entry =>
           <li key={entry.id}>
-            <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>
+            {deletion?.id !== entry.id && <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>}
             {edit?.entry.id === entry.id
               ? <form className="habit-quantity-entry" onSubmit={saveEdit}>
                 <label htmlFor="reading-edit-pages">Исправленное число страниц</label>
@@ -376,7 +376,12 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
                 }}>Отмена</button>
               </form>
               : deletion?.id === entry.id
-                ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения">
+                ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения"
+                  aria-describedby="reading-delete-target">
+                  <p id="reading-delete-target" className="reading-delete-target">
+                    День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.{' '}
+                    {label(deletion.book_id)}: {format(deletion.pages)} стр.
+                  </p>
                   <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'cancel')}
                     onClick={() => {
                       deletionFocus.current = { entryId: entry.id, control: 'trigger' }

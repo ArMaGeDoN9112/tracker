@@ -738,6 +738,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .reading-totals ul { padding-inline-start:20px; }
 .reading-totals summary { cursor:pointer; padding:12px 0; }
 .reading-totals details li { margin:4px 0; }
+.reading-delete-target { flex-basis:100%; margin:0; }
 .reading-entry-filter-actions { align-items:center; }
 .reading-entry-filter-actions p { margin:0; }
 
