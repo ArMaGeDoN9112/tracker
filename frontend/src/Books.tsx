@@ -259,12 +259,14 @@ export function Books({ active, csrfToken, trackingDate }: {
     })
   }
 
+  function focusNewBookTitle() {
+    if (!busy.current && !createFieldsLocked) createTitle.current?.focus()
+  }
+
   return <>
     <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} csrfToken={csrfToken} trackingDate={trackingDate}
       onOpenCatalog={() => catalogHeading.current?.focus()}
-      onStartFirstBook={active && !createFieldsLocked ? () => {
-        if (!busy.current) createTitle.current?.focus()
-      } : undefined} onEntriesChanged={() => {
+      onStartFirstBook={active && !createFieldsLocked ? focusNewBookTitle : undefined} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
     }} />
@@ -343,7 +345,12 @@ export function Books({ active, csrfToken, trackingDate }: {
           </>}
         </div>
         {books && visibleBooks && (books.length === 0
-          ? <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
+          ? <>
+            <p className="muted">Список пока пуст. Добавьте первую книгу.</p>
+            {!createFieldsLocked && <div className="habit-mark-actions">
+              <button type="button" className="secondary" onClick={focusNewBookTitle}>К форме добавления книги</button>
+            </div>}
+          </>
           : visibleBooks.length > 0 && <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
