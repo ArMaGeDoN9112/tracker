@@ -19,6 +19,14 @@ type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] 
 
 const titleCollator = new Intl.Collator('ru', { sensitivity: 'accent' })
 
+function volumeProgress(pages: number, volume: number) {
+  const ratio = `${pages.toLocaleString('ru-RU')} из ${volume.toLocaleString('ru-RU')} стр.`
+  if (pages > volume) return `${ratio} · Больше объёма книги`
+  const percent = Math.floor(pages * 100 / volume)
+  const percentLabel = pages > 0 && percent === 0 ? 'меньше 1%' : `${percent}%`
+  return `${ratio} (${percentLabel})`
+}
+
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
 function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
@@ -352,6 +360,9 @@ export function Books({ active, csrfToken, trackingDate }: {
                 <span className="muted">Нет записей чтения</span>
                 {book.status === 'finished' && <span className="muted">Можно отметить книгу прочитанной без записей в журнале.</span>}
               </>)}
+              {byBook && book.total_pages !== null && <span className="muted">
+                По объёму книги: {volumeProgress(reading?.pages ?? 0, book.total_pages)}
+              </span>}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
                   <fieldset disabled={savingEdit || editPending !== null}>
