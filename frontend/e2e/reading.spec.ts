@@ -1785,12 +1785,15 @@ test('filters displayed reading days without changing totals or writing records'
   const first = await newBook(page)
   const second = await newBook(page)
   const readingDate = page.getByLabel('День чтения по Москве', { exact: true })
-  for (const [date, book, count] of [[firstDay, first, '11'], [end, second, '5']]) {
+  for (const [date, book, count, dayTotal] of [
+    [firstDay, first, '2', '2'], [firstDay, first, '3', '5'], [firstDay, first, '6', '11'],
+    [end, second, '2', '2'], [end, second, '3', '5'],
+  ]) {
     await readingDate.fill(date)
     await bookPicker(page).selectOption({ label: book })
     await pages(page).fill(count)
     await save(page).click()
-    await expect(totals(page).getByText(`${book}: ${count} стр.`, { exact: true })).toBeVisible()
+    await expect(totals(page).getByText(`${book}: ${dayTotal} стр.`, { exact: true })).toBeVisible()
   }
 
   await page.getByRole('link', { name: 'Привычки', exact: true }).click()
@@ -1815,6 +1818,8 @@ test('filters displayed reading days without changing totals or writing records'
   const missingDay = summary.getByRole('button', { name: `Открыть день чтения 24.${month}.1985`, exact: true })
   const emptyHint = summary.getByText('В этом периоде нет дней с чтением.', { exact: true })
   const total = summary.getByRole('status')
+  const headline = summary.locator('.reading-period-totals')
+  const readingDays = headline.getByText(/^Дни с чтением:/)
   const range = summary.locator('.habit-summary-range time')
 
   await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
@@ -1830,7 +1835,8 @@ test('filters displayed reading days without changing totals or writing records'
   await expect(rows).toHaveCount(1)
   await expect(list.getByText('5 стр.', { exact: true })).toBeVisible()
   await expect(missingDay).toHaveCount(0)
-  await expect(total).toHaveText('Всего: 5 стр.')
+  await expect(headline.getByRole('status')).toHaveText('Всего: 5 стр.')
+  await expect(readingDays).toHaveText('Дни с чтением: 1')
   await expect(range).toHaveText([`19.${month}.1985`, `25.${month}.1985`])
   await expect(day).toHaveValue(end)
 
@@ -1841,7 +1847,7 @@ test('filters displayed reading days without changing totals or writing records'
   await expect(rows).toHaveCount(2)
   await expect(list.getByRole('button', { name: `Открыть день чтения ${firstLabel}`, exact: true })).toBeVisible()
   await expect(range).toHaveText([firstLabel, `25.${month}.1985`])
-  await expect(summary.getByText('Дни с чтением: 2', { exact: true })).toBeVisible()
+  await expect(readingDays).toHaveText('Дни с чтением: 2')
   await expect(summary.getByText('Пропуски: 1', { exact: true })).toBeVisible()
   await expect(summary.getByText('Дни без записи: 27', { exact: true })).toBeVisible()
 
@@ -1855,6 +1861,7 @@ test('filters displayed reading days without changing totals or writing records'
   await expect(books).toHaveValue(bookId)
   await expect(bookRows).toHaveText([`${second}: 5 стр.`])
   await expect(total).toHaveText('Всего: 16 стр.')
+  await expect(readingDays).toHaveText('Дни с чтением: 2')
   await expect(day).toHaveValue(end)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -1864,6 +1871,7 @@ test('filters displayed reading days without changing totals or writing records'
   await day.fill(emptyEnd)
   await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
   await expect(total).toHaveText('Всего: 0 стр.')
+  await expect(readingDays).toHaveText('Дни с чтением: 0')
   await details.click()
   await toggle.click()
   await expect(emptyHint).toBeVisible()

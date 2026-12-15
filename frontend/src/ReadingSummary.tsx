@@ -162,9 +162,11 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             {' – '}<time dateTime={current.data.end}>{formatDate(current.data.end)}</time>
             {' · обе даты включены'}
           </p>
-          <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
+          <div className="reading-period-totals">
+            <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
+            <span>Дни с чтением: {pages(current.data.done)}</span>
+          </div>
           <div className="habit-summary-counts">
-            <span>Дни с чтением: {current.data.done}</span>
             <span>Пропуски: {current.data.not_done}</span>
             <span>Дни без записи: {current.data.no_record}</span>
             {readBookCount !== null && <span>Книг с чтением: {pages(readBookCount)}</span>}
