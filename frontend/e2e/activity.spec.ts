@@ -520,59 +520,85 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
-test('keeps the Moscow dates visible when both activity totals fail and retry independently', async ({page},info) => {
-  const {date,card}=await openHabits(page)
-  if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
-  const day='0001-01-03'
-  const other='2004-03-01'
-  await date.fill(day)
-  let allowWalk=false
-  let allowRoutines=false
-  let writes=0
-  const reads: string[]=[]
-  await page.route(/\/api\/activity\//,async route=>{
-    const url=new URL(route.request().url())
-    if (route.request().method()!=='GET') writes++
-    if (!url.pathname.endsWith('/summary')) return route.continue()
-    const walk=url.pathname.includes('/walk/')
-    reads.push(`${walk ? 'walk' : 'routines'}/${url.searchParams.get('days')}/${url.searchParams.get('end')}`)
-    if (walk ? allowWalk : allowRoutines) await route.continue()
-    else await route.fulfill({status:503})
+for (const firstRetry of ['walk', 'routines'] as const) {
+  test(`keeps both Moscow totals independent when ${firstRetry} recovers first`, async ({page},info) => {
+    const {date,card}=await openHabits(page)
+    if (info.project.name==='phone') await page.setViewportSize({width:320,height:720})
+    const day='0001-01-03'
+    const other='2004-03-01'
+    await date.fill(day)
+    let allowWalk=false
+    let allowRoutines=false
+    let writes=0
+    const reads: string[]=[]
+    await page.route(/\/api\/activity\//,async route=>{
+      const url=new URL(route.request().url())
+      if (route.request().method()!=='GET') writes++
+      if (!url.pathname.endsWith('/summary')) return route.continue()
+      const walk=url.pathname.includes('/walk/')
+      reads.push(`${walk ? 'walk' : 'routines'}/${url.searchParams.get('days')}/${url.searchParams.get('end')}`)
+      if (walk ? !allowWalk : !allowRoutines) return route.fulfill({status:503})
+      if (walk) return route.continue()
+      await route.fulfill({json:{
+        start:'2004-02-01',end:other,completions:2,completions_with_minutes:1,total_minutes:12,
+      }})
+    })
+
+    const summary=card.getByRole('region',{name:'Сводка активности',exact:true})
+    const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
+    const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
+    const dates=summary.locator('time')
+    await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
+    await expect(walks.getByRole('alert')).toBeVisible()
+    await expect(routines.getByRole('alert')).toBeVisible()
+    await expect(dates).toHaveText(['01.01.0001','03.01.0001'])
+
+    await summary.getByRole('button',{name:'30 дней',exact:true}).click()
+    await date.fill(other)
+    await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
+    await expect(walks.getByRole('alert')).toBeVisible()
+    await expect(routines.getByRole('alert')).toBeVisible()
+    await expect(walks.getByText('Дней с прогулкой:',{exact:false})).toHaveCount(0)
+    await expect(routines.getByText('Выполнено комплексов:',{exact:false})).toHaveCount(0)
+
+    const before=reads.length
+    const walkTotal=walks.getByRole('status').filter({hasText:'Дней с прогулкой: 0'})
+    const routineTotal=routines.getByText('Выполнено комплексов: 2',{exact:true})
+    const minutes=routines.getByText('Записано: 12 мин (для 1 из 2 выполнений)',{exact:true})
+    const retryWalk=walks.getByRole('button',{name:'Повторить загрузку сводки прогулок',exact:true})
+    const retryRoutines=routines.getByRole('button',{name:'Повторить загрузку сводки комплексов',exact:true})
+    const order=firstRetry==='walk' ? ['walk','routines'] : ['routines','walk']
+    for (const [step, kind] of order.entries()) {
+      if (kind==='walk') {
+        allowWalk=true
+        await retryWalk.click()
+        await expect(walkTotal).toBeVisible()
+      } else {
+        allowRoutines=true
+        await retryRoutines.click()
+        await expect(routineTotal).toBeVisible()
+        await expect(minutes).toBeVisible()
+      }
+      if (!allowWalk) {
+        await expect(walks.getByRole('alert')).toBeVisible()
+        await expect(walkTotal).toHaveCount(0)
+      }
+      if (!allowRoutines) {
+        await expect(routines.getByRole('alert')).toBeVisible()
+        await expect(routineTotal).toHaveCount(0)
+      }
+      expect(reads.slice(before)).toEqual(order.slice(0,step+1).map(group=>`${group}/30/${other}`))
+    }
+    await expect(walkTotal).toBeVisible()
+    await expect(routineTotal).toBeVisible()
+    await expect(minutes).toBeVisible()
+    await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
+    await expect(date).toHaveValue(other)
+    await expect(card.getByRole('button',{name:'Отметить прогулку',exact:true})).toBeEnabled()
+    expect(writes).toBe(0)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   })
-
-  const summary=card.getByRole('region',{name:'Сводка активности',exact:true})
-  const walks=summary.getByRole('group',{name:'Итоги прогулок',exact:true})
-  const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
-  const dates=summary.locator('time')
-  await summary.getByRole('button',{name:'Сводка активности',exact:true}).click()
-  await expect(walks.getByRole('alert')).toBeVisible()
-  await expect(routines.getByRole('alert')).toBeVisible()
-  await expect(dates).toHaveText(['01.01.0001','03.01.0001'])
-
-  await summary.getByRole('button',{name:'30 дней',exact:true}).click()
-  await date.fill(other)
-  await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
-  await expect(walks.getByRole('alert')).toBeVisible()
-  await expect(routines.getByRole('alert')).toBeVisible()
-  await expect(walks.getByText('Дней с прогулкой:',{exact:false})).toHaveCount(0)
-  await expect(routines.getByText('Выполнено комплексов:',{exact:false})).toHaveCount(0)
-
-  const before=reads.length
-  allowWalk=true
-  await walks.getByRole('button',{name:'Повторить загрузку сводки прогулок'}).click()
-  await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 0')
-  await expect(routines.getByRole('alert')).toBeVisible()
-  expect(reads.slice(before)).toEqual([`walk/30/${other}`])
-  allowRoutines=true
-  await routines.getByRole('button',{name:'Повторить загрузку сводки комплексов'}).click()
-  await expect(routines.getByText('Выполнено комплексов: 0',{exact:true})).toBeVisible()
-  expect(reads.slice(before)).toEqual([`walk/30/${other}`,`routines/30/${other}`])
-  await expect(dates).toHaveText(['01.02.2004','01.03.2004'])
-  await expect(date).toHaveValue(other)
-  await expect(card.getByRole('button',{name:'Отметить прогулку',exact:true})).toBeEnabled()
-  expect(writes).toBe(0)
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
-})
+}
 
 test('keeps large activity totals and the retry readable at 320 pixels with enlarged text', async ({page}) => {
   await page.setViewportSize({width:320,height:760})
