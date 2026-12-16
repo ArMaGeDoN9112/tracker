@@ -62,6 +62,8 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
   const entryDetailsSummary = useRef<HTMLElement>(null)
   const pagesInput = useRef<HTMLInputElement>(null)
   const deletionFocus = useRef<DeletionFocus | null>(null)
+  const restoreAfterDeletion = useRef<{ selection: string | null } | null>(null)
+  const retryMutation = useRef<HTMLButtonElement>(null)
   const cancelledEdit = useRef<string | null>(null)
   const locked = saving || pending !== null
   // Navigation can change the shared selection while a hidden journal write is pending.
@@ -135,6 +137,24 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
     return () => controller.abort()
   }, [active, selected, generation, onToday])
 
+  useEffect(() => {
+    const target = restoreAfterDeletion.current
+    if (!target) return
+    if (!active || target.selection !== selected) {
+      restoreAfterDeletion.current = null
+      return
+    }
+    if (!loaded || loaded.selected !== selected || loaded.day.state === 'loading') return
+    restoreAfterDeletion.current = null
+    if (document.activeElement !== document.body) return
+    if (entryDetails.current && entryDetailsSummary.current) {
+      entryDetails.current.open = true
+      entryDetailsSummary.current.focus()
+    } else {
+      heading.current?.focus()
+    }
+  }, [active, generation, loaded, selected])
+
   function refresh() {
     setLoaded(null)
     setGeneration(current => current + 1)
@@ -205,6 +225,11 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
           setEdit(null)
           setMessage('Запись исправлена.')
         } else if (input.kind === 'delete') {
+          const focused = document.activeElement
+          if (heading.current && (focused === document.body || focused === retryMutation.current
+            || entryDetails.current?.contains(focused))) {
+            restoreAfterDeletion.current = { selection: selected }
+          }
           setDeletion(null)
           setMessage('Запись чтения удалена.')
         } else {
@@ -354,7 +379,7 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
         {pendingAdd.day.split('-').reverse().join('.')}
       </time>.</>}
     </p>}
-    {pending && pending.kind !== 'add' && <button type="button" disabled={saving} onClick={() => void send(pending)}>
+    {pending && pending.kind !== 'add' && <button type="button" ref={retryMutation} disabled={saving} onClick={() => void send(pending)}>
       {pending.kind === 'delete' ? 'Повторить удаление записи' : 'Повторить исправление страниц'}
     </button>}
     {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
