@@ -74,7 +74,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
     && (!query || habitNameSearchKey(item.name).includes(query))
   const matches = (item: HabitSummaryItem) => matchesNameAndKind(item)
     && (!onlyRecorded || item.done > 0 || item.not_done > 0)
-  const filteredCount = (query || kind !== 'all' || onlyRecorded) && current?.state === 'ready'
+  const activeFilters = Boolean(query || kind !== 'all' || onlyRecorded)
+  const filteredCount = activeFilters && current?.state === 'ready' && current.data.habits.length > 0
     ? { matches: current.data.habits.filter(matches).length, total: current.data.habits.length }
     : null
   const noRecordsInMatches = onlyRecorded && filteredCount?.matches === 0
@@ -131,7 +132,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
           <div className="muted" role="status">
             {filteredCount && <>
               <p>Совпадений: {filteredCount.matches.toLocaleString('ru-RU')} из {filteredCount.total.toLocaleString('ru-RU')}.</p>
-              {filteredCount.matches === 0 && filteredCount.total > 0 && <p>{
+              {filteredCount.matches === 0 && <p>{
                 noRecordsInMatches ? 'У подходящих привычек нет записей за этот период.'
                   : kind === 'all' ? 'В сводке нет привычок с таким названием.'
                   : query ? 'В сводке нет привычок с таким названием и типом.'
@@ -139,6 +140,12 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
               }</p>}
             </>}
           </div>
+          {filteredCount?.matches === 0 && <button type="button" onClick={() => {
+            setSearch('')
+            setKind('all')
+            setOnlyRecorded(false)
+            searchField.current?.focus()
+          }}>Сбросить фильтры сводки</button>}
         </div>
         {!current && <p role="status">Загружаем сводку…</p>}
         {current?.state === 'error' && <>
@@ -161,7 +168,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
             </li>)}
           </ul>}
           {current.data.habits.length === 0
-            ? <p className="muted">В этот период привычек ещё не было.</p>
+            ? <p className="muted" role="status">В этом периоде нет привычек для сводки.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">
               {current.data.habits.map(item => {
                 const unit = item.kind === 'quantity' ? item.unit : null
