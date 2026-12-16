@@ -497,8 +497,9 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
           </select>
           {draft.kind === 'quantity' && <>
             <label htmlFor="habit-unit">Единица измерения</label>
-            <input id="habit-unit" required maxLength={40} placeholder="Например, страницы"
+            <input id="habit-unit" required maxLength={40} aria-describedby="habit-unit-help"
               value={draft.unit} onChange={event => setDraft({ ...draft, unit: event.target.value })} />
+            <p id="habit-unit-help" className="muted">Например: минуты, страницы, разы.</p>
           </>}
           <label htmlFor="habit-description">Описание (необязательно)</label>
           <textarea id="habit-description" rows={2} maxLength={500}
