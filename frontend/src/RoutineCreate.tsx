@@ -124,6 +124,10 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const exerciseTerm = searchKey(exerciseQuery)
   const exerciseOptions = exercises?.filter(row => searchKey(row.name).includes(exerciseTerm)) ?? []
   const selected = exerciseOptions.find(row => row.id === exerciseId)
+  const draftExerciseCounts = new Map<string, number>()
+  for (const {exercise} of items) {
+    draftExerciseCounts.set(exercise.id, (draftExerciseCounts.get(exercise.id) ?? 0) + 1)
+  }
   const draftPickerLocked = locked || items.length >= maxItems
   const matches = (name: string) => !searchTerm || searchKey(name).includes(searchTerm)
   const pinned = (id: string) => editing?.id === id || completionEdits.has(id)
@@ -329,9 +333,11 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       <select id="routine-exercise" value={selected?.id ?? ''} disabled={draftPickerLocked || exerciseOptions.length === 0}
         onChange={event => setExerciseId(event.currentTarget.value)}>
         <option value="">Выберите упражнение</option>
-        {exerciseOptions.map(row => <option key={row.id} value={row.id}>
-          {row.name} ({unit(row.kind) ?? 'отметка'})
-        </option>)}
+        {exerciseOptions.map(row => {
+          const count = draftExerciseCounts.get(row.id)
+          const badge = count ? ` · В черновике: ${count}` : ''
+          return <option key={row.id} value={row.id}>{`${row.name} (${unit(row.kind) ?? 'отметка'})${badge}`}</option>
+        })}
       </select>
       {exercises?.length === 0 && <>
         <p>Сначала добавьте упражнение в каталог.</p>
