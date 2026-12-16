@@ -339,7 +339,10 @@ export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVer
                 setError(null)
                 setDraft({key, value: current.completion.minutes?.toString() ?? ''})
               }}>{current.completion.minutes === null ? 'Добавить минуты' : 'Изменить минуты'}</button>
-            {editing && <form aria-label="Длительность выполнения" onSubmit={saveMinutes}>
+            {editing && <form aria-labelledby={`routine-minutes-heading-${routineId}`} onSubmit={saveMinutes}>
+              <h5 id={`routine-minutes-heading-${routineId}`}>Минуты выполнения: {name}, за{' '}
+                <time dateTime={day}>{day.split('-').reverse().join('.')}</time> по Москве
+              </h5>
               <label>Минуты (необязательно)
                 <input ref={field} inputMode="numeric" value={draft.value}
                   onChange={event => {

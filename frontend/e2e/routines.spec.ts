@@ -778,6 +778,58 @@ test('adds, keeps or clears optional minutes in an existing routine without anot
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('names the routine and its Moscow day when editing minutes without touching an adjacent completion', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,`Длительность${'я'.repeat(65)}`)
+  const date=page.getByLabel('День по Москве:')
+  const days=['2008-07-26','2008-07-27'] as const
+  const path=(day: string)=>`/api/activity/routines/${id}/completion?day=${day}`
+  const original=await Promise.all(days.map(async (day,index)=>{
+    const created=await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:id,day,minutes:index===0?12:19,
+    }})
+    expect(created.ok()).toBe(true)
+    const result=await page.request.get(path(day))
+    expect(result.ok()).toBe(true)
+    return (await result.json()).completion
+  }))
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).locator('details')
+    .filter({has:page.getByText(name,{exact:true})})
+  const writes:string[]=[]
+  page.on('request',req=>{
+    if (req.url().includes('/api/activity/') && !['GET','HEAD'].includes(req.method())) writes.push(req.method())
+  })
+  await date.fill(days[0])
+  await card.getByText(name,{exact:true}).click()
+  const edit=card.getByRole('button',{name:'Изменить минуты',exact:true})
+  const headingFor=(displayDay: string)=>`Минуты выполнения: ${name}, за ${displayDay} по Москве`
+  await edit.click()
+  const form=card.getByRole('form',{name:headingFor('26.07.2008'),exact:true})
+  await expect(form.getByRole('heading',{name:headingFor('26.07.2008'),exact:true})).toBeVisible()
+  await expect(form.locator('time')).toHaveAttribute('datetime',days[0])
+  const field=form.getByLabel('Минуты (необязательно)',{exact:true})
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('12')
+  await field.fill('37')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await form.getByRole('button',{name:'Отменить правку минут',exact:true}).click()
+  await expect(form).toHaveCount(0)
+  await expect(edit).toBeFocused()
+  await expect(date).toHaveValue(days[0])
+  await expect(card.getByText('Длительность: 12 мин',{exact:true})).toBeVisible()
+  await date.fill(days[1])
+  await edit.click()
+  const adjacent=card.getByRole('form',{name:headingFor('27.07.2008'),exact:true})
+  await expect(adjacent.locator('time')).toHaveAttribute('datetime',days[1])
+  await expect(adjacent.getByLabel('Минуты (необязательно)',{exact:true})).toHaveValue('19')
+  await expect(form).toHaveCount(0)
+  expect(writes).toEqual([])
+  for (const [index,day] of days.entries()) {
+    const current=await page.request.get(path(day))
+    expect(current.ok()).toBe(true)
+    expect((await current.json()).completion).toEqual(original[index])
+  }
+})
+
 test('replays lost minutes response on its original day and rereads a newer value', async ({page},testInfo) => {
   const {name,id,headers}=await seedRoutineOrder(page,testInfo.project.name,'Повтор длительности')
   const firstDay='2008-07-30'
