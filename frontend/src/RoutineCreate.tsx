@@ -17,6 +17,11 @@ export const routineCatalogHeadingId = 'routine-catalog-heading'
 const path = '/api/activity/routines'
 const maxPlan = 1_000_000
 const maxItems = 100
+const draftExerciseMeasure = {
+  repetitions: 'повторения',
+  time: 'время в секундах',
+  check: 'отметка без числа',
+} satisfies Record<Exercise['kind'], string>
 const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
 const itemEdits = {
   order: {
@@ -344,7 +349,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         {exerciseTerm && exerciseOptions.length === 0 && <p role="status">Упражнения по запросу не найдены.</p>}
       </>}
       <label htmlFor="routine-exercise">Упражнение из каталога</label>
-      <select id="routine-exercise" value={selected?.id ?? ''} disabled={draftPickerLocked || exerciseOptions.length === 0}
+      <select id="routine-exercise" aria-describedby={selected ? 'routine-exercise-measure' : undefined}
+        value={selected?.id ?? ''} disabled={draftPickerLocked || exerciseOptions.length === 0}
         onChange={event => setExerciseId(event.currentTarget.value)}>
         <option value="">Выберите упражнение</option>
         {exerciseOptions.map(row => {
@@ -353,6 +359,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
           return <option key={row.id} value={row.id}>{`${row.name} (${unit(row.kind) ?? 'отметка'})${badge}`}</option>
         })}
       </select>
+      {selected && <p id="routine-exercise-measure" className="muted hint">
+        Способ учёта: {draftExerciseMeasure[selected.kind]}.
+      </p>}
       {exercises?.length === 0 && <>
         <p>Сначала добавьте упражнение в каталог.</p>
         <button type="button" className="secondary" aria-controls="exercise-create-form"
