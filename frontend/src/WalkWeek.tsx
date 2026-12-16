@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { RoutineWeek } from './RoutineWeek'
 import { privateFetch } from './access'
-import { ActivitySummaryRange, activityDayCount, activityPeriods, activityStart, type ActivityPeriod } from './ActivitySummaryRange'
+import { ActivitySummaryRange, activityDayCount, activityPeriods, activityStart, formatDate, type ActivityPeriod } from './ActivitySummaryRange'
 
-type Summary = { start: string; end: string; walk_days: number }
+type Summary = { start: string; end: string; walk_days: number; last_walk_day?: string | null }
 type Result = { key: string; data: Summary | null }
 
 export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersion, waitingForMark, routineShortcutRef }: {
@@ -19,6 +19,10 @@ export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersi
   const returnDisabled = dayLocked || waitingForMark || !today || day === today
   const start = activityStart(day, days)
   const current = result?.key === key ? result : null
+  const lastWalkDay = current?.data?.last_walk_day
+  const showLastWalk = current?.data && current.data.walk_days > 0 && start !== null
+    && typeof lastWalkDay === 'string' && start <= lastWalkDay && lastWalkDay <= day
+    && activityStart(lastWalkDay, 7) !== null
 
   useEffect(() => {
     if (!open || waitingForMark) return
@@ -66,7 +70,10 @@ export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersi
             : !current.data ? <>
               <p role="alert" className="error">Не удалось загрузить сводку прогулок.</p>
               <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку сводки прогулок</button>
-            </> : <p role="status">Дней с прогулкой: {current.data.walk_days}</p>}
+            </> : <>
+              <p role="status">Дней с прогулкой: {current.data.walk_days}</p>
+              {showLastWalk && <p className="muted">Последняя прогулка: {formatDate(lastWalkDay)}</p>}
+            </>}
         </div>
         <RoutineWeek key={`${day}/${days}/${routineVersion}`} day={day} days={days} />
         <div ref={routineShortcutRef} />

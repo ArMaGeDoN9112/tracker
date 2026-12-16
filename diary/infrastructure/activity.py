@@ -6,7 +6,7 @@ from datetime import date
 from sqlalchemy import Connection, Engine, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from diary.application.activity import WalkStore, WalkUow
+from diary.application.activity import WalkStore, WalkTotals, WalkUow
 from diary.application.errors import Unavailable
 from diary.application.operations import ReceiptStore
 from diary.domain.activity import WalkMark
@@ -32,13 +32,14 @@ class SqliteWalks:
                 walked=mark.walked, revision=mark.revision, updated_at=mark.updated_at,
             ))
 
-    def count_recorded_days(self, start: date, end: date) -> int:
-        return int(self.connection.execute(
-            select(func.count()).select_from(walk_mark).where(
+    def summarize_recorded_days(self, start: date, end: date) -> WalkTotals:
+        row = self.connection.execute(
+            select(func.count().label("walk_days"), func.max(walk_mark.c.day).label("last_walk_day")).where(
                 walk_mark.c.day.between(start.isoformat(), end.isoformat()),
                 walk_mark.c.walked.is_(True),
             ),
-        ).scalar_one())
+        ).mappings().one()
+        return WalkTotals.model_validate(row)
 
     def recorded(self) -> list[WalkMark]:
         rows = self.connection.execute(select(walk_mark).where(

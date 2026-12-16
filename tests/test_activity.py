@@ -146,15 +146,15 @@ def test_walk_week_counts_only_active_days_inside_inclusive_period(diary):
     client, _ = diary
     end = "2000-03-03"
     params = {"end": end}
-    empty = {"start": "2000-02-26", "end": end, "walk_days": 0}
+    empty = {"start": "2000-02-26", "end": end, "walk_days": 0, "last_walk_day": None}
     assert client.get(WEEK_URL, params=params).json() == empty
 
     for day in ("2000-02-25", "2000-02-26", "2000-02-29", end, "2000-03-04"):
         assert client.put(URL, json=walk(day)).status_code == 200
     assert client.put(URL, json=walk("2000-02-29", expected_revision=1)).json()["revision"] == 1
-    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 3}
+    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 3, "last_walk_day": end}
     assert client.put(URL, json=walk("2000-02-29", walked=False, expected_revision=1)).status_code == 200
-    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 2}
+    assert client.get(WEEK_URL, params=params).json() == empty | {"walk_days": 2, "last_walk_day": end}
 
 
 def test_walk_week_resolves_default_end_at_moscow_midnight_and_rejects_future_end(diary, monkeypatch):
@@ -170,16 +170,16 @@ def test_walk_week_resolves_default_end_at_moscow_midnight_and_rejects_future_en
         assert client.put(URL, json=walk("2026-11-30")).status_code == 200
         before = client.get(WEEK_URL)
         assert before.headers["cache-control"] == "no-store"
-        assert before.json() == {"start": "2026-11-30", "end": "2026-12-06", "walk_days": 1}
+        assert before.json() == {"start": "2026-11-30", "end": "2026-12-06", "walk_days": 1, "last_walk_day": "2026-11-30"}
         before_30 = client.get(WEEK_URL, params={"days": 30})
         assert before_30.headers["cache-control"] == "no-store"
-        assert before_30.json() == {"start": "2026-11-07", "end": "2026-12-06", "walk_days": 1}
+        assert before_30.json() == {"start": "2026-11-07", "end": "2026-12-06", "walk_days": 1, "last_walk_day": "2026-11-30"}
         future = client.get(WEEK_URL, params={"end": "2026-12-07", "days": 30})
         assert future.status_code == 422 and future.json()["field"] == "end"
         now[0] += 1_000
-        assert client.get(WEEK_URL).json() == {"start": "2026-12-01", "end": "2026-12-07", "walk_days": 0}
+        assert client.get(WEEK_URL).json() == {"start": "2026-12-01", "end": "2026-12-07", "walk_days": 0, "last_walk_day": None}
         assert client.get(WEEK_URL, params={"days": 30}).json() == {
-            "start": "2026-11-08", "end": "2026-12-07", "walk_days": 1,
+            "start": "2026-11-08", "end": "2026-12-07", "walk_days": 1, "last_walk_day": "2026-11-30",
         }
 
 
@@ -190,7 +190,7 @@ def test_walk_week_validates_date_and_clamps_at_first_supported_day(diary):
         assert response.status_code == 422 and response.json()["field"] == "end"
     for days in (7, 30):
         assert client.get(WEEK_URL, params={"end": "0001-01-01", "days": days}).json() == {
-            "start": "0001-01-01", "end": "0001-01-01", "walk_days": 0,
+            "start": "0001-01-01", "end": "0001-01-01", "walk_days": 0, "last_walk_day": None,
         }
 
 
@@ -198,16 +198,23 @@ def test_walk_summary_30_days_counts_inclusive_boundaries_and_excludes_cancelled
     client, _ = diary
     end = "2000-03-03"
     params = {"end": end, "days": 30}
-    expected = {"start": "2000-02-03", "end": end, "walk_days": 0}
+    expected = {"start": "2000-02-03", "end": end, "walk_days": 0, "last_walk_day": None}
     assert client.get(WEEK_URL, params=params).json() == expected
     for day in ("2000-02-02", "2000-02-03", "2000-02-25", "2000-02-26", end, "2000-03-04"):
         assert client.put(URL, json=walk(day)).status_code == 200
-    assert client.get(WEEK_URL, params=params).json() == expected | {"walk_days": 4}
+    assert client.get(WEEK_URL, params=params).json() == expected | {"walk_days": 4, "last_walk_day": end}
     assert client.put(URL, json=walk("2000-02-03", walked=False, expected_revision=1)).status_code == 200
-    assert client.get(WEEK_URL, params=params).json() == expected | {"walk_days": 3}
-    week = {"start": "2000-02-26", "end": end, "walk_days": 2}
+    assert client.get(WEEK_URL, params=params).json() == expected | {"walk_days": 3, "last_walk_day": end}
+    week = {"start": "2000-02-26", "end": end, "walk_days": 2, "last_walk_day": end}
     assert client.get(WEEK_URL, params={"end": end, "days": 7}).json() == week
     assert client.get(WEEK_URL, params={"end": end}).json() == week
+    assert client.put(URL, json=walk(end, walked=False, expected_revision=1)).status_code == 200
+    assert client.get(WEEK_URL, params=params).json() == expected | {
+        "walk_days": 2, "last_walk_day": "2000-02-26",
+    }
+    assert client.get(WEEK_URL, params={"end": end}).json() == week | {
+        "walk_days": 1, "last_walk_day": "2000-02-26",
+    }
 
 
 @pytest.mark.parametrize("days", ["", "0", "8", "31", "30.0", "month"])

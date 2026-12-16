@@ -17,7 +17,7 @@ export function activityDayCount(start: string, end: string) {
   return (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / calendarDayMs + 1
 }
 
-function formatDate(day: string) {
+export function formatDate(day: string) {
   return day.split('-').reverse().join('.')
 }
 

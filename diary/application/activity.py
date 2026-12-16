@@ -27,15 +27,19 @@ class WalkDay(BaseModel):
 WalkSummaryDays = Literal[7, 30]
 
 
-class WalkSummary(BaseModel):
+class WalkTotals(BaseModel):
+    walk_days: int
+    last_walk_day: date | None
+
+
+class WalkSummary(WalkTotals):
     start: date
     end: date
-    walk_days: int
 
 
 class WalkStore(Protocol):
     def get(self, day: date) -> WalkMark | None: ...
-    def count_recorded_days(self, start: date, end: date) -> int: ...
+    def summarize_recorded_days(self, start: date, end: date) -> WalkTotals: ...
     def save(self, mark: WalkMark) -> None: ...
 
 
@@ -97,8 +101,8 @@ class GetWalkSummary:
             raise FutureWalkSummaryEnd()
         first = date.fromordinal(max(1, last.toordinal() - (days - 1)))
         with self.uow() as uow:
-            count = uow.walks.count_recorded_days(first, last)
-        return WalkSummary(start=first, end=last, walk_days=count)
+            totals = uow.walks.summarize_recorded_days(first, last)
+        return WalkSummary(start=first, end=last, walk_days=totals.walk_days, last_walk_day=totals.last_walk_day)
 
 
 @dataclass
