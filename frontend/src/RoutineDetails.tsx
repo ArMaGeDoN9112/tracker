@@ -102,6 +102,8 @@ function exerciseCountLabel(count: number) {
   return `${count} ${plural === 'one' ? 'упражнение' : plural === 'few' ? 'упражнения' : 'упражнений'}`
 }
 
+export const routineSummaryId = (id: string) => `routine-card-summary-${id}`
+
 export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
@@ -290,7 +292,7 @@ export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVer
     if (next && !open) setAttempt(n => n + 1)
     if (!next) { setConfirmKey(null); setDraft(null) }
     setOpen(next)
-  }}><summary ref={summary}><span>{name}</span>{' '}
+  }}><summary id={routineSummaryId(routineId)} ref={summary}><span>{name}</span>{' '}
       <small className="muted">{exerciseCountLabel(exerciseCount)}</small>
     </summary>
     {day && <div>

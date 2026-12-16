@@ -6,7 +6,8 @@ import { ActivitySummaryRange, activityDayCount, activityPeriods, activityStart,
 type Summary = { start: string; end: string; walk_days: number }
 type Result = { key: string; data: Summary | null }
 
-export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersion, waitingForMark }: {
+export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersion, waitingForMark, routineShortcutRef }: {
+  routineShortcutRef: (host: HTMLDivElement | null) => void
   today: string; dayLocked: boolean; openDay: (day: string) => boolean
   day: string; version: string; routineVersion: string; waitingForMark: boolean
 }) {
@@ -68,6 +69,7 @@ export function WalkWeek({ day, today, dayLocked, openDay, version, routineVersi
             </> : <p role="status">Дней с прогулкой: {current.data.walk_days}</p>}
         </div>
         <RoutineWeek key={`${day}/${days}/${routineVersion}`} day={day} days={days} />
+        <div ref={routineShortcutRef} />
       </>}
     </div>
   </section>

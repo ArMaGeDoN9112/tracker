@@ -48,6 +48,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const [readingLocked, setReadingLocked] = useState(false)
   const [walkLocked, setWalkLocked] = useState(false)
   const [routineSummaryVersion, setRoutineSummaryVersion] = useState(0)
+  const [routineShortcutHost, setRoutineShortcutHost] = useState<HTMLDivElement | null>(null)
   const [linkedMarksVersion, setLinkedMarksVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<HabitDraft>(empty)
@@ -263,11 +264,12 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         }}>К комплексам</button>
       </div>}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
-        today={today} openDay={openDay} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked} />}
+        today={today} openDay={openDay} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked}
+        routineShortcutRef={setRoutineShortcutHost} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
         dayLocked={dayLocked || !today} openDay={openDay} />}
-      <ExerciseCreate routineHabits={{ choices: routineHabitChoices, labelsById }} csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
+      <ExerciseCreate routineShortcutHost={routineShortcutHost} routineHabits={{ choices: routineHabitChoices, labelsById }} csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
         dayNavigation={{ locked: dayLocked || !today, select: openDay }}
         onCompletionChanged={refreshHabits => {
           setRoutineSummaryVersion(current => current + 1)

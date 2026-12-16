@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { privateFetch } from './access'
-import { RoutineDetails, type RoutineDayNavigation, type RoutineHabits } from './RoutineDetails'
+import { RoutineDetails, routineSummaryId, type RoutineDayNavigation, type RoutineHabits } from './RoutineDetails'
 
 type Exercise = { id: string; name: string; kind: 'repetitions' | 'time' | 'check' }
 type RoutineItem = { exercise_id: string; planned_count: number | null }
@@ -68,7 +69,8 @@ function invalidPlan(count: string) {
 }
 
 export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog,
-  onOpenExerciseForm, exerciseFormOpen, exerciseFormLocked }: {
+  onOpenExerciseForm, exerciseFormOpen, exerciseFormLocked, routineShortcutHost }: {
+  routineShortcutHost: HTMLDivElement | null
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   onOpenExerciseCatalog: () => void
@@ -84,6 +86,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const [state, setState] = useState<RoutineState>({state: 'loading'})
   const [reload, setReload] = useState(0)
   const [query, setQuery] = useState('')
+  const [shortcut, setShortcut] = useState<string | null>(null)
   const [completionEdits, setCompletionEdits] = useState<ReadonlySet<string>>(() => new Set())
   const search = useRef<HTMLInputElement>(null)
   const focusSearch = useCallback(() => search.current?.focus(), [])
@@ -161,6 +164,17 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     draftMoveFocus.current = null
     draftForm.current?.querySelector<HTMLButtonElement>(`[data-draft-move="${target}"]`)?.focus()
   }, [items])
+
+  useLayoutEffect(() => {
+    if (shortcut === null) return
+    const target = document.getElementById(routineSummaryId(shortcut))
+    if (target?.parentElement instanceof HTMLDetailsElement && !target.closest('[hidden]')) {
+      target.parentElement.open = true
+      target.focus({preventScroll: true})
+      target.scrollIntoView({block: 'center'})
+    }
+    setShortcut(null)
+  }, [shortcut])
 
   function moveDraft(key: number, step: -1 | 1) {
     if (busy.current || locked) return
@@ -294,7 +308,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     }
   }
 
-  return <section className="routine-catalog" aria-labelledby={routineCatalogHeadingId}>
+  return <><section className="routine-catalog" aria-labelledby={routineCatalogHeadingId}>
     <h4 id={routineCatalogHeadingId} ref={heading} tabIndex={-1}>Комплексы упражнений</h4>
     <button ref={trigger} type="button" className="secondary" aria-expanded={open} aria-controls="routine-create"
       disabled={editing !== null} onClick={() => {
@@ -465,6 +479,30 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         </RoutineDetails>
       </li>)}</ul></>)}
   </section>
+  {routineShortcutHost && state.state === 'ready' && state.rows.length > 0 &&
+    createPortal(<RoutineSummaryShortcut rows={state.rows} onOpen={id => {
+      const row = state.rows.find(item => item.id === id)
+      if (!row) return
+      if (!matches(row.name) && !pinned(id)) setQuery('')
+      setShortcut(id)
+    }} />, routineShortcutHost)}
+  </>
+}
+
+function RoutineSummaryShortcut({rows, onOpen}: {rows: readonly SavedRoutine[]; onOpen: (id: string) => void}) {
+  const [selected, setSelected] = useState('')
+  const id = rows.some(row => row.id === selected) ? selected : ''
+  return <form className="routine-summary-shortcut" onSubmit={event => {
+    event.preventDefault()
+    if (id) onOpen(id)
+  }}>
+    <label htmlFor="routine-summary-shortcut">Комплекс в каталоге</label>
+    <select id="routine-summary-shortcut" value={id} onChange={event => setSelected(event.currentTarget.value)}>
+      <option value="">Выберите комплекс</option>
+      {rows.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+    </select>
+    <button type="submit" className="secondary" disabled={!id}>Открыть выбранный комплекс</button>
+  </form>
 }
 
 function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {

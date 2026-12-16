@@ -31,6 +31,7 @@ function isExerciseCard(row: unknown): row is ExerciseCard {
 }
 
 type ActivityDay = {
+  routineShortcutHost: HTMLDivElement | null
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   day: string
@@ -39,7 +40,7 @@ type ActivityDay = {
   onCompletionChanged: (refreshHabits: boolean) => void
 }
 
-function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseForm, formOpen, formLocked }: ActivityDay & {
+function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseForm, formOpen, formLocked, routineShortcutHost }: ActivityDay & {
   version: number
   onOpenExerciseForm: () => void
   formOpen: boolean
@@ -214,7 +215,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
           </ul>}
       </>)}
   </section>
-    <RoutineCreate exercises={state.state === 'ready' ? state.rows : null}
+    <RoutineCreate routineShortcutHost={routineShortcutHost} exercises={state.state === 'ready' ? state.rows : null}
       onOpenExerciseForm={onOpenExerciseForm} exerciseFormOpen={formOpen} exerciseFormLocked={formLocked}
       onOpenExerciseCatalog={() => {
         heading.current?.focus({ preventScroll: true })
@@ -224,7 +225,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
   </>
 }
 
-export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation }: ActivityDay) {
+export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, routineShortcutHost }: ActivityDay) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<ExerciseKind>('repetitions')
@@ -332,7 +333,7 @@ export function ExerciseCreate({ day, refreshVersion, csrfToken, onCompletionCha
         ? 'Повторить сохранение упражнения' : 'Сохранить упражнение'}</button>
       <button type="button" className="secondary" disabled={saving || pending !== null} onClick={close}>Отмена</button>
     </form>
-    <ExerciseCatalog version={catalogVersion} day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken}
+    <ExerciseCatalog routineShortcutHost={routineShortcutHost} version={catalogVersion} day={day} dayNavigation={dayNavigation} routineHabits={routineHabits} refreshVersion={refreshVersion} csrfToken={csrfToken}
       onCompletionChanged={onCompletionChanged} onOpenExerciseForm={openForm} formOpen={open} formLocked={saving || pending !== null} />
   </section>
 }
