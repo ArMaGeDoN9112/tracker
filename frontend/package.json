@@ -11,6 +11,7 @@
     "dev": "vite --host localhost",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test:pwa-build": "npm run build && node --test tests/pwa-build.test.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {
