@@ -349,6 +349,7 @@ export function Books({ active, csrfToken, trackingDate }: {
         </div>}
         <div role="status" className="muted">
           {books && books.length > 0 && visibleBooks && (Boolean(query) || statusFilter !== 'all') && <>
+            {statusFilter !== 'all' && <p>Статус фильтра: {statuses[statusFilter]}</p>}
             <p>Показано книг: {visibleBooks.length.toLocaleString('ru-RU')} из {books.length.toLocaleString('ru-RU')}.</p>
             {visibleBooks.length === 0 && <p>{emptyFilterMessage}</p>}
           </>}
