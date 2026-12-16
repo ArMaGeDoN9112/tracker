@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
-test('distinguishes same-name quantities in both periods, even without any entries', async ({ page }) => {
+test('distinguishes same-name quantities and opens the correct day by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.goto('/')
   await page.getByLabel('Логин').fill('synthetic-owner')
@@ -31,6 +31,27 @@ test('distinguishes same-name quantities in both periods, even without any entri
   await firstHabit.getByRole('button', { name: 'Записать количество' }).click()
   await expect(firstHabit.getByRole('status')).toHaveText('За день: 2,25 минут')
 
+  const dayPicker = page.getByLabel('День по Москве:', { exact: true })
+  const day = await dayPicker.inputValue()
+  const dayLabel = `Открыть день привычки ${day.split('-').reverse().join('.')}`
+  const previous = new Date(`${day}T12:00:00Z`)
+  previous.setUTCDate(previous.getUTCDate() - 1)
+  const historicalDay = previous.toISOString().slice(0, 10)
+  const historicalLabel = `Открыть день привычки ${historicalDay.split('-').reverse().join('.')}`
+  // Only the second fixture has an earlier day, so a name-only lookup cannot pass.
+  await page.route('**/api/habits/summary?*', async route => {
+    const query = new URL(route.request().url()).searchParams
+    if (query.get('days') !== '30' || query.get('end') !== day) return route.continue()
+    const response = await route.fetch()
+    const data = await response.json()
+    const item = data.habits.find((habit: { name: string; unit?: string }) =>
+      habit.name === name && habit.unit === units[1])
+    if (item) {
+      item.days.push({ day: historicalDay, status: 'no_record' })
+      item.no_record++
+    }
+    await route.fulfill({ response, json: data })
+  })
   const writes: string[] = []
   const summaryReads: string[] = []
   page.on('request', request => {
@@ -56,7 +77,21 @@ test('distinguishes same-name quantities in both periods, even without any entri
     const disclosure = first.locator('summary')
     await expect(disclosure).toHaveAttribute('aria-label', `По дням: ${name}, минут`)
     await disclosure.press('Enter')
-    await expect(first.getByRole('list', { name: `Дни: ${name}` })).toBeVisible()
+    const firstDay = first.getByRole('button', { name: dayLabel, exact: true })
+    const secondDay = second.getByRole('button', { name: dayLabel, exact: true })
+    const secondDisclosure = second.locator('summary')
+    await expect(secondDisclosure).toHaveAttribute('aria-label', `По дням: ${name}, повторений`)
+    await expect(secondDay).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(firstDay).toBeFocused()
+    await expect(firstDay.locator('time')).toHaveAttribute('datetime', day)
+    await expect(firstDay.locator('..')).toHaveAttribute('data-state', 'done')
+    await secondDisclosure.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(secondDay).toBeFocused()
+    await expect(secondDay.locator('time')).toHaveAttribute('datetime', day)
+    await expect(secondDay.locator('..')).toHaveAttribute('data-state', 'no_record')
+    await expect(firstDay).toBeVisible()
     const accessibleRow = await first.ariaSnapshot()
     expect(accessibleRow.match(/2,25/g)).toHaveLength(1)
     const type = panel.getByLabel('Тип привычки в сводке', { exact: true })
@@ -84,7 +119,28 @@ test('distinguishes same-name quantities in both periods, even without any entri
     await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(beforeDate)
     expect(await panel.locator('.habit-summary-range time').allTextContents()).toEqual(beforePeriod)
     expect(summaryReads).toEqual(before)
-    await disclosure.press('Enter')
+    await expect(secondDay).toBeVisible()
+    if (period === '30 дней') {
+      await secondDisclosure.focus()
+      await page.keyboard.press('Tab')
+      await expect(secondDay).toBeFocused()
+      const historicalButton = second.getByRole('button', { name: historicalLabel, exact: true })
+      await expect(first.getByRole('button', { name: historicalLabel, exact: true })).toHaveCount(0)
+      await page.keyboard.press('Tab')
+      await expect(historicalButton).toBeFocused()
+      const readDay = page.waitForRequest(request => {
+        const url = new URL(request.url())
+        return url.pathname === '/api/habits/marks' && url.searchParams.get('day') === historicalDay
+      })
+      await page.keyboard.press('Enter')
+      await readDay
+      await expect(open).toHaveAttribute('aria-expanded', 'false')
+      await expect(dayPicker).toHaveValue(historicalDay)
+      await expect(dayPicker).toBeFocused()
+    } else {
+      await disclosure.press('Enter')
+      await secondDisclosure.press('Enter')
+    }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(writes).toEqual([])
