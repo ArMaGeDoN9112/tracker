@@ -1,10 +1,10 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
-import { bookSearchKey } from './bookDetails'
+import { bookSearchKey, type BookDetails } from './bookDetails'
 import { TrackingDayControls } from './TrackingDayControls'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
-type BookChoice = { id: string; title: string; author: string }
+type BookChoice = Pick<BookDetails, 'title' | 'author' | 'total_pages'> & { id: string }
 type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
 type ReadingDay = { day: string; entries: ReadingEntry[]; totals: { book_id: string; pages: number }[]; total_pages: number }
 type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: ReadingDay }
@@ -33,9 +33,10 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
+export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
   trackingDate: TrackingDate; suggestedBook?: BookChoice
+  bookStats: ReadonlyMap<string, { pages: number }> | null
   onStartFirstBook?: () => void
   onOpenCatalog: () => void
   ref: Ref<ReadingLogHandle>
@@ -271,6 +272,14 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
     ? books?.filter(book => bookSearchKey(book.title).includes(bookQuery) || bookSearchKey(book.author).includes(bookQuery))
     : books
   const selectedBook = pendingAdd?.book_id ?? chosen
+  const volume = books?.find(book => book.id === selectedBook)?.total_pages ?? null
+  const draftPages = locked ? null : pagesValue(pages)
+  const recordedPages = bookStats?.get(selectedBook)?.pages ?? 0
+  const volumeWarning = volume === null || draftPages === null ? ''
+    : draftPages > volume ? 'В этой записи больше страниц, чем в книге. Для перечитывания её всё равно можно сохранить.'
+    : bookStats && draftPages > volume - recordedPages
+      ? 'С этой записью суммарно будет больше страниц, чем в книге. Для перечитывания её всё равно можно сохранить.'
+      : ''
   const pinnedTitle = bookQuery && selectedBook && !bookMatches?.some(book => book.id === selectedBook)
     ? titles.get(selectedBook) : undefined
   const visibleDay = selected ?? today
@@ -325,7 +334,10 @@ export function ReadingLog({ active, books, suggestedBook, csrfToken, onEntriesC
         }}>Последняя книга: {suggestion.title} · {suggestion.author}</button>}
         <label htmlFor="reading-pages">Прочитано страниц</label>
         <input id="reading-pages" ref={pagesInput} required inputMode="numeric" maxLength={10} value={pages}
+          aria-describedby={volume === null ? undefined : 'reading-book-volume'}
           onChange={event => setPages(event.target.value)} />
+        {volume !== null && <p id="reading-book-volume" className="muted">Объём книги: {format(volume)} стр.</p>}
+        <div className="muted" aria-live="polite">{volumeWarning}</div>
       </fieldset>
       {submitDay && !describeWriteError && <p id="reading-submit-day" className="muted reading-submit-day">
         День записи по Москве: <time dateTime={submitDay}>{submitDay.split('-').reverse().join('.')}</time>.
