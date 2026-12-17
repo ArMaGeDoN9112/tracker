@@ -297,7 +297,12 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
     ? books?.filter(book => bookSearchKey(book.title).includes(bookQuery) || bookSearchKey(book.author).includes(bookQuery))
     : books
   const selectedBook = pendingAdd?.book_id ?? chosen
-  const volume = books?.find(book => book.id === selectedBook)?.total_pages ?? null
+  const selectedDetails = books?.find(book => book.id === selectedBook)
+  const selectedTitleKey = selectedDetails ? bookSearchKey(selectedDetails.title) : null
+  const showSelectedAuthor = selectedTitleKey !== null
+    && books?.some(book => book.id !== selectedBook && bookSearchKey(book.title) === selectedTitleKey)
+  const selectedAuthor = selectedDetails?.author.trim()
+  const volume = selectedDetails?.total_pages ?? null
   const draftPages = locked ? null : pagesValue(pages)
   const recordedPages = bookStats?.get(selectedBook)?.pages ?? 0
   const volumeWarning = volume === null || draftPages === null ? ''
@@ -344,7 +349,9 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
     {((books && books.length > 0) || pendingAdd) && <form aria-busy={saving} onSubmit={save}>
       <fieldset disabled={locked || day.state !== 'ready'}>
         <label htmlFor="reading-book">Книга</label>
-        <select id="reading-book" required value={selectedBook} onChange={event => setBookId(event.target.value)}>
+        <select id="reading-book" required value={selectedBook}
+          aria-describedby={showSelectedAuthor ? 'reading-selected-author' : undefined}
+          onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
           {pendingAdd && !titles.has(pendingAdd.book_id) && <option value={pendingAdd.book_id}>Выбранная книга</option>}
           {pinnedTitle && <optgroup label="Выбрана, но не совпадает с поиском">
@@ -352,6 +359,9 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
           </optgroup>}
           {bookMatches?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
+        {showSelectedAuthor && <p id="reading-selected-author" className="muted hint">
+          {selectedAuthor ? `Автор выбранной книги: ${selectedAuthor}` : 'Автор выбранной книги не указан.'}
+        </p>}
         {suggestion && <button type="button" onClick={() => {
           if (busy.current) return
           setBookId(suggestion.id)
