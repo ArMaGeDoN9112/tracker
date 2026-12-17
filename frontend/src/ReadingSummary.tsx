@@ -166,6 +166,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
             <span>Дни с чтением: {pages(current.data.done)}</span>
           </div>
+          <p className="muted hint">Несколько записей за одну дату считаются одним днём с чтением.</p>
           <div className="habit-summary-counts">
             <span>Пропуски: {current.data.not_done}</span>
             <span>Дни без записи: {current.data.no_record}</span>
