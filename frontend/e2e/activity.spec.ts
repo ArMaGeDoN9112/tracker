@@ -430,6 +430,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   const {date,card}=await openHabits(page)
   const headers={Origin:'https://localhost:5173','X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
   const name=`Подъём • ${info.project.name}`
+  const plainE=`Подъем • ${info.project.name}`
   const other=`Выпады для поиска • ${info.project.name} ${'Д'.repeat(65)}`
   const renamed=`Ступенька • ${info.project.name}`
   const seed=async (name:string,kind:string)=>{
@@ -438,6 +439,7 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
     return (await response.json()).result_id as string
   }
   const nameId=await seed(name,'time')
+  await seed(plainE,'check')
   const otherId=await seed(other,'repetitions')
   await page.reload()
   await date.fill('2008-07-26')
@@ -463,10 +465,11 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
     return route.continue()
   })
   const spelling=`  ПОДЪЕ\u0308М • ${info.project.name.toUpperCase()}  `
-  await search.fill(spelling)
-  await expect(rows).toHaveCount(1)
-  await expect(rows.first()).toContainText(name)
-  await expect(count).toHaveText(`Показано упражнений: 1 из ${total}`)
+  for (const [query, expected] of [[spelling,name],[name.toUpperCase(),name],[plainE.toUpperCase(),plainE]]) {
+    await search.fill(query)
+    await expect(rows.locator('strong')).toHaveText([expected])
+    await expect(count).toHaveText(`Показано упражнений: 1 из ${total}`)
+  }
   const routines=page.getByRole('region',{name:'Комплексы упражнений'})
   await routines.getByRole('button',{name:'Создать комплекс',exact:true}).click()
   const compose=routines.getByRole('form',{name:'Новый комплекс'})
@@ -530,6 +533,8 @@ test('filters only the exercise catalog by Cyrillic name and reevaluates renamed
   await expect(count).toHaveText(`Показано упражнений: 0 из ${total}`)
   await expect(catalog.getByText('Упражнения не найдены.',{exact:true})).toBeVisible()
   await expect(search).toHaveValue(spelling)
+  await search.fill(plainE.toUpperCase())
+  await expect(rows.locator('strong')).toHaveText([plainE])
   await search.fill(renamed.toUpperCase())
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText(renamed)
