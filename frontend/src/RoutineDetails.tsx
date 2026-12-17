@@ -42,16 +42,31 @@ function HabitLink({ habitId, labelsById, confirming = false }: {
     : <p>Связанная привычка: {label ? <strong>{label}</strong> : 'название недоступно'}</p>
 }
 
-function RoutineHabitPicker({choices, onSave}: {
+type HabitPick = { id: string; needsChoice: boolean }
+const emptyHabitPick: HabitPick = {id: '', needsChoice: false}
+
+function RoutineHabitPicker({choices, pick, onPick, onSave}: {
   choices: RoutineHabitChoices
+  pick: HabitPick
+  onPick: (pick: HabitPick) => void
   onSave: (habitId: string) => void
 }) {
-  const [picked, setPicked] = useState('')
-  const selected = choices.state === 'ready' && choices.options.some(item => item.id === picked) ? picked : ''
-  return <details onToggle={event => {
-    if (!event.currentTarget.open) setPicked('')
+  // Reopen a same-day draft after the completion check remounts this picker.
+  const [restoreOpen] = useState(pick.id !== '' || pick.needsChoice)
+  const missing = choices.state === 'ready' && pick.id !== ''
+    && !choices.options.some(item => item.id === pick.id)
+  const selected = choices.state === 'ready' && !missing ? pick.id : ''
+  const needsChoice = choices.state === 'ready' && (missing || pick.needsChoice)
+  useEffect(() => {
+    if (missing) onPick({id: '', needsChoice: true})
+  }, [missing, onPick])
+  return <details open={restoreOpen} onToggle={event => {
+    if (!event.currentTarget.open) onPick(emptyHabitPick)
   }}>
     <summary>Привычки для связи с комплексом</summary>
+    <div role="status" className="muted">
+      {needsChoice && <p>Выбранная привычка больше недоступна на этот день. Выберите другую, если она есть.</p>}
+    </div>
     {choices.state === 'error' ? <p>Не удалось загрузить доступные привычки. Обновите день, чтобы повторить.</p>
       : choices.state !== 'ready' ? <p>Проверяем привычки за выбранный день…</p>
       : choices.options.length === 0 ? <p>Нет доступных привычек с отметкой за выбранный день.</p>
@@ -60,7 +75,8 @@ function RoutineHabitPicker({choices, onSave}: {
         if (selected) onSave(selected)
       }}>
         <label>Доступная привычка
-          <select style={{maxWidth: '100%'}} value={selected} onChange={event => setPicked(event.currentTarget.value)}>
+          <select style={{maxWidth: '100%'}} value={selected}
+            onChange={event => onPick({id: event.currentTarget.value, needsChoice: false})}>
             <option value="">Не выбрана</option>
             {choices.options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
@@ -126,6 +142,7 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
   const [pending, setPending] = useState<Write | null>(null)
   const [saving, setSaving] = useState<Write | null>(null)
   const [error, setError] = useState<{day: string; text: string} | null>(null)
+  const [habitPick, setHabitPick] = useState(emptyHabitPick)
   const [confirmKey, setConfirmKey] = useState<string | null>(null)
   const [draft, setDraft] = useState<MinutesDraft | null>(null)
   const details = useRef<HTMLDetailsElement>(null)
@@ -147,6 +164,7 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
   const unfinished = Boolean(editing || confirming || pending || saving)
 
   useEffect(() => { setConfirmKey(null); setDraft(null) }, [key])
+  useEffect(() => { setHabitPick(emptyHabitPick) }, [day, open])
   useLayoutEffect(() => {
     if (editorVisible) field.current?.focus()
     else if (restoreEditFocus.current) {
@@ -204,6 +222,7 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
   async function send(input: Write) {
     if (busy.current) return
     busy.current = true
+    setHabitPick(emptyHabitPick)
     // Keep focus on a surviving element while the activated control is replaced by a saving status.
     if (hiddenAfterCompletionEdit && details.current?.contains(document.activeElement)) summary.current?.focus()
     setSaving(input)
@@ -331,7 +350,8 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
               action: 'complete_routine', day,
               body: {operation_id: crypto.randomUUID(), routine_id: routineId, day},
             })}>Отметить выполнение комплекса</button>
-            <RoutineHabitPicker key={day} choices={routineHabits.choices} onSave={habit_id => void send({
+            <RoutineHabitPicker key={day} choices={routineHabits.choices} pick={habitPick}
+              onPick={setHabitPick} onSave={habit_id => void send({
               action: 'complete_routine', day,
               body: {operation_id: crypto.randomUUID(), routine_id: routineId, day, habit_id},
             })} />
