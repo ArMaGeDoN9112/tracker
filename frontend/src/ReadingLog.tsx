@@ -33,9 +33,10 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
+export function ReadingLog({ active, books, filteredCatalogIds, suggestedBook, bookStats, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
   trackingDate: TrackingDate; suggestedBook?: BookChoice
+  filteredCatalogIds: ReadonlySet<string> | null
   bookStats: ReadonlyMap<string, { pages: number }> | null
   onStartFirstBook?: () => void
   onOpenCatalog: () => void
@@ -298,6 +299,7 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
     : books
   const selectedBook = pendingAdd?.book_id ?? chosen
   const selectedDetails = books?.find(book => book.id === selectedBook)
+  const hiddenInCatalog = selectedDetails && filteredCatalogIds !== null && !filteredCatalogIds.has(selectedBook)
   const selectedTitleKey = selectedDetails ? bookSearchKey(selectedDetails.title) : null
   const showSelectedAuthor = selectedTitleKey !== null
     && books?.some(book => book.id !== selectedBook && bookSearchKey(book.title) === selectedTitleKey)
@@ -350,7 +352,10 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
       <fieldset disabled={locked || day.state !== 'ready'}>
         <label htmlFor="reading-book">Книга</label>
         <select id="reading-book" required value={selectedBook}
-          aria-describedby={showSelectedAuthor ? 'reading-selected-author' : undefined}
+          aria-describedby={[
+            showSelectedAuthor && 'reading-selected-author',
+            hiddenInCatalog && 'reading-hidden-in-catalog',
+          ].filter(Boolean).join(' ') || undefined}
           onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
           {pendingAdd && !titles.has(pendingAdd.book_id) && <option value={pendingAdd.book_id}>Выбранная книга</option>}
@@ -362,6 +367,11 @@ export function ReadingLog({ active, books, suggestedBook, bookStats, csrfToken,
         {showSelectedAuthor && <p id="reading-selected-author" className="muted hint">
           {selectedAuthor ? `Автор выбранной книги: ${selectedAuthor}` : 'Автор выбранной книги не указан.'}
         </p>}
+        <div role="status" className="muted hint">
+          {hiddenInCatalog && <p id="reading-hidden-in-catalog">
+            Фильтры каталога скрывают выбранную книгу. В журнале она по-прежнему выбрана.
+          </p>}
+        </div>
         {suggestion && <button type="button" onClick={() => {
           if (busy.current) return
           setBookId(suggestion.id)

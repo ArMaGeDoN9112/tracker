@@ -97,6 +97,8 @@ export function Books({ active, csrfToken, trackingDate }: {
   } else if (sort === 'recent' && byBook) {
     visibleBooks = matchingBooks?.sort(compareReadingDate)
   }
+  const filteredCatalogIds = matchingBooks && (query || statusFilter !== 'all')
+    ? new Set(matchingBooks.map(book => book.id)) : null
   const journalBooks = books && byBook ? [...books].sort(compareReadingDate) : books
   const [mostRecent, secondMostRecent] = journalBooks ?? []
   const lastReadDay = mostRecent ? byBook?.get(mostRecent.id)?.last_read_day : undefined
@@ -273,7 +275,8 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
 
   return <>
-    <ReadingLog ref={readingLog} active={active} books={journalBooks} suggestedBook={suggestedBook} bookStats={byBook} csrfToken={csrfToken} trackingDate={trackingDate}
+    <ReadingLog ref={readingLog} active={active} books={journalBooks} filteredCatalogIds={filteredCatalogIds}
+      suggestedBook={suggestedBook} bookStats={byBook} csrfToken={csrfToken} trackingDate={trackingDate}
       onOpenCatalog={() => catalogHeading.current?.focus()}
       onStartFirstBook={active && !createFieldsLocked ? focusNewBookTitle : undefined} onEntriesChanged={() => {
       setReadingChoiceError(null)
