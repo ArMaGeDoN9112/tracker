@@ -377,9 +377,11 @@ export function Books({ active, csrfToken, trackingDate }: {
                 <span className="muted">Нет записей чтения</span>
                 {book.status === 'finished' && <span className="muted">Можно отметить книгу прочитанной без записей в журнале.</span>}
               </>)}
-              {byBook && book.total_pages !== null && <span className="muted">
+              {byBook && (book.total_pages !== null ? <span className="muted">
                 По объёму книги: {volumeProgress(reading?.pages ?? 0, book.total_pages)}
-              </span>}
+              </span> : reading && <span className="muted">
+                Прогресс не рассчитан: объём книги не указан.
+              </span>)}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
                   <fieldset disabled={savingEdit || editPending !== null}>
