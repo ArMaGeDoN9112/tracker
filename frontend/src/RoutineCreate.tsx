@@ -140,6 +140,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   }
   const draftPickerLocked = locked || items.length >= maxItems
   const matches = (name: string) => !searchTerm || searchKey(name).includes(searchTerm)
+  const historyVariants = state.state === 'ready' ? describeRoutineVariants(state.rows, byId) : new Map<string, string>()
   const pinned = (id: string) => editing?.id === id || completionEdits.has(id)
   const matchCount = state.state === 'ready' ? state.rows.filter(row => matches(row.name)).length : null
   const noneMatch = matchCount === 0
@@ -441,6 +442,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
         {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
         <RoutineDetails name={row.name} exerciseCount={row.items.length} routineId={row.id} day={day} routineHabits={routineHabits}
+          historyVariant={historyVariants.get(row.id)}
           dayNavigation={{ locked: dayNavigation.locked || completionEdits.size > 0, select: dayNavigation.select }} refreshVersion={refreshVersion}
           csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}
           hiddenAfterCompletionEdit={!matches(row.name) && editing?.id !== row.id} onFocusSearch={focusSearch}>
@@ -494,7 +496,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       </li>)}</ul></>)}
   </section>
   {routineShortcutHost && state.state === 'ready' && state.rows.length > 0 &&
-    createPortal(<RoutineSummaryShortcut rows={state.rows} onOpen={id => {
+    createPortal(<RoutineSummaryShortcut rows={state.rows} variants={historyVariants} onOpen={id => {
       const row = state.rows.find(item => item.id === id)
       if (!row) return
       if (!matches(row.name) && !pinned(id)) setQuery('')
@@ -503,7 +505,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   </>
 }
 
-function RoutineSummaryShortcut({rows, onOpen}: {rows: readonly SavedRoutine[]; onOpen: (id: string) => void}) {
+function RoutineSummaryShortcut({rows, variants, onOpen}: {
+  rows: readonly SavedRoutine[]; variants: ReadonlyMap<string, string>; onOpen: (id: string) => void
+}) {
   const [selected, setSelected] = useState('')
   const id = rows.some(row => row.id === selected) ? selected : ''
   return <form className="routine-summary-shortcut" onSubmit={event => {
@@ -513,10 +517,40 @@ function RoutineSummaryShortcut({rows, onOpen}: {rows: readonly SavedRoutine[]; 
     <label htmlFor="routine-summary-shortcut">Комплекс в каталоге</label>
     <select id="routine-summary-shortcut" value={id} onChange={event => setSelected(event.currentTarget.value)}>
       <option value="">Выберите комплекс</option>
-      {rows.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      {rows.map(row => {
+        const variant = variants.get(row.id)
+        return <option key={row.id} value={row.id}>{variant ? `${row.name} · ${variant}` : row.name}</option>
+      })}
     </select>
     <button type="submit" className="secondary" disabled={!id}>Открыть выбранный комплекс</button>
   </form>
+}
+
+function describeRoutineVariants(rows: readonly SavedRoutine[], byId: ReadonlyMap<string, Exercise>) {
+  const groups = new Map<string, SavedRoutine[]>()
+  for (const row of rows) {
+    const key = searchKey(row.name)
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  const variants = new Map<string, string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const [first, ...others] = group
+    const length = group.reduce((max, row) => Math.max(max, row.items.length), 0)
+    let position = 0
+    while (position < length && others.every(row =>
+      row.items[position]?.exercise_id === first.items[position]?.exercise_id
+        && row.items[position]?.planned_count === first.items[position]?.planned_count)) position++
+    group.forEach((row, index) => {
+      const item = row.items[position]
+      const detail = item ? `позиция ${position + 1}: ${itemText(item, byId)}`
+        : position < length ? `нет позиции ${position + 1}` : ''
+      variants.set(row.id, `Вариант ${index + 1}${detail ? ` · ${detail}` : ''}`)
+    })
+  }
+  return variants
 }
 
 function itemText(item: RoutineItem, byId: ReadonlyMap<string, Exercise>) {

@@ -15,8 +15,8 @@ function isEntry(value: unknown): value is Entry {
       && Number.isSafeInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 1440))
 }
 
-export function RoutineHistory({ routineId, currentName, day, version, jumpLocked, onJump }: {
-  routineId: string; currentName: string; day: string; version: string
+export function RoutineHistory({ routineId, currentName, variant, day, version, jumpLocked, onJump }: {
+  routineId: string; currentName: string; variant?: string; day: string; version: string
   jumpLocked: boolean; onJump: (day: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -59,6 +59,7 @@ export function RoutineHistory({ routineId, currentName, day, version, jumpLocke
     setOpen(next)
   }}><summary ref={trigger}>История выполнений</summary>
     {open && <div role="group" aria-label="История выполнений">
+      {variant && <p className="muted">Комплекс: <strong>{currentName}</strong> · {variant} (текущий состав)</p>}
       {start !== null && <ActivitySummaryRange start={start} end={day} />}
       {start === null || (current && 'error' in current) ? <>
         <p role="alert" className="error">Не удалось загрузить историю выполнений.</p>

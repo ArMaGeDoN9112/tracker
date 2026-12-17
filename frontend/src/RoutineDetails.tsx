@@ -104,11 +104,12 @@ function exerciseCountLabel(count: number) {
 
 export const routineSummaryId = (id: string) => `routine-card-summary-${id}`
 
-export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
+export function RoutineDetails({ name, exerciseCount, historyVariant, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   name: string
   exerciseCount: number
+  historyVariant?: string
   routineId: string
   day: string
   refreshVersion: number
@@ -379,7 +380,7 @@ export function RoutineDetails({ name, exerciseCount, routineId, day, refreshVer
             </div>}
           </>)}
     </div>}
-    {open && day && <RoutineHistory routineId={routineId} currentName={name} day={day} version={`${refreshVersion}/${attempt}`}
+    {open && day && <RoutineHistory routineId={routineId} currentName={name} variant={historyVariant} day={day} version={`${refreshVersion}/${attempt}`}
       jumpLocked={dayNavigation.locked || unfinished} onJump={target => {
         if (dayNavigation.locked || unfinished || busy.current || !dayNavigation.select(target)) return
         summary.current?.focus({preventScroll:true})
