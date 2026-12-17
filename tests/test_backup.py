@@ -134,6 +134,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     items = [
         {"exercise_id": second.json()["result_id"], "planned_count": None},
         {"exercise_id": first.json()["result_id"], "planned_count": 30},
+        {"exercise_id": first.json()["result_id"], "planned_count": 45},
     ]
     routine = {"operation_id": str(uuid4()), "name": "Тестовый комплекс", "items": items}
     definition = client.post(routine_url, json=routine)
@@ -163,17 +164,30 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     routine_day_path = f"{routine_url}/{definition.json()['result_id']}/completion"
     expected_completion = client.get(routine_day_path, params={"day": marks_day}).json()
     assert expected_completion["completion"]["minutes"] == 17 and expected_completion["completion"]["revision"] == 2
+    assert expected_completion["completion"]["snapshot"]["items"] == [
+        items[0] | {"name": "Тестовая отметка", "kind": "check"},
+        items[1] | {"name": "Планка до снимка", "kind": "time"},
+        items[2] | {"name": "Планка до снимка", "kind": "time"},
+    ]
     routine_name_path = f"{routine_url}/{definition.json()['result_id']}/name"
     rename_routine = {"operation_id": str(uuid4()), "name": "Комплекс для восстановления", "expected_revision": 1}
     routine_renamed = client.put(routine_name_path, json=rename_routine)
     assert routine_renamed.status_code == 200 and routine_renamed.json()["revision"] == 2
+    # Remove only the 30-second position; the other occurrence stays in the template.
+    current_items = [items[0], items[2]]
+    changed = client.put(f"{routine_url}/{definition.json()['result_id']}/items", json={
+        "operation_id": str(uuid4()), "expected_revision": 2, "items": current_items,
+    })
+    assert changed.status_code == 200 and changed.json()["revision"] == 3
+    assert client.get(routine_day_path, params={"day": marks_day}).json() == expected_completion
     expected = client.get("/api/export").json()
     assert {row["kind"] for row in expected["exercises"]} == {"time", "check"}
-    assert expected["routines"][0]["items"] == items
+    assert expected["routines"][0]["items"] == current_items
     assert expected["routines"][0]["name"] == rename_routine["name"]
     assert [row["day"] for row in expected["walk_marks"]] == ["2000-01-02"]
     recorded, = expected["routine_completions"]
-    assert recorded["minutes"] == 17 and recorded["snapshot"]["items"][1]["name"] == "Планка до снимка"
+    assert recorded["minutes"] == 17
+    assert recorded["snapshot"] == expected_completion["completion"]["snapshot"]
     assert recorded["snapshot"]["name"] == routine["name"]
     assert recorded["habit_id"] == linked_habit
     assert not any(row["habit_id"] == linked_habit for row in expected["habit_marks"])
@@ -193,8 +207,8 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
     after_backup_edit = {"operation_id": str(uuid4()), "expected_revision": 2, "minutes": None}
     assert client.put(minutes_path, json=after_backup_edit).json()["revision"] == 3
     assert client.put(routine_name_path, json=rename_routine | {
-        "operation_id": str(uuid4()), "name": "Название после копии", "expected_revision": 2,
-    }).json()["revision"] == 3
+        "operation_id": str(uuid4()), "name": "Название после копии", "expected_revision": 3,
+    }).json()["revision"] == 4
     assert client.put(walk_path, json=walked | {
         "operation_id": str(uuid4()), "walked": False, "expected_revision": 1,
     }).status_code == 200
@@ -232,6 +246,7 @@ def test_encrypted_point_restores_snapshot_and_revokes_sessions(diary, tmp_path)
         assert restored_marks["cleared_marks"] == [{"habit_id": cleared_habit, "revision": 2}]
         restored.headers.update({"Origin": ORIGIN, "X-CSRF-Token": restored.get("/api/auth/csrf").json()["csrf_token"]})
         assert restored.get(routine_url).json() == expected["routines"]
+        assert restored.get(routine_day_path, params={"day": marks_day}).json() == expected_completion
         assert restored.put(routine_name_path, json=rename_routine).json() == (
             routine_renamed.json() | {"replayed": True}
         )
