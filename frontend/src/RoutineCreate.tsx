@@ -127,6 +127,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const draftForm = useRef<HTMLFormElement>(null)
   const draftMoveFocus = useRef<string | null>(null)
   const firstInvalidPlan = items.find(row => invalidPlan(row.count))
+  const showEmptyPlanHint = items.some(row => unit(row.exercise.kind) !== null)
+    && items.every(row => row.count === '')
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
   const exerciseTerm = searchKey(exerciseQuery)
@@ -372,6 +374,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       <button type="button" className="secondary" disabled={locked || !selected || items.length >= maxItems}
         onClick={add}>Добавить в комплекс</button>
       <p role="status" className="muted">Позиций в черновике: {items.length}</p>
+      {showEmptyPlanHint && <p id="routine-empty-plan-hint" className="muted hint">
+        Плановые значения можно оставить пустыми и сохранить комплекс.
+      </p>}
       {items.length > 0 && <ol aria-label="Состав нового комплекса">{items.map((item, index) => {
         const label = unit(item.exercise.kind)
         const invalid = showPlanError && firstInvalidPlan?.key === item.key
@@ -379,7 +384,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         return <li key={item.key}><strong>{byId.get(item.exercise.id)?.name ?? item.exercise.name}</strong>
           {label && <label>План {index + 1} ({label}, необязательно)
             <input inputMode="numeric" value={item.count} disabled={locked} data-draft-plan={item.key}
-              aria-invalid={invalid || undefined} aria-describedby={invalid ? planErrorId : undefined} onChange={event => {
+              aria-invalid={invalid || undefined} aria-describedby={invalid ? planErrorId : showEmptyPlanHint ? 'routine-empty-plan-hint' : undefined} onChange={event => {
               const count = event.currentTarget.value
               setItems(rows => rows.map(row => row.key === item.key ? {...row, count} : row))
             }} />
