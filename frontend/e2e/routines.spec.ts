@@ -1836,7 +1836,7 @@ test('opens recent completions and their saved snapshots without changing the se
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 })
 
-test('copies an ordered routine into a new draft and discards an edited copy without touching the original or its completion', async ({page}, testInfo) => {
+test('copies an ordered routine into a new draft and discards an edited copy then retries saving without duplicating it or changing the original', async ({page}, testInfo) => {
   const {name, entries, headers, items, id} = await seedRoutineOrder(page, testInfo.project.name, 'Копирование', true)
   await page.setViewportSize({width:320,height:740})
   const secondName = `Другой ${crypto.randomUUID().slice(0,8)} ${'Д'.repeat(90)}`
@@ -1867,9 +1867,15 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   const secondCopy = secondCard.getByRole('button',{name:'Скопировать состав в новый комплекс',exact:true})
   const cancel = form.getByRole('button',{name:'Отменить создание комплекса'})
   const attempts: unknown[] = []
-  await page.route('**/api/activity/routines', route => {
-    if (route.request().method() === 'POST') attempts.push(route.request().postDataJSON())
-    return route.continue()
+  const receipts: { result_id: string; replayed: boolean }[] = []
+  await page.route('**/api/activity/routines', async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    attempts.push(route.request().postDataJSON())
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    receipts.push(await response.json())
+    if (attempts.length === 1) return route.abort('failed')
+    return route.fulfill({response})
   })
   const writes: string[] = []
   page.on('request', request => {
@@ -1956,15 +1962,29 @@ test('copies an ordered routine into a new draft and discards an edited copy wit
   await title.fill(newName)
   await form.getByLabel('План 3 (сек, необязательно)').fill('14')
   await form.getByRole('button',{name:'Сохранить комплекс',exact:true}).click()
-  await expect(region.getByText(newName,{exact:true})).toBeVisible()
-  expect(attempts).toEqual([{operation_id:expect.any(String),name:newName,items:items.map((item,index) =>
-    index === 2 ? {...item,planned_count:14} : item)}])
-  expect(writes).toEqual(['POST /api/activity/routines'])
+  await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
+  await expect(title).toHaveValue(newName)
+  await expect(title).toBeDisabled()
+  await expect(form.getByLabel('План 3 (сек, необязательно)')).toHaveValue('14')
+  const expectedItems = items.map((item,index) => index === 2 ? {...item,planned_count:14} : item)
+  expect(attempts).toEqual([{operation_id:expect.any(String),name:newName,items:expectedItems}])
+  expect(receipts[0]).toMatchObject({result_id:expect.any(String),replayed:false})
+  const copyId = receipts[0].result_id
+  expect(copyId).not.toBe(id)
+  const savedWhileUnconfirmed = (await read()).filter((row:{name:string}) => row.name === newName)
+  expect(savedWhileUnconfirmed).toEqual([expect.objectContaining({id:copyId,items:expectedItems})])
+  const retry = form.getByRole('button',{name:'Повторить сохранение комплекса',exact:true})
+  if (testInfo.project.name === 'phone') await retry.tap()
+  else await retry.press('Enter')
+  await expect(region.getByText('Комплекс сохранён.',{exact:true})).toBeVisible()
+  await expect(region.getByText(newName,{exact:true})).toHaveCount(1)
+  expect(attempts).toEqual([attempts[0],attempts[0]])
+  expect(receipts[1]).toMatchObject({result_id:copyId,replayed:true})
+  expect(writes).toEqual(['POST /api/activity/routines','POST /api/activity/routines'])
   const rows = await read()
-  const variant = rows.find((row:{name:string}) => row.name === newName)
-  expect(variant.id).not.toBe(id)
+  expect(rows.filter((row:{name:string}) => row.name === newName)).toEqual(savedWhileUnconfirmed)
   expect(rows.find((row:{id:string}) => row.id === id)).toEqual(expect.objectContaining({name,items}))
-  expect(await completion(variant.id)).toMatchObject({completion:null})
+  expect(await completion(copyId)).toMatchObject({completion:null})
   expect(await completion(id)).toEqual(before)
   await start.click()
   await expect(source).toHaveCount(0)
