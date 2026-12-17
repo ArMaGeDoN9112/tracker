@@ -136,3 +136,51 @@ def test_archive_start_uses_effective_moscow_day_and_ignores_cancelled_resume(di
         supply[0] += 86_400_000
         assert dates() == {first: "2026-12-10", second: "2026-12-08"}
         assert dates("2026-12-08") == {first: "2026-12-07", second: "2026-12-08"}
+
+
+def test_summary_keeps_one_habit_and_its_marks_across_archive_and_resume(diary, monkeypatch):
+    _, database = diary
+    now = datetime(2026, 12, 31, 20, 59, 59, tzinfo=UTC)
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: milliseconds(now))
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        name = "Синтетическая привычка после архива"
+        habit = client.post(BASE, json={"operation_id": str(uuid4()), "name": name, "kind": "check"})
+        assert habit.status_code == 200
+        habit_id = habit.json()["result_id"]
+        path = f"{BASE}/{habit_id}"
+
+        def mark(day, status):
+            return client.post(f"{path}/marks", json={
+                "operation_id": str(uuid4()), "day": day, "status": status, "expected_revision": 0,
+            })
+
+        first = mark("2026-12-31", "done")
+        assert first.status_code == 200
+        assert client.put(f"{path}/lifecycle", json=plan("archived", "2027-01-01")).json()["revision"] == 1
+        now += timedelta(days=1, seconds=1)
+        assert client.put(f"{path}/lifecycle", json=plan("active", "2027-01-03", 1)).json()["revision"] == 2
+        assert mark("2027-01-01", "done").status_code == 422
+
+        now += timedelta(days=1)
+        assert mark("2027-01-03", "not_done").status_code == 200
+        now += timedelta(days=1)
+        expected = [
+            {"day": "2026-12-31", "status": "done"},
+            {"day": "2027-01-03", "status": "not_done"},
+            {"day": "2027-01-04", "status": "no_record"},
+        ]
+        for period in (7, 30):
+            response = client.get(f"{BASE}/summary", params={"days": period, "end": "2027-01-04"})
+            assert response.status_code == 200
+            [row] = response.json()["habits"]
+            assert (row["habit_id"], row["name"]) == (habit_id, name)
+            assert row["days"] == expected
+            assert (row["done"], row["not_done"], row["no_record"]) == (1, 1, 1)
+
+        history = client.get(f"{BASE}/marks", params={"day": "2026-12-31"})
+        assert history.status_code == 200
+        [original] = history.json()["marks"]
+        assert (original["habit_id"], original["id"], original["revision"]) == (habit_id, first.json()["result_id"], 1)
+        assert [row["id"] for row in client.get(BASE).json()] == [habit_id]
