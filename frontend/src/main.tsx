@@ -4,6 +4,7 @@ import './style.css'
 import { Diary } from './Diary'
 import { Books } from './Books'
 import { Habits } from './Habits'
+import type { ReadingBookFilter } from './ReadingSummary'
 import { Nutrition } from './Nutrition'
 import { BackupStatus, useBackupStatus } from './BackupStatus'
 import { FrontBuild } from './FrontBuild'
@@ -42,6 +43,7 @@ function App() {
   const [route, setRoute] = useState(readRoute)
   const [trackingDay, setTrackingDay] = useState<string | null>(null)
   const [trackingToday, setTrackingToday] = useState('')
+  const [readingBookFilter, setReadingBookFilter] = useState<ReadingBookFilter | null>(null)
   const trackingDate: TrackingDate = {
     selected: trackingDay, today: trackingToday, onSelect: setTrackingDay, onToday: setTrackingToday,
   }
@@ -78,6 +80,7 @@ function App() {
   function expired() {
     setLogin(null)
     setTrackingDay(null)
+    setReadingBookFilter(null)
     setTrackingToday('')
     setError('Сессия истекла. Войдите снова. Повтор операции доступен только явно.')
   }
@@ -146,6 +149,7 @@ function App() {
       if (!response.ok && response.status !== 401) throw new Error('Не удалось выйти. Повторите попытку.')
       setLogin(null)
       setTrackingDay(null)
+      setReadingBookFilter(null)
       setTrackingToday('')
       setPassword('')
       requestAnimationFrame(() => heading.current?.focus())
@@ -228,7 +232,8 @@ function App() {
       <div id="global-undo" hidden={!login} />
       {sessionPhase === 'checked' && <Nutrition authorized={login !== null} visible={route.section === 'nutrition'} summaryVisible={route.section === 'nutrition-summary'} catalogVisible={route.section === 'catalog'} day={route.day} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'nutrition-summary' : currentRoute.current.section }, !currentRoute.current.day)} onInput={() => navigate({ ...currentRoute.current, section: 'nutrition' })} csrfToken={privateCsrfToken} />}
       {sessionPhase === 'checked' && <Diary active={login !== null} section={route.section} day={route.day} temporary={route.temporary} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'charts' : currentRoute.current.section }, !currentRoute.current.day)} onNutrition={day => navigate({ ...currentRoute.current, day, section: 'nutrition-summary' })} onView={temporary => navigate({ ...route, temporary })} csrfToken={privateCsrfToken} />}
-      {!loading && login && route.section === 'habits' && <Habits csrfToken={privateCsrfToken} trackingDate={trackingDate} openBooks={event => {
+      {!loading && login && route.section === 'habits' && <Habits csrfToken={privateCsrfToken} trackingDate={trackingDate}
+        readingBookFilter={readingBookFilter} onReadingBookFilter={setReadingBookFilter} openBooks={event => {
         if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
           event.preventDefault()
           navigate({ ...route, section: 'books', day: '' })

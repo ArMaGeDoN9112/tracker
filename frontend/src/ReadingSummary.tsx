@@ -3,6 +3,7 @@ import { privateFetch } from './access'
 import { bookStatuses, type BookDetails } from './bookDetails'
 
 type Status = 'done' | 'not_done' | 'no_record'
+export type ReadingBookFilter = { day: string; bookId: string }
 type BookTotal = { book_id: string; pages: number }
 type SummaryBook = BookDetails & { id: string }
 type BookLabels = { kind: 'loading' | 'error' } | { kind: 'ready'; books: Map<string, SummaryBook> }
@@ -16,10 +17,11 @@ type Result = { key: string; data: ReadingPeriod } | { key: string; data: null }
 const formatDate = (date: string) => date.split('-').reverse().join('.')
 const pages = (total: number) => total.toLocaleString('ru-RU')
 
-function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
+function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
+  totals: BookTotal[]; filterBookId: string; setFilterBookId: (id: string) => void
+}) {
   const [labels, setLabels] = useState<BookLabels>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const [filterBookId, setFilterBookId] = useState('')
   const filterId = useId()
   const [openBookId, setOpenBookId] = useState<string | null>(null)
   const cardPrefix = useId()
@@ -96,7 +98,8 @@ function PeriodBookTotals({ totals }: { totals: BookTotal[] }) {
   </>
 }
 
-export function ReadingSummary({ day, version, dayLocked, openDay }: {
+export function ReadingSummary({ day, version, dayLocked, openDay, readingBookFilter, onReadingBookFilter }: {
+  readingBookFilter: ReadingBookFilter | null; onReadingBookFilter: (filter: ReadingBookFilter | null) => void
   day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -176,7 +179,9 @@ export function ReadingSummary({ day, version, dayLocked, openDay }: {
             <button type="button" aria-expanded={showBooks} aria-controls="reading-period-books"
               onClick={() => setShowBooks(value => !value)}>Итоги по книгам</button>
             <div id="reading-period-books" hidden={!showBooks}>
-              {showBooks && <PeriodBookTotals totals={current.data.book_totals} />}
+              {showBooks && <PeriodBookTotals totals={current.data.book_totals}
+                filterBookId={readingBookFilter?.day === day ? readingBookFilter.bookId : ''}
+                setFilterBookId={bookId => onReadingBookFilter(bookId ? { day, bookId } : null)} />}
             </div>
           </>}
           <details open={daysOpenedFor === day} onToggle={event => {

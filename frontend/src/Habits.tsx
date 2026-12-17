@@ -5,6 +5,7 @@ import { HabitStateControls } from './HabitStateControls'
 import { HabitSummary } from './HabitSummary'
 import { habitNameSearchKey } from './habitSearch'
 import { ReadingHabit } from './ReadingHabit'
+import type { ReadingBookFilter } from './ReadingSummary'
 import { WalkMark } from './WalkMark'
 import { ExerciseCreate } from './ExerciseCreate'
 import { routineCatalogHeadingId } from './RoutineCreate'
@@ -31,7 +32,8 @@ function hasKnownHabits(list: HabitList) {
 const titleCollator = new Intl.Collator('ru', { sensitivity: 'accent' })
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
-export function Habits({ csrfToken, openBooks, trackingDate }: {
+export function Habits({ csrfToken, openBooks, trackingDate, readingBookFilter, onReadingBookFilter }: {
+  readingBookFilter: ReadingBookFilter | null; onReadingBookFilter: (filter: ReadingBookFilter | null) => void
   trackingDate: TrackingDate
   csrfToken: () => Promise<string>; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
@@ -273,7 +275,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         routineShortcutRef={setRoutineShortcutHost} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}
-        dayLocked={dayLocked || !today} openDay={openDay} />}
+        dayLocked={dayLocked || !today} openDay={openDay}
+        readingBookFilter={readingBookFilter} onReadingBookFilter={onReadingBookFilter} />}
       <ExerciseCreate routineShortcutHost={routineShortcutHost} routineHabits={{ choices: routineHabitChoices, labelsById }} csrfToken={csrfToken} day={today ? selectedDay : ''} refreshVersion={linkedMarksVersion}
         dayNavigation={{ locked: dayLocked || !today, select: openDay }}
         onCompletionChanged={refreshHabits => {

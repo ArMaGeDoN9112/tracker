@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { privateFetch } from './access'
-import { ReadingSummary } from './ReadingSummary'
+import { ReadingSummary, type ReadingBookFilter } from './ReadingSummary'
 
 type ReadingTotal = { day: string; total_pages: number; status: 'done' | 'not_done' | 'no_record'; skip_revision: number }
 type SkipWrite = { operation_id: string; day: string; skipped: boolean; expected_revision: number }
 type State = { key: string; kind: 'error' } | { key: string; kind: 'ready'; data: ReadingTotal }
 
-export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, openBooks, dayLocked, openDay }: {
+export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, openBooks, dayLocked, openDay, readingBookFilter, onReadingBookFilter }: {
+  readingBookFilter: ReadingBookFilter | null; onReadingBookFilter: (filter: ReadingBookFilter | null) => void
   day: string; refreshVersion: number; csrfToken: () => Promise<string>
   dayLocked: boolean; openDay: (day: string) => boolean
   onLockChange: (locked: boolean) => void; openBooks: (event: MouseEvent<HTMLAnchorElement>) => void
@@ -98,7 +99,8 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
           })}>{current.data.status === 'no_record' ? 'Не читал' : 'Снять отметку чтения'}</button>}
       <a className="panel-link" href="?section=books" onClick={openBooks}>Открыть книги</a>
     </div>
-    <ReadingSummary day={day} version={key} dayLocked={dayLocked} openDay={nextDay => {
+    <ReadingSummary day={day} version={key} dayLocked={dayLocked} readingBookFilter={readingBookFilter}
+      onReadingBookFilter={onReadingBookFilter} openDay={nextDay => {
       if (!openDay(nextDay)) return false
       heading.current?.focus()
       return true
