@@ -49,6 +49,7 @@ test('keeps the filtered book and its pages after editing the author of a namesa
   })
   const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
   const filter = summary.getByLabel('Фильтр итогов по книге')
+  const count = summary.getByText(/^Показано книг:/)
   const rows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
   async function openTotals() {
     await page.getByRole('link', { name: 'Привычки', exact: true }).click()
@@ -59,7 +60,9 @@ test('keeps the filtered book and its pages after editing the author of a namesa
     await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
   }
   await openTotals()
+  await expect(count).toHaveText('Показано книг: 2 из 2.')
   await filter.selectOption(ids[0])
+  await expect(count).toHaveText('Показано книг: 1 из 2.')
   await expect(rows).toHaveText([`${first}: 7 стр.`])
 
   await page.getByRole('link', { name: 'Книги', exact: true }).click()
@@ -76,7 +79,12 @@ test('keeps the filtered book and its pages after editing the author of a namesa
   await expect(filter).toHaveValue(ids[0])
   await expect(filter.locator('option:checked')).toHaveText(corrected)
   await expect(rows).toHaveText([`${corrected}: 7 стр.`])
+  await expect(count).toHaveText('Показано книг: 1 из 2.')
   await filter.selectOption('')
+  await expect(count).toHaveText('Показано книг: 2 из 2.')
+  await expect(summary.getByText('Книг с чтением: 2', { exact: true })).toBeVisible()
+  await expect(summary.getByText('Всего: 20 стр.', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await expect(rows).toHaveText([`${second}: 13 стр.`, `${corrected}: 7 стр.`])
   expect(await readDay()).toEqual(before)
   expect(writes).toEqual([`/api/books/${ids[0]}/metadata`])

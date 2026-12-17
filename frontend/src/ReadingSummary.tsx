@@ -72,6 +72,9 @@ function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
         <option value="">Все книги</option>
         {choices.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
       </select>
+      <p className="muted hint" aria-live="polite">
+        Показано книг: {pages(visible.length)} из {pages(ordered.length)}.
+      </p>
     </>}
     <ul className="habit-summary-list reading-book-totals" role="list" aria-label="Страницы по книгам за период">
       {visible.map(total => {
