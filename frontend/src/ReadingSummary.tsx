@@ -62,6 +62,7 @@ function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
   })
   const selected = choices.some(book => book.id === filterBookId) ? filterBookId : ''
   const visible = selected ? ordered.filter(total => total.book_id === selected) : ordered
+  const outsidePeriod = filterBookId !== '' && !ordered.some(total => total.book_id === filterBookId)
   return <>
     {ordered.length > 1 && choices.length > 0 && <>
       <label htmlFor={filterId}>Фильтр итогов по книге</label>
@@ -76,6 +77,9 @@ function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
         Показано книг: {pages(visible.length)} из {pages(ordered.length)}.
       </p>
     </>}
+    {outsidePeriod && <p className="muted hint" aria-live="polite">
+      В этом периоде нет записей по выбранной книге. Показаны все книги с чтением.
+    </p>}
     <ul className="habit-summary-list reading-book-totals" role="list" aria-label="Страницы по книгам за период">
       {visible.map(total => {
         const book = labels.books.get(total.book_id)
