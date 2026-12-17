@@ -74,6 +74,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
   const lifecycleLocked = lifecycle.saving || lifecycle.pending !== null
   const diaryLocked = readingLocked || walkLocked || savingMark || pendingMark !== null || quantity.saving || quantity.pending !== null
   const dayLocked = diaryLocked || lifecycleLocked
+  const quantityDraftOpen = quantity.edit !== null || quantity.deletion !== null
   const quantitiesLocked = marks.state !== 'ready' || quantity.saving || quantity.pending !== null || lifecycleLocked
   const states = lifecycle.current?.state === 'ready' ? lifecycle.current.data : null
   const stateById = new Map(states?.habits.map(entry => [entry.habit_id, entry]))
@@ -267,7 +268,8 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         }}>К комплексам</button>
       </div>}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
-        onToday={() => selectTrackingDay(null)} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked}
+        onToday={() => { if (!quantityDraftOpen) selectTrackingDay(null) }}
+        quantityDraftOpen={quantityDraftOpen} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked}
         routineShortcutRef={setRoutineShortcutHost} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}

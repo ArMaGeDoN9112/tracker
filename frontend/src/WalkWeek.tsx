@@ -6,9 +6,9 @@ import { ActivitySummaryRange, activityDayCount, activityPeriods, activityStart,
 type Summary = { start: string; end: string; walk_days: number; last_walk_day?: string | null }
 type Result = { key: string; data: Summary | null }
 
-export function WalkWeek({ day, dayLocked, onToday, version, routineVersion, waitingForMark, routineShortcutRef }: {
+export function WalkWeek({ day, dayLocked, onToday, quantityDraftOpen, version, routineVersion, waitingForMark, routineShortcutRef }: {
   routineShortcutRef: (host: HTMLDivElement | null) => void
-  dayLocked: boolean; onToday: () => void
+  dayLocked: boolean; onToday: () => void; quantityDraftOpen: boolean
   day: string; version: string; routineVersion: string; waitingForMark: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -16,7 +16,7 @@ export function WalkWeek({ day, dayLocked, onToday, version, routineVersion, wai
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const key = `${version}/${days}/${attempt}`
-  const returnDisabled = dayLocked || waitingForMark
+  const returnDisabled = dayLocked || waitingForMark || quantityDraftOpen
   const start = activityStart(day, days)
   const current = result?.key === key ? result : null
   const lastWalkDay = current?.data?.last_walk_day
@@ -59,10 +59,14 @@ export function WalkWeek({ day, dayLocked, onToday, version, routineVersion, wai
               setDays(period)
               setAttempt(value => value + 1)
             }}>{period} дней</button>)}
-          <button type="button" className="secondary" aria-disabled={returnDisabled} onClick={() => {
-            if (!returnDisabled) onToday()
-          }}>Сегодня по Москве</button>
+          <button type="button" className="secondary" aria-disabled={returnDisabled}
+            aria-describedby={quantityDraftOpen ? 'activity-today-quantity-draft' : undefined} onClick={() => {
+              if (!returnDisabled) onToday()
+            }}>Сегодня по Москве</button>
         </div>
+        {quantityDraftOpen && <p className="muted" id="activity-today-quantity-draft">
+          Чтобы сменить день, завершите исправление или отмените действие с количеством.
+        </p>}
         {start !== null && <ActivitySummaryRange start={start} end={day} />}
         <div role="group" aria-label="Итоги прогулок">
           {waitingForMark ? <p role="status">Сводка обновится после подтверждения отметки.</p>
