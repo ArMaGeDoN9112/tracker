@@ -233,12 +233,15 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
     }
   }
 
+  function selectTrackingDay(day: string | null) {
+    if (dayLocked) return
+    quantity.cancelEdit()
+    selectDay(day)
+  }
+
   function openDay(day: string) {
     if (dayLocked || !today || day < earliestTrackingDay || day > today) return false
-    if (day !== selectedDay) {
-      quantity.cancelEdit()
-      selectDay(day)
-    }
+    if (day !== selectedDay) selectTrackingDay(day)
     return true
   }
 
@@ -247,7 +250,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
       <h2 id="habit-list-heading" ref={listHeading} tabIndex={-1}>Мои привычки</h2>
       {today && <TrackingDayControls inputRef={dayField} inputId="habit-day" label="День по Москве:" groupLabel="День привычек"
         day={selectedDay} today={today} locked={dayLocked}
-        onSelect={day => { quantity.cancelEdit(); selectDay(day) }}
+        onSelect={selectTrackingDay}
         onRefresh={() => {
           refreshMarks()
           quantity.refresh()
@@ -264,7 +267,7 @@ export function Habits({ csrfToken, openBooks, trackingDate }: {
         }}>К комплексам</button>
       </div>}
       {selectedDay && <WalkMark day={selectedDay} refreshVersion={linkedMarksVersion} routineVersion={routineSummaryVersion}
-        today={today} openDay={openDay} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked}
+        onToday={() => selectTrackingDay(null)} dayLocked={dayLocked || !today} csrfToken={csrfToken} onLockChange={setWalkLocked}
         routineShortcutRef={setRoutineShortcutHost} />}
       {selectedDay && <ReadingHabit day={selectedDay} refreshVersion={linkedMarksVersion}
         csrfToken={csrfToken} onLockChange={setReadingLocked} openBooks={openBooks}

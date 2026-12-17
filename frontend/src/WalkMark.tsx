@@ -6,9 +6,9 @@ type WalkDay = { day: string; walked: boolean; revision: number }
 type WalkWrite = { operation_id: string; day: string; walked: boolean; expected_revision: number }
 type WalkRead = { key: string; kind: 'ready'; data: WalkDay } | { key: string; kind: 'error' }
 
-export function WalkMark({ day, today, openDay, refreshVersion, routineVersion, dayLocked, csrfToken, onLockChange, routineShortcutRef }: {
+export function WalkMark({ day, onToday, refreshVersion, routineVersion, dayLocked, csrfToken, onLockChange, routineShortcutRef }: {
   routineShortcutRef: (host: HTMLDivElement | null) => void
-  today: string; openDay: (day: string) => boolean
+  onToday: () => void
   day: string; refreshVersion: number; routineVersion: number; dayLocked: boolean
   csrfToken: () => Promise<string>; onLockChange: (locked: boolean) => void
 }) {
@@ -102,6 +102,6 @@ export function WalkMark({ day, today, openDay, refreshVersion, routineVersion, 
         operation_id: crypto.randomUUID(), day: current.data.day,
         walked: !current.data.walked, expected_revision: current.data.revision,
       })}>{current.data.walked ? 'Снять отметку прогулки' : 'Отметить прогулку'}</button>}
-    <WalkWeek routineShortcutRef={routineShortcutRef} day={day} today={today} dayLocked={dayLocked} openDay={openDay} version={key} routineVersion={`${refreshVersion}/${routineVersion}`} waitingForMark={saving || pending !== null} />
+    <WalkWeek routineShortcutRef={routineShortcutRef} day={day} dayLocked={dayLocked} onToday={onToday} version={key} routineVersion={`${refreshVersion}/${routineVersion}`} waitingForMark={saving || pending !== null} />
   </section>
 }
