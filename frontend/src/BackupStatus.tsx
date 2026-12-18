@@ -1,5 +1,5 @@
 import { privateFetch } from './access'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import { moscowLabel } from './time'
 
 type Status = {
@@ -35,10 +35,10 @@ export function useBackupStatus(active: boolean) {
   return { status, error }
 }
 
-export function BackupStatus({ status, error }: ReturnType<typeof useBackupStatus>) {
+export function BackupStatus({ status, error, headingRef }: ReturnType<typeof useBackupStatus> & { headingRef: Ref<HTMLHeadingElement> }) {
   return <section className="backup-panel" aria-labelledby="backup-title">
     <span className="eyebrow">СОХРАННОСТЬ ДАННЫХ</span>
-    <h3 id="backup-title">Резервное копирование</h3>
+    <h3 id="backup-title" ref={headingRef} tabIndex={-1}>Резервное копирование</h3>
     {status ? <div className="backup-content"><div>
       <p className={`backup-state${status.overdue || status.error || status.verification_error ? ' needs-attention' : ''}`}><span aria-hidden="true">{status.overdue || status.error || status.verification_error ? '!' : status.last_external_success ? '✓' : '—'}</span> {status.overdue || status.error || status.verification_error ? 'Требует внимания' : status.last_external_success ? 'Внешняя копия создана' : 'Внешней копии ещё нет'}</p>
       {status.last_local_success && <p className="muted">Локальная тестовая копия: {when(status.last_local_success)}. Внешняя доставка не подтверждена этим запуском.</p>}

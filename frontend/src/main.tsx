@@ -70,7 +70,16 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (login) heading.current?.focus() }, [login, route.section, route.temporary])
+  const backupHeading = useRef<HTMLHeadingElement>(null)
+  const focusBackupOnArrival = useRef(false)
+  useEffect(() => {
+    const focusBackup = focusBackupOnArrival.current
+    focusBackupOnArrival.current = false
+    if (!login) return
+    const target = focusBackup && route.section === 'settings' ? backupHeading.current : null
+    const destination = target ?? heading.current
+    destination?.focus()
+  }, [login, route.section, route.temporary])
   const group = ['diary', 'charts', 'basal'].includes(route.section) ? 'diary' : ['nutrition', 'nutrition-summary', 'catalog'].includes(route.section) ? 'nutrition' : route.section === 'books' ? 'habits' : route.section
   const pages: [Section, string][] = group === 'diary' ? [['diary', 'Ввод'], ['charts', 'Анализ'], ['basal', 'База']] : group === 'nutrition' ? [['nutrition', 'Ввод'], ['nutrition-summary', 'Анализ'], ['catalog', 'Каталог']] : group === 'habits' ? [['habits', 'Мои привычки'], ['books', 'Книги']] : []
   const backup = useBackupStatus(login !== null)
@@ -227,7 +236,12 @@ function App() {
       {login && route.error && <p role="alert" className="error">{route.error}</p>}
       {login && route.section !== 'settings' && (backup.error || backup.status?.overdue || backup.status?.error || backup.status?.verification_error) && <aside className="backup-warning" aria-label="Предупреждение резервирования">
         <p>{backup.error ? 'Состояние резервирования неизвестно.' : 'Резервирование требует внимания.'}</p>
-        <a href={routeUrl({ ...route, section: 'settings' })} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) { event.preventDefault(); navigate({ ...route, section: 'settings' }) } }}>Проверить резервирование</a>
+        <a href={routeUrl({ ...route, section: 'settings' })} onClick={event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
+          event.preventDefault()
+          focusBackupOnArrival.current = true
+          navigate({ ...route, section: 'settings' })
+        }}>Проверить резервирование</a>
       </aside>}
       <div id="global-undo" hidden={!login} />
       {sessionPhase === 'checked' && <Nutrition authorized={login !== null} visible={route.section === 'nutrition'} summaryVisible={route.section === 'nutrition-summary'} catalogVisible={route.section === 'catalog'} day={route.day} onDay={(day, open = false) => navigate({ ...currentRoute.current, day, section: open ? 'nutrition-summary' : currentRoute.current.section }, !currentRoute.current.day)} onInput={() => navigate({ ...currentRoute.current, section: 'nutrition' })} csrfToken={privateCsrfToken} />}
@@ -251,7 +265,7 @@ function App() {
         {exportError && <p role="alert" className="error">{exportError}</p>}
         </section>
         <FrontBuild sha={frontBuildSha} />
-        <BackupStatus {...backup} />
+        <BackupStatus {...backup} headingRef={backupHeading} />
         </div>
       </section>}
     </section>
