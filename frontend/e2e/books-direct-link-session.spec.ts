@@ -28,7 +28,8 @@ test('opens the direct books link after login without restoring the previous rea
   }
   const savedBook=await createBook(name)
   const draftBook=await createBook(draftName)
-  const day=phone?'1976-10-19':'1976-10-17'
+  // Keep the saved entry outside other reading tests' summary windows in the shared test database.
+  const day=phone?'1914-10-19':'1913-10-17'
   const saved=await page.request.post('/api/reading',{headers,data:{
     operation_id:randomUUID(),book_id:savedBook,day,pages:7,
   }})
