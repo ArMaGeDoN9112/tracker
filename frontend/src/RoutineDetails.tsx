@@ -383,7 +383,8 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
             <button type="button" ref={removeButton} className="secondary" hidden={confirming || editing}
               onClick={() => setConfirmKey(key)}>Снять отметку комплекса</button>
             {confirming && <div role="group" aria-label="Подтверждение снятия отметки комплекса"
-              aria-describedby={`routine-remove-day-${routineId}`}>
+              aria-describedby={`routine-remove-name-${routineId} routine-remove-day-${routineId}`}>
+              <p id={`routine-remove-name-${routineId}`}>Комплекс: {name}</p>
               <p id={`routine-remove-day-${routineId}`}>Дата отметки по Москве:{' '}
                 <time dateTime={day}>{day.split('-').reverse().join('.')}</time>
               </p>
