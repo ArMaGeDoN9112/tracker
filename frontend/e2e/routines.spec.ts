@@ -2639,3 +2639,72 @@ test('removing a walk leaves the same-day routine and its minutes in both activi
   expect(after.ok()).toBe(true)
   expect(await after.json()).toEqual(saved)
 })
+
+test('keeps histories separate when a routine is filtered out during its request', async ({page},info) => {
+  const marker=`История при поиске ${crypto.randomUUID().slice(0,8)}`
+  const {name,id,items,headers}=await seedRoutineOrder(page,info.project.name,marker)
+  const otherName=`${name} Вторая`
+  const created=await page.request.post('/api/activity/routines',{headers,data:{
+    operation_id:crypto.randomUUID(),name:otherName,items:[items[1]],
+  }})
+  expect(created.ok()).toBe(true)
+  const otherId=(await created.json()).result_id as string
+  const day='2002-05-04'
+  for (const [routineId,minutes] of [[id,7],[otherId,13]] as const) {
+    expect((await page.request.post('/api/activity/routine-completions',{headers,data:{
+      operation_id:crypto.randomUUID(),routine_id:routineId,day:'2002-05-03',minutes,
+    }})).ok()).toBe(true)
+  }
+  await page.reload()
+  const date=page.getByLabel('День по Москве:')
+  await date.fill(day)
+  const saved=page.getByRole('list',{name:'Сохранённые комплексы',exact:true})
+  const card=(title:string)=>saved.locator('details').filter({has:page.getByText(title,{exact:true})})
+  const first=card(name)
+  const second=card(otherName)
+  const recent=(row:ReturnType<typeof card>)=>row.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const search=page.getByLabel('Поиск комплексов по названию',{exact:true})
+  const firstPath=`/api/activity/routines/${id}/completions`
+  const secondPath=`/api/activity/routines/${otherId}/completions`
+  const matches=(url:URL)=>url.pathname===firstPath && url.searchParams.get('end')===day
+  let release:()=>void=()=>{}
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  await page.route(matches,async route=>{
+    const response=await route.fetch()
+    await gate
+    await route.fulfill({response})
+  },{times:1})
+  const writes:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if (path.startsWith('/api/activity/')&&!['GET','HEAD'].includes(req.method())) writes.push(path)
+  })
+  const historyRequest=page.waitForRequest(req=>req.method()==='GET' && matches(new URL(req.url())))
+  const historyResponse=page.waitForResponse(res=>matches(new URL(res.url())))
+  try {
+    await first.locator(':scope > summary').press('Enter')
+    await first.getByText('История выполнений',{exact:true}).press('Enter')
+    expect(new URL((await historyRequest).url()).searchParams.get('days')).toBe('7')
+    await search.fill(otherName)
+    await expect(first).toBeHidden()
+    const otherLoaded=page.waitForResponse(res=>{
+      const url=new URL(res.url())
+      return url.pathname===secondPath && url.searchParams.get('end')===day && url.searchParams.get('days')==='7'
+    })
+    await second.locator(':scope > summary').press('Enter')
+    await second.getByText('История выполнений',{exact:true}).press('Enter')
+    expect((await otherLoaded).ok()).toBe(true)
+    await expect(recent(second)).toContainText('13 мин')
+    await expect(recent(second)).not.toContainText('7 мин')
+  } finally {release()}
+  expect((await historyResponse).ok()).toBe(true)
+  await expect(first).toBeHidden()
+  await expect(recent(second)).toContainText('13 мин')
+  await expect(recent(second)).not.toContainText('7 мин')
+  await search.fill(marker)
+  await expect(recent(first)).toContainText('7 мин')
+  await expect(recent(first)).not.toContainText('13 мин')
+  await expect(recent(second)).toContainText('13 мин')
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([])
+})
