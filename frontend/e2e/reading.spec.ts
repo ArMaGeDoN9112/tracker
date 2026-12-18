@@ -904,6 +904,64 @@ test('shows per-book reading totals, keeps input available during a stats outage
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('shows zero progress until the first reading entry on the selected day', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const title = `Новая книга ${randomUUID().slice(0, 8)}`
+  const author = 'Тестовый автор'
+  const catalog = page.getByRole('region', { name: 'Мои книги' })
+  const card = catalog.getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
+  const writes: unknown[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reading' && request.method() === 'POST') {
+      writes.push(request.postDataJSON())
+    }
+  })
+
+  await page.getByLabel('Название', { exact: true }).fill(title)
+  await page.getByLabel('Автор', { exact: true }).fill(author)
+  await page.getByLabel('Статус', { exact: true }).selectOption('reading')
+  await page.getByLabel('Страниц в книге (необязательно)').fill('100')
+  await page.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+  const status = card.getByText('Читаю · 100 стр.', { exact: true })
+  const empty = card.getByText('Нет записей чтения', { exact: true })
+  const zeroProgress = card.getByText('По объёму книги: 0 из 100 стр. (0%)', { exact: true })
+  const recordedProgress = card.getByText('По объёму книги: 12 из 100 стр. (12%)', { exact: true })
+  await expect(status).toBeVisible()
+  await expect(empty).toBeVisible()
+  await expect(zeroProgress).toBeVisible()
+  await expect(card.getByText(/Записано:|Последнее чтение:/)).toHaveCount(0)
+  await expect(card.locator('time')).toHaveCount(0)
+
+  const selectedDay = '2001-04-03'
+  const day = page.getByLabel('День чтения по Москве', { exact: true })
+  await day.fill(selectedDay)
+  await expect(day).toHaveValue(selectedDay)
+  const label = `${title} · ${author}`
+  await bookPicker(page).selectOption({ label })
+  const bookId = await bookPicker(page).inputValue()
+  await pages(page).fill('12')
+  expect(writes).toEqual([])
+  await save(page).click()
+  await expect(totals(page).getByText(`${label}: 12 стр.`, { exact: true })).toBeVisible()
+
+  const expectRecorded = async () => {
+    await expect(status).toBeVisible()
+    await expect(card.getByText(/^Записано: 12 стр\. · Последнее чтение:/)).toBeVisible()
+    await expect(card.locator('time')).toHaveAttribute('datetime', selectedDay)
+    await expect(card.locator('time')).toHaveText('03.04.2001')
+    await expect(recordedProgress).toBeVisible()
+    await expect(empty).toHaveCount(0)
+    await expect(zeroProgress).toHaveCount(0)
+  }
+  await expectRecorded()
+  await expect(day).toHaveValue(selectedDay)
+  await page.reload()
+  await expectRecorded()
+  expect(writes).toEqual([expect.objectContaining({ book_id: bookId, day: selectedDay, pages: 12 })])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('keeps a previously finished book separate from its journal history', async ({ page }) => {
   await openBooks(page)
   const title = `Ранее прочитанная ${randomUUID().slice(0, 8)}`
