@@ -9,10 +9,11 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   const date = page.getByLabel('День по Москве:')
   await expect(date).toBeVisible()
   const headers = {Origin:'https://localhost:5173', 'X-CSRF-Token':(await (await page.request.get('/api/auth/csrf')).json()).csrf_token}
-  const name = `Стартовый комплекс ${testInfo.project.name}`
+  const token = crypto.randomUUID().slice(0,8)
+  const name = `Стартовый комплекс ${testInfo.project.name} ${token}`
   const exercises: {id:string; name:string}[] = []
   for (const [label, kind] of [['Выпады','repetitions'],['Планка','time'],['Растяжка','check']]) {
-    const title = `${label} ${testInfo.project.name}`
+    const title = `${label} ${testInfo.project.name} ${token}`
     const response = await page.request.post('/api/activity/exercises', {headers, data:{
       name:title, kind, operation_id:crypto.randomUUID(),
     }})
@@ -59,11 +60,28 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   await form.getByRole('button',{name:'Убрать упражнение 4 из комплекса'}).click()
   await expect(list.getByRole('listitem')).toHaveCount(3)
   await expect(form.getByLabel('План 3', {exact:false})).toHaveCount(0)
-  await form.getByLabel('План 1 (сек, необязательно)').fill('0')
+  const seconds = form.getByLabel('План 1 (сек, необязательно)',{exact:true})
+  const repetitions = form.getByLabel('План 2 (повт., необязательно)',{exact:true})
+  const planError = form.getByRole('alert')
+  await seconds.fill('0')
+  await repetitions.fill('1.5')
   await save.click()
-  await expect(form.getByRole('alert')).toContainText('целое число')
+  await expect(planError).toHaveText(/^Позиция 1: укажите целое число/)
+  await expect(seconds).toBeFocused()
+  await expect(seconds).toHaveAttribute('aria-invalid','true')
+  await expect(repetitions).not.toHaveAttribute('aria-invalid','true')
   expect(attempts).toEqual([])
-  await form.getByLabel('План 1 (сек, необязательно)').fill('40')
+
+  await seconds.fill('40')
+  await expect(repetitions).toHaveValue('1.5')
+  await save.click()
+  await expect(planError).toHaveText(/^Позиция 2: укажите целое число/)
+  await expect(repetitions).toBeFocused()
+  await expect(repetitions).toHaveAttribute('aria-invalid','true')
+  await expect(seconds).not.toHaveAttribute('aria-invalid','true')
+  expect(attempts).toEqual([])
+
+  await repetitions.fill('12')
   await save.click()
   await expect(form.getByRole('alert')).toContainText('Не удалось подтвердить')
   await expect(title).toBeDisabled()
@@ -73,7 +91,7 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   await expect(region.getByText('Комплекс сохранён.', {exact:true})).toBeVisible()
   expect(attempts).toEqual([expect.objectContaining({name,items:[
     {exercise_id:exercises[1].id,planned_count:40},
-    {exercise_id:exercises[0].id,planned_count:null},
+    {exercise_id:exercises[0].id,planned_count:12},
     {exercise_id:exercises[2].id,planned_count:null},
   ]}),attempts[0]])
   await expect(date).toHaveValue('2008-03-08')
@@ -83,7 +101,7 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   const saved = region.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem').filter({hasText:name})
   await expect(saved).toHaveCount(1)
   await expect(saved.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')).toHaveText([
-    `${exercises[1].name} · 40 сек`, exercises[0].name, exercises[2].name,
+    `${exercises[1].name} · 40 сек`, `${exercises[0].name} · 12 повт.`, exercises[2].name,
   ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
