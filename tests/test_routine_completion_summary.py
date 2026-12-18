@@ -27,9 +27,15 @@ def test_summary_counts_facts_and_known_minutes_inside_inclusive_period(diary):
     ]:
         response = client.post(PATH, json=request(routine, day=day, minutes=minutes))
         assert response.status_code == 200
-    assert client.put("/api/activity/walk", json=walk("2026-10-19")).status_code == 200
+    for day in ("2026-10-12", "2026-10-13", "2026-10-19", "2026-10-20"):
+        assert client.put("/api/activity/walk", json=walk(day)).status_code == 200
+    query = {"days": 7, "end": "2026-10-19"}
+    assert client.get("/api/activity/walk/summary", params=query).json() == {
+        "start": "2026-10-13", "end": "2026-10-19", "walk_days": 2, "last_walk_day": "2026-10-19",
+    }
     seven = {"start": "2026-10-13", "end": "2026-10-19", "completions": 3,
              "completions_with_minutes": 2, "total_minutes": 25}
+    assert client.get(SUMMARY, params=query).json() == seven
     assert client.get(SUMMARY, params={"end": "2026-10-19"}).json() == seven
     assert client.get(SUMMARY, params={"days": 30, "end": "2026-10-19"}).json() == (
         seven | {"start": "2026-09-20", "completions": 4, "completions_with_minutes": 3, "total_minutes": 225}
