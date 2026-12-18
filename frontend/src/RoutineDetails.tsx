@@ -9,6 +9,10 @@ type Write = { action: 'complete_routine'; day: string; body: MarkInput }
   | { action: 'cancel_routine_completion'; day: string; body: CancelInput }
   | { action: 'update_routine_completion_minutes'; day: string; completionId: string; body: MinutesInput }
 type MinutesInput = { operation_id: string; expected_revision: number; minutes: number | null }
+const minCompletionMinutes = 1
+const maxCompletionMinutes = 1440
+const completionMinutesRange = `от ${minCompletionMinutes} до ${maxCompletionMinutes}`
+
 type Completion = { id: string; revision: number; minutes: number | null; habitId: string | null | undefined; snapshot: RoutineSnapshotData | null }
 
 function CompletionSnapshot({ snapshot, currentName }: { snapshot: RoutineSnapshotData | null; currentName: string }) {
@@ -203,7 +207,7 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
           && (typeof record?.id !== 'string' || !record.id
             || !Number.isSafeInteger(record.revision) || record.revision < 1
             || (record.minutes !== null && (!Number.isInteger(record.minutes)
-              || record.minutes < 1 || record.minutes > 1440))))) throw new Error()
+              || record.minutes < minCompletionMinutes || record.minutes > maxCompletionMinutes))))) throw new Error()
         if (!controller.signal.aborted) setRead(record === null ? {key, state: 'empty'}
           : {key, state: 'marked', completion: {
             id: record.id, revision: record.revision, minutes: record.minutes,
@@ -297,8 +301,8 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
     if (busy.current || !editing) return
     const raw = draft.value.trim()
     const value = raw === '' ? null : Number(raw)
-    if (value !== null && (!/^\d+$/.test(raw) || value < 1 || value > 1440)) {
-      setError({day, text: 'Укажите целое число от 1 до 1440 или оставьте поле пустым.'})
+    if (value !== null && (!/^\d+$/.test(raw) || value < minCompletionMinutes || value > maxCompletionMinutes)) {
+      setError({day, text: `Укажите целое число ${completionMinutesRange} или оставьте поле пустым.`})
       field.current?.focus()
       return
     }
@@ -368,11 +372,15 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
               </h5>
               <label>Минуты (необязательно)
                 <input ref={field} inputMode="numeric" value={draft.value}
+                  aria-describedby={`routine-minutes-hint-${routineId}`}
                   onChange={event => {
                     setDraft({key, value:event.currentTarget.value})
                     setError(null)
                   }} />
               </label>
+              <p id={`routine-minutes-hint-${routineId}`} className="muted hint">
+                Целое число {completionMinutesRange}. Оставьте поле пустым, чтобы не указывать длительность.
+              </p>
               <button type="submit">Сохранить минуты</button>
               <button type="button" className="secondary" onClick={() => {
                 restoreEditFocus.current = true
