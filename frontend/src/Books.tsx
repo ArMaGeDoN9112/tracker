@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
 import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
@@ -13,7 +13,7 @@ type Book = BookDetails & { id: string; created_at: string; revision: number }
 type BookRequest = BookDetails & { operation_id: string }
 type BookMetadata = Omit<BookDetails, 'status'>
 type EditTarget = { bookId: string; expected_revision: number }
-type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookDetailsDraft))
+type EditDraft = EditTarget & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata'; fromVolume: boolean } & BookDetailsDraft))
 type EditWrite = EditTarget & { operation_id: string } & ({ kind: 'status'; status: BookStatus } | ({ kind: 'metadata' } & BookMetadata))
 type Catalog = { state: 'loading' | 'error' } | { state: 'ready'; books: Book[] }
 
@@ -26,6 +26,8 @@ function volumeProgress(pages: number, volume: number) {
   const percentLabel = pages > 0 && percent === 0 ? 'меньше 1%' : `${percent}%`
   return `${ratio} (${percentLabel})`
 }
+
+const volumeShortcutId = (bookId: string) => `book-volume-shortcut-${bookId}`
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
@@ -51,6 +53,8 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
   const createTitle = useRef<HTMLInputElement>(null)
+  const editPages = useRef<HTMLInputElement>(null)
+  const restoreVolumeShortcut = useRef<string | null>(null)
   const catalogHeading = useRef<HTMLHeadingElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
   const statusField = useRef<HTMLSelectElement>(null)
@@ -60,6 +64,7 @@ export function Books({ active, csrfToken, trackingDate }: {
   const [pending, setPending] = useState<BookRequest | null>(null)
   const [saving, setSaving] = useState(false)
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null)
+  const volumeEditBookId = editDraft?.kind === 'metadata' && editDraft.fromVolume ? editDraft.bookId : null
   const [editPending, setEditPending] = useState<EditWrite | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
   const [editMessage, setEditMessage] = useState('')
@@ -124,6 +129,17 @@ export function Books({ active, csrfToken, trackingDate }: {
     return () => controller.abort()
   }, [active, version])
 
+  useLayoutEffect(() => {
+    if (volumeEditBookId !== null) {
+      editPages.current?.focus()
+    } else if (restoreVolumeShortcut.current !== null) {
+      const shortcut = document.getElementById(volumeShortcutId(restoreVolumeShortcut.current))
+      restoreVolumeShortcut.current = null
+      const returnTarget = shortcut ?? catalogHeading.current
+      returnTarget?.focus()
+    }
+  }, [volumeEditBookId])
+
   const refresh = () => setVersion(current => current + 1)
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -174,12 +190,18 @@ export function Books({ active, csrfToken, trackingDate }: {
     }
   }
 
-  function openEdit(book: Book, kind: EditDraft['kind']) {
-    if (busy.current || editPending || pending) return
+  function openEdit(book: Book, kind: EditDraft['kind'], fromVolume = false) {
+    if (busy.current || editPending || pending || (fromVolume && editDraft)) return
     const target = { bookId: book.id, expected_revision: book.revision }
     setEditDraft(kind === 'status' ? { ...target, kind, status: book.status }
-      : { ...target, kind, title: book.title, author: book.author, pages: String(book.total_pages ?? '') })
+      : { ...target, kind, fromVolume, title: book.title, author: book.author, pages: String(book.total_pages ?? '') })
     setEditMessage('')
+    setEditError('')
+  }
+
+  function cancelEdit() {
+    restoreVolumeShortcut.current = volumeEditBookId
+    setEditDraft(null)
     setEditError('')
   }
 
@@ -382,9 +404,13 @@ export function Books({ active, csrfToken, trackingDate }: {
               </>)}
               {byBook && (book.total_pages !== null ? <span className="muted">
                 По объёму книги: {volumeProgress(reading?.pages ?? 0, book.total_pages)}
-              </span> : reading && <span className="muted">
-                Прогресс не рассчитан: объём книги не указан.
-              </span>)}
+              </span> : reading && <>
+                <span className="muted">Прогресс не рассчитан: объём книги не указан.</span>
+                {editDraft?.bookId !== book.id && <button type="button" className="book-status-edit"
+                  id={volumeShortcutId(book.id)} aria-label={`Указать объём книги: ${book.title} · ${book.author}`}
+                  disabled={createFieldsLocked || editDraft !== null}
+                  onClick={() => openEdit(book, 'metadata', true)}>Указать объём книги</button>}
+              </>)}
               {editDraft?.bookId === book.id
                 ? <form className="book-status-form" onSubmit={saveEdit} aria-busy={savingEdit}>
                   <fieldset disabled={savingEdit || editPending !== null}>
@@ -394,7 +420,7 @@ export function Books({ active, csrfToken, trackingDate }: {
                         onChange={event => setEditDraft({ ...editDraft, status: event.currentTarget.value as BookStatus })}>
                         {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
                       </select>
-                    </> : <BookDetailsFields mode="edit" draft={editDraft}
+                    </> : <BookDetailsFields mode="edit" draft={editDraft} pagesRef={editPages}
                       onChange={(field, value) => setEditDraft({ ...editDraft, [field]: value })} />}
                   </fieldset>
                   <div className="habit-mark-actions">
@@ -404,7 +430,7 @@ export function Books({ active, csrfToken, trackingDate }: {
                         : (editPending ? 'Повторить правку книги' : 'Сохранить карточку')}
                     </button>
                     <button type="button" disabled={savingEdit || editPending !== null}
-                      onClick={() => { setEditDraft(null); setEditError('') }}>Отмена</button>
+                      onClick={cancelEdit}>Отмена</button>
                   </div>
                 </form>
                 : <div className="habit-mark-actions">
