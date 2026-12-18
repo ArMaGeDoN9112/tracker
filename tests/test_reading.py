@@ -287,6 +287,46 @@ def test_reading_summary_book_totals_match_day_bounds_and_ignore_deletions(diary
         assert summary["total_pages"] == sum(totals.values()) == sum(day["pages"] for day in summary["days"])
 
 
+def test_reading_summary_thirty_days_crosses_moscow_new_year(diary, monkeypatch):
+    _, database = diary
+    midnight = milliseconds(datetime(2025, 12, 31, 21, 0, tzinfo=UTC))
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: midnight)
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        first = create_book(client)
+        second = create_book(client, "Другая книга на Новый год")
+        for book, day, pages in (
+            (first, "2025-12-01", 101),
+            (first, "2025-12-02", 13),
+            (first, "2025-12-03", 17),
+            (second, "2025-12-31", 23),
+            (second, "2026-01-01", 29),
+        ):
+            assert client.post(URL, json=reading(book, day, pages)).status_code == 200
+
+        path = f"{URL}/summary"
+        cases = (
+            ({"days": 30, "end": "2025-12-31"}, "2025-12-02", "2025-12-31",
+             {"2025-12-02": 13, "2025-12-03": 17, "2025-12-31": 23}, {first: 30, second: 23}),
+            ({"days": 30}, "2025-12-03", "2026-01-01",
+             {"2025-12-03": 17, "2025-12-31": 23, "2026-01-01": 29}, {first: 17, second: 52}),
+        )
+        for params, start, end, expected_days, expected_books in cases:
+            result = client.get(path, params=params)
+            assert result.status_code == 200, result.json()
+            summary = result.json()
+            assert (summary["start"], summary["end"]) == (start, end)
+            assert len(summary["days"]) == 30
+            assert summary["days"][0]["day"] == start and summary["days"][-1]["day"] == end
+            assert {row["day"]: row["pages"] for row in summary["days"] if row["status"] == "done"} == expected_days
+            assert summary["done"] == 3 and summary["no_record"] == 27 and summary["not_done"] == 0
+            assert summary["book_totals"] == [
+                {"book_id": book, "pages": pages} for book, pages in sorted(expected_books.items())
+            ]
+            assert summary["total_pages"] == sum(expected_days.values())
+
+
 def test_book_reading_stats_sum_active_entries_and_use_latest_moscow_day(diary):
     client, _ = diary
     path = f"{URL}/book-stats"
