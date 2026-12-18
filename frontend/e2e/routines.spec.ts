@@ -378,7 +378,7 @@ test('appends a check-only position without a plan and stops at 100 items', asyn
 
 
 test('removes just the selected position, preserves snapshots, and never empties the complex', async ({page},info) => {
-  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,'Удаление позиции')
+  const {name,id,items,entries,headers}=await seedRoutineOrder(page,info.project.name,`Удаление позиции ${info.repeatEachIndex}`)
   const day='2007-04-08'
   const date=page.getByLabel('День по Москве:')
   await date.fill(day)
@@ -417,10 +417,21 @@ test('removes just the selected position, preserves snapshots, and never empties
   await select.selectOption('')
   await expect(form.getByRole('status')).toBeEmpty()
   await expect(save).toBeDisabled()
-  await cancel.click()
+  const readCompletion=async () => {
+    const response=await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`,{headers})
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
+  const beforeCancel=await readCompletion()
+  await select.selectOption('2')
+  await expect(save).toHaveAccessibleDescription('Позиция №3. Позиций после удаления: 2.')
+  await cancel.focus()
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
   await expect(edit).toBeFocused()
+  await expect(current).toHaveText([`${entries[0].name} · 30 сек`,entries[1].name,`${entries[0].name} · 12 сек`])
+  expect(await readCompletion()).toEqual(beforeCancel)
   expect(writes).toEqual([])
-  await expect(current).toHaveCount(3)
 
   await edit.click()
   await expect(select).toHaveValue('')
