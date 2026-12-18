@@ -33,10 +33,11 @@ export type ReadingLogHandle = {
   chooseBook: (bookId: string) => 'selected' | 'locked' | 'unavailable'
 }
 
-export function ReadingLog({ active, books, filteredCatalogIds, suggestedBook, bookStats, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
+export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFiltered, suggestedBook, bookStats, csrfToken, onEntriesChanged, onStartFirstBook, onOpenCatalog, trackingDate, ref }: {
   active: boolean; books: BookChoice[] | null; csrfToken: () => Promise<string>; onEntriesChanged: () => void
   trackingDate: TrackingDate; suggestedBook?: BookChoice
   filteredCatalogIds: ReadonlySet<string> | null
+  catalogStatusFiltered: boolean
   bookStats: ReadonlyMap<string, { pages: number }> | null
   onStartFirstBook?: () => void
   onOpenCatalog: () => void
@@ -355,6 +356,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, suggestedBook, b
           aria-describedby={[
             showSelectedAuthor && 'reading-selected-author',
             hiddenInCatalog && 'reading-hidden-in-catalog',
+            catalogStatusFiltered && 'reading-catalog-status-scope',
           ].filter(Boolean).join(' ') || undefined}
           onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
@@ -372,6 +374,9 @@ export function ReadingLog({ active, books, filteredCatalogIds, suggestedBook, b
             Фильтры каталога скрывают выбранную книгу. В журнале она по-прежнему выбрана.
           </p>}
         </div>
+        {catalogStatusFiltered && <p id="reading-catalog-status-scope" className="muted hint">
+          Фильтр по статусу действует только в каталоге. Здесь можно выбрать книгу с любым статусом.
+        </p>}
         {suggestion && <button type="button" onClick={() => {
           if (busy.current) return
           setBookId(suggestion.id)

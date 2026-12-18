@@ -298,6 +298,7 @@ export function Books({ active, csrfToken, trackingDate }: {
 
   return <>
     <ReadingLog ref={readingLog} active={active} books={journalBooks} filteredCatalogIds={filteredCatalogIds}
+      catalogStatusFiltered={Boolean(books?.length) && statusFilter !== 'all'}
       suggestedBook={suggestedBook} bookStats={byBook} csrfToken={csrfToken} trackingDate={trackingDate}
       onOpenCatalog={() => catalogHeading.current?.focus()}
       onStartFirstBook={active && !createFieldsLocked ? focusNewBookTitle : undefined} onEntriesChanged={() => {

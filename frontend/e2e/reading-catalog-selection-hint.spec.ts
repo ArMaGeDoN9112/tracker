@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
-test('explains when catalogue filters hide the journal selection, without changing its draft', async ({ page }, info) => {
+test('explains catalogue filter scope without changing the journal options or draft', async ({ page }, info) => {
   const phone = info.project.name === 'phone'
   await page.setViewportSize({ width: 320, height: 720 })
   await page.goto('/?section=books')
@@ -30,8 +30,11 @@ test('explains when catalogue filters hide the journal selection, without changi
   await date.fill(day)
   const [bookId] = await picker.selectOption({ label: first })
   await pages.fill('18')
+  const scopeText = 'Фильтр по статусу действует только в каталоге. Здесь можно выбрать книгу с любым статусом.'
+  const scopeHint = journal.getByText(scopeText, { exact: true })
   const hint = journal.getByText('Фильтры каталога скрывают выбранную книгу. В журнале она по-прежнему выбрана.', { exact: true })
   await expect(hint).toHaveCount(0)
+  await expect(scopeHint).toHaveCount(0)
   const options = await picker.locator('option').allTextContents()
   const writes: string[] = []
   page.on('request', request => {
@@ -45,6 +48,7 @@ test('explains when catalogue filters hide the journal selection, without changi
   await expect(card(first)).toHaveCount(0)
   await expect(card(second)).toBeVisible()
   await expect(hint).toBeVisible()
+  await expect(scopeHint).toHaveCount(0)
   await expect(picker).toHaveAccessibleDescription(/Автор выбранной книги: Альфа.*Фильтры каталога скрывают/)
   await expect(picker).toHaveValue(bookId)
   expect(await picker.locator('option').allTextContents()).toEqual(options)
@@ -52,10 +56,24 @@ test('explains when catalogue filters hide the journal selection, without changi
   await search.fill(title)
   await expect(card(first)).toBeVisible()
   await expect(hint).toHaveCount(0)
+  await status.selectOption('reading')
+  await expect(card(first)).toBeVisible()
+  await expect(card(second)).toHaveCount(0)
+  await expect(hint).toHaveCount(0)
+  await expect(scopeHint).toBeVisible()
+  await expect(picker).toHaveAccessibleDescription(`Автор выбранной книги: Альфа ${scopeText}`)
+  await expect(picker).toHaveValue(bookId)
+  expect(await picker.locator('option').allTextContents()).toEqual(options)
+
+  await catalog.getByRole('button', { name: 'Сбросить фильтр по статусу', exact: true }).click()
+  await expect(status).toBeFocused()
+  await expect(search).toHaveValue(title)
+  await expect(scopeHint).toHaveCount(0)
   await status.selectOption('finished')
   await expect(card(first)).toHaveCount(0)
   await expect(card(second)).toBeVisible()
   await expect(hint).toBeVisible()
+  await expect(scopeHint).toBeVisible()
   await expect(picker).toHaveValue(bookId)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -66,6 +84,7 @@ test('explains when catalogue filters hide the journal selection, without changi
   await expect(status).toHaveValue('all')
   await expect(card(first)).toBeVisible()
   await expect(hint).toHaveCount(0)
+  await expect(scopeHint).toHaveCount(0)
   await expect(picker).toHaveValue(bookId)
   await expect(picker).toHaveAccessibleDescription('Автор выбранной книги: Альфа')
   await expect(pages).toHaveValue('18')
