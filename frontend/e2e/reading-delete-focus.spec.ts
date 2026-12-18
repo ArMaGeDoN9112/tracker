@@ -33,6 +33,14 @@ test('keeps the filtered journal usable after confirming deletion with the keybo
     await journal.getByRole('button', { name: 'Записать страницы', exact: true }).click()
     await expect(journal.getByText(`За день: ${total} стр.`, { exact: true })).toBeVisible()
   }
+  const adjacent = phone ? '1972-11-15' : '1972-11-13'
+  const csrf = await page.request.get('/api/auth/csrf')
+  expect(csrf.ok()).toBe(true)
+  const headers = { Origin: 'https://localhost:5173', 'X-CSRF-Token': (await csrf.json()).csrf_token }
+  const adjacentReading = await page.request.post('/api/reading', { headers, data: {
+    operation_id: randomUUID(), book_id: await picker.inputValue(), day: adjacent, pages: 19,
+  } })
+  expect(adjacentReading.ok()).toBe(true)
   await pages.fill('13')
   await journal.getByText('Отдельные записи (4)', { exact: true }).click()
   const filter = journal.getByLabel('Фильтр записей по книге', { exact: true })
@@ -102,9 +110,27 @@ test('keeps the filtered journal usable after confirming deletion with the keybo
   await journal.getByText('Отдельные записи (2)', { exact: true }).click()
   await confirmDeletion(book, 11)
   await expect(journal.getByText('Отдельные записи (1)', { exact: true })).toBeFocused()
+  const lastDelete = journal.getByRole('button', { name: `Удалить запись чтения: ${book} (3 стр.)`, exact: true })
+  const emptyStatus = journal.getByRole('status').filter({
+    hasText: 'Запись чтения удалена. За этот день больше нет записей.',
+  })
+  await lastDelete.press('Enter')
+  await expect(confirm.getByRole('button', { name: 'Отмена', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(lastDelete).toBeFocused()
+  await expect(journal.getByText('За день: 3 стр.', { exact: true })).toBeVisible()
+  await expect(emptyStatus).toHaveCount(0)
+  expect(writes).toHaveLength(3)
   await confirmDeletion(book, 3)
+  await expect(emptyStatus).toBeVisible()
   await expect(journal.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
   await expect(journal.getByRole('heading', { name: 'Записать чтение', exact: true })).toBeFocused()
+  await date.fill(adjacent)
+  await expect(journal.getByText('За день: 19 стр.', { exact: true })).toBeVisible()
+  await expect(emptyStatus).toHaveCount(0)
+  await date.fill(day)
+  await expect(journal.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  await expect(emptyStatus).toHaveCount(0)
   expect(writes).toHaveLength(4)
 
 })

@@ -15,7 +15,7 @@ type DeletionFocus = { entryId: string; control: 'cancel' | 'trigger' }
 type ReadingMutation =
   | { kind: 'add'; body: ReadingWrite }
   | { kind: 'edit'; entryId: string; body: { operation_id: string; expected_revision: number; pages: number } }
-  | { kind: 'delete'; entryId: string; body: { operation_id: string; expected_revision: number } }
+  | { kind: 'delete'; entryId: string; day: string; body: { operation_id: string; expected_revision: number } }
 
 const pagesValue = (text: string) => {
   const value = Number(text.trim())
@@ -55,7 +55,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
   const [edit, setEdit] = useState<ReadingEdit | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<string | { deletedDay: string }>('')
   const busy = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const bookSearchInput = useRef<HTMLInputElement>(null)
@@ -75,6 +75,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
   const [previousSelection, setPreviousSelection] = useState(selected)
   if (previousSelection !== selected) {
     setPreviousSelection(selected)
+    if (typeof message !== 'string') setMessage('')
     setEntryBookFilter('')
     setEdit(null)
     setDeletion(null)
@@ -233,7 +234,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
             restoreAfterDeletion.current = { selection: selected }
           }
           setDeletion(null)
-          setMessage('Запись чтения удалена.')
+          setMessage({ deletedDay: input.day })
         } else {
           setBookId(input.body.book_id)
           setPages('')
@@ -319,6 +320,13 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
   const suggestion = !bookQuery && !locked && day.state === 'ready' && !chosen && pages === '' && !edit && !deletion
     ? suggestedBook : undefined
 
+  // The refreshed whole day, not the filtered list or the pre-delete count, confirms emptiness.
+  const mutationStatus = typeof message === 'string' ? message
+    : day.state === 'loading' ? ''
+      : day.state === 'ready' && day.data.day === message.deletedDay && day.data.entries.length === 0
+        ? 'Запись чтения удалена. За этот день больше нет записей.'
+        : 'Запись чтения удалена.'
+
   return <section className="reading-log" aria-labelledby="reading-heading">
     <h2 id="reading-heading" ref={heading} tabIndex={-1}>Записать чтение</h2>
     {today && <TrackingDayControls inputId="reading-day" label="День чтения по Москве" groupLabel="День чтения"
@@ -398,7 +406,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
         {saving ? 'Сохраняем…' : pendingAdd ? 'Повторить запись страниц' : 'Записать страницы'}
       </button>
     </form>}
-    {message && <p role="status">{message}</p>}
+    <div role="status">{mutationStatus && <p>{mutationStatus}</p>}</div>
     {error && <p id="reading-write-error" className="error" role="alert">
       {error}{pendingAdd && <> День записи по Москве: <time dateTime={pendingAdd.day}>
         {pendingAdd.day.split('-').reverse().join('.')}
@@ -475,7 +483,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
                       setDeletion(null)
                     }}>Отмена</button>
                   <button type="button" disabled={locked} onClick={() => void send({
-                    kind: 'delete', entryId: deletion.id,
+                    kind: 'delete', entryId: deletion.id, day: day.data.day,
                     body: { operation_id: crypto.randomUUID(), expected_revision: deletion.revision },
                   })}>Да, удалить запись чтения</button>
                 </div>
