@@ -177,7 +177,8 @@ def test_book_metadata_input_rejects_non_metadata_and_requires_auth(diary):
     path = f"{BOOKS}/{book_id}/metadata"
     payload = {"operation_id": str(uuid4()), "title": "Новая", "author": "Автор",
                "total_pages": 50, "expected_revision": 1}
-    for change in ({"title": " "}, {"total_pages": "50"}, {"total_pages": 0}, {"status": "paused"}):
+    for change in ({"title": " "}, {"author": ""}, {"author": "  "}, {"total_pages": "50"},
+                   {"total_pages": 0}, {"status": "paused"}):
         assert client.put(path, json=payload | change).status_code == 422
     assert client.put(path, json={k: v for k, v in payload.items() if k != "total_pages"}).status_code == 422
     assert client.put(f"{BOOKS}/{uuid4()}/metadata", json=payload).status_code == 404
