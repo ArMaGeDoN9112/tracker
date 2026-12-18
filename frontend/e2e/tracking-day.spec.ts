@@ -190,6 +190,14 @@ test('keeps the Moscow day and unsaved reading draft when switching trackers', a
   await book.selectOption({ label })
   await pages.fill('17')
 
+  // Another navigation test can already have saved pages on these dates.
+  const readDay = async (target: string) => {
+    const response = await page.request.get(`/api/reading?day=${target}`)
+    expect(response.ok()).toBe(true)
+    const { day, status, total_pages, entries } = await response.json()
+    expect(day).toBe(target)
+    return { status, totalPages: total_pages as number, entries }
+  }
   const writes: string[] = []
   page.on('request', request => {
     const { pathname } = new URL(request.url())
@@ -202,16 +210,21 @@ test('keeps the Moscow day and unsaved reading draft when switching trackers', a
   const reading = page.getByRole('region', { name: 'Чтение', exact: true })
   const returnToBooks = reading.getByRole('link', { name: 'Открыть книги', exact: true })
   for (const target of [day, otherDay]) {
+    const before = await readDay(target)
+    const status = before.status === 'done'
+      ? `Выполнено · ${before.totalPages.toLocaleString('ru-RU')} стр.`
+      : before.status === 'not_done' ? 'Не выполнено' : 'Нет записи'
     await openHabits.click()
     await expect(habitDay).toHaveValue(day)
     if (target !== day) await habitDay.fill(target)
     await expect(habitDay).toHaveValue(target)
-    await expect(reading.getByRole('status')).toHaveText('Нет записи')
+    await expect(reading.getByRole('status')).toHaveText(status)
     await returnToBooks.click()
     await expect(date).toHaveValue(target)
     await expect(book.locator('option:checked')).toHaveText(label)
     await expect(pages).toHaveValue('17')
-    await expect(journal.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+    await expect(journal.getByRole('button', { name: 'Записать страницы', exact: true })).toBeEnabled()
+    expect(await readDay(target)).toEqual(before)
   }
   expect(writes).toEqual([])
 })
