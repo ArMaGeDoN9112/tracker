@@ -237,8 +237,8 @@ test('edits the plan by position, retries an uncertain save, and preserves the e
   await expect(current.getByRole('listitem')).toHaveText([before[0],before[1],entries[0].name,`${entries[2].name} · 13 повт.`])
   await card.getByText('Состав на момент выполнения',{exact:true}).click()
   await expect(card.getByRole('list',{name:'Состав на момент выполнения',exact:true}).getByRole('listitem')).toHaveText([
-    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,
-    `${entries[0].name} · Время · План: 12 сек`,`${entries[2].name} · Повторения · План: 8 повт.`,
+    `${entries[0].name} · Плановое время: 30 сек`,`${entries[1].name} · Отметка`,
+    `${entries[0].name} · Плановое время: 12 сек`,`${entries[2].name} · Повторения · План: 8 повт.`,
   ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
@@ -328,7 +328,7 @@ test('appends a duplicate with its own plan without changing the saved completio
   }])
   await card.getByText('Состав на момент выполнения',{exact:true}).click()
   await expect(card.getByRole('list',{name:'Состав на момент выполнения'}).getByRole('listitem')).toHaveText([
-    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Время · План: 12 сек`,
+    `${entries[0].name} · Плановое время: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Плановое время: 12 сек`,
   ])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await summary.click()
@@ -460,7 +460,7 @@ test('removes just the selected position, preserves snapshots, and never empties
   await expect(date).toHaveValue(day)
   await card.getByText('Состав на момент выполнения',{exact:true}).click()
   await expect(card.getByRole('list',{name:'Состав на момент выполнения'}).getByRole('listitem')).toHaveText([
-    `${entries[0].name} · Время · План: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Время · План: 12 сек`,
+    `${entries[0].name} · Плановое время: 30 сек`,`${entries[1].name} · Отметка`,`${entries[0].name} · Плановое время: 12 сек`,
   ])
   const after=(await (await page.request.get('/api/activity/exercises',{headers})).json()) as {id:string}[]
   expect(after.map(row=>row.id)).toEqual(expect.arrayContaining(entries.map(entry=>entry.id)))
@@ -987,6 +987,19 @@ test('shows independent activity totals for 7 and 30 days and counts only record
   await card.getByLabel('Минуты (необязательно)').fill('12')
   await card.getByRole('button',{name:'Сохранить минуты',exact:true}).click()
   await expect(routines.getByText('Записано: 12 мин (для 1 из 2 выполнений)',{exact:true})).toBeVisible()
+  await expect(card.getByText('Длительность: 12 мин',{exact:true})).toBeVisible()
+  await card.getByText('История выполнений',{exact:true}).click()
+  const recent = card.getByRole('list',{name:'Недавние выполнения',exact:true})
+  const [recorded, unrecorded] = [day, earlier].map(value =>
+    recent.locator('details').filter({has:page.locator(`time[datetime="${value}"]`)}))
+  await expect(recorded.locator(':scope > summary')).toContainText('12 мин')
+  await expect(unrecorded.locator(':scope > summary')).toContainText('Длительность не указана')
+  for (const row of [recorded, unrecorded]) {
+    await row.locator(':scope > summary').click()
+    await expect(row.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+      .getByText('· Плановое время: 30 сек',{exact:true})).toBeVisible()
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   await summary.getByRole('button',{name:'30 дней',exact:true}).click()
   await expect(routines.getByText('Выполнено комплексов: 3',{exact:true})).toBeVisible()
   await expect(routines.getByText('Записано: 31 мин (для 2 из 3 выполнений)',{exact:true})).toBeVisible()
@@ -1043,9 +1056,9 @@ test('shows the saved exercise order, labels and plans separately from the chang
   await expect(frozen).toHaveCount(0)
   await trigger.click()
   await expect(frozen.getByRole('listitem')).toHaveText([
-    `${entries[0].name} · Время · План: 30 сек`,
+    `${entries[0].name} · Плановое время: 30 сек`,
     `${entries[1].name} · Отметка`,
-    `${entries[0].name} · Время · План: 12 сек`,
+    `${entries[0].name} · Плановое время: 12 сек`,
   ])
   await expect(current.getByRole('listitem')).toHaveText([
     `${renamed} · 12 сек`,entries[1].name,`${renamed} · 30 сек`,
@@ -1899,8 +1912,8 @@ test('copies an ordered routine into a new draft and discards an edited copy the
     `${entries[0].name} · 30 сек`, entries[1].name, `${entries[0].name} · 12 сек`, `${entries[2].name} · 8 повт.`,
   ]
   const frozenPlan = [
-    `${entries[0].name} · Время · План: 30 сек`, `${entries[1].name} · Отметка`,
-    `${entries[0].name} · Время · План: 12 сек`, `${entries[2].name} · Повторения · План: 8 повт.`,
+    `${entries[0].name} · Плановое время: 30 сек`, `${entries[1].name} · Отметка`,
+    `${entries[0].name} · Плановое время: 12 сек`, `${entries[2].name} · Повторения · План: 8 повт.`,
   ]
   await expect(current).toHaveText(originalPlan)
   await expect(snapshot).toHaveText(frozenPlan)
@@ -2484,7 +2497,7 @@ test('keeps keyboard focus on the same saved snapshot without opening a neighbor
   await page.keyboard.press('Shift+Tab')
   await expect(toggle).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(snapshot.getByText('· Время · План: 30 сек',{exact:true})).toBeVisible()
+  await expect(snapshot.getByText('· Плановое время: 30 сек',{exact:true})).toBeVisible()
   await expect(otherSnapshot).toHaveCount(0)
   await expect(date).toHaveValue(day)
   expect(writes).toEqual([])

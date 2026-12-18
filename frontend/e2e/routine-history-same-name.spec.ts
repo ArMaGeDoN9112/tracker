@@ -55,7 +55,7 @@ test('distinguishes same-name routines by composition and opens exactly their ow
     await expect(rows.locator('time')).toHaveCount(1)
     await rows.locator('summary').press('Enter')
     await expect(rows.getByRole('list',{name:'Состав на момент выполнения',exact:true}))
-      .toContainText(`${ends[index]} · Время · План: 30 сек`)
+      .toContainText(`${ends[index]} · Плановое время: 30 сек`)
     await expect(rows).not.toContainText(ends[1-index])
   }
   await expect(date).toHaveValue(end)

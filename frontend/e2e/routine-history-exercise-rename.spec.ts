@@ -76,7 +76,7 @@ test('keeps saved exercise names and plans on both sides of a catalog rename', a
     const row=rows.locator('details').filter({has:page.locator('time').getByText(label,{exact:true})})
     await row.locator(':scope > summary').press('Enter')
     await expect(row.getByRole('list',{name:'Состав на момент выполнения',exact:true}).getByRole('listitem'))
-      .toHaveText([`${exercise} · Время · План: 30 сек`,`${otherName} · Отметка`,`${exercise} · Время · План: 12 сек`])
+      .toHaveText([`${exercise} · Плановое время: 30 сек`,`${otherName} · Отметка`,`${exercise} · Плановое время: 12 сек`])
   }
   await expect(date).toHaveValue(after)
   await expect(current.getByRole('listitem')).toHaveText([`${newName} · 30 сек`,otherName,`${newName} · 12 сек`])

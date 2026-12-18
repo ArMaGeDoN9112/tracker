@@ -35,10 +35,12 @@ export function RoutineSnapshot({ snapshot, currentName }: { snapshot: RoutineSn
       <p>Название на момент выполнения: <strong>{snapshot.name}</strong></p>}
     <ol aria-label="Состав на момент выполнения">{snapshot.items.map((item, index) => {
       const label = snapshotLabels[item.kind]
+      const planLabel = item.planned_count === null ? label.kind
+        : item.kind === 'time' ? `Плановое время: ${item.planned_count} сек`
+        : `${label.kind} · План: ${item.planned_count} ${label.unit}`
       return <li key={index}>
         <span>{item.name}</span>
-        <span className="muted"> · {label.kind}{item.planned_count === null ? ''
-          : ` · План: ${item.planned_count} ${label.unit}`}</span>
+        <span className="muted"> · {planLabel}</span>
       </li>
     })}</ol>
   </>
