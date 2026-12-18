@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-test('shares one text legend between week and month without writing habit marks', async ({ page }) => {
+test('shares one text legend between week and month without writing habit marks', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.goto('/?section=habits')
   await page.getByLabel('Логин').fill('synthetic-owner')
   await page.getByLabel('Пароль').fill('😀'.repeat(600))
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  await page.getByLabel('Название', { exact: true }).fill('Подготовка календаря')
+  const fixture = `Подготовка календаря (${info.project.name}-${info.repeatEachIndex})`
+  await page.getByLabel('Название', { exact: true }).fill(fixture)
   await page.getByRole('button', { name: 'Добавить привычку', exact: true }).click()
+  await expect(page.getByText(fixture, { exact: true })).toBeVisible()
   const day = page.getByLabel('День по Москве:')
   const end = '1989-04-04'
   await day.fill(end)
