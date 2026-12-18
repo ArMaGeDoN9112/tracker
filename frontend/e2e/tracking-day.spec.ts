@@ -164,3 +164,54 @@ test('highlights only the matching Moscow shortcut across a month boundary and e
   await expect(habits.getByRole('button', { name: 'Следующий день', exact: true })).toBeDisabled()
   expect(writes).toEqual([])
 })
+
+test('keeps the Moscow day and unsaved reading draft when switching trackers', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  const title = `Атлас ${crypto.randomUUID().slice(0, 8)}`
+  const author = 'Тестовый автор'
+  const label = `${title} · ${author}`
+  const day = '1973-05-04'
+  const otherDay = '1973-05-05'
+  await page.goto('/?section=books')
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const catalogue = page.getByRole('region', { name: 'Мои книги', exact: true })
+  const form = page.getByRole('region', { name: 'Новая книга', exact: true })
+  const journal = page.getByRole('region', { name: 'Записать чтение', exact: true })
+  const date = journal.getByLabel('День чтения по Москве', { exact: true })
+  const book = journal.getByLabel('Книга', { exact: true })
+  const pages = journal.getByLabel('Прочитано страниц', { exact: true })
+  await form.getByLabel('Название', { exact: true }).fill(title)
+  await form.getByLabel('Автор', { exact: true }).fill(author)
+  await form.getByRole('button', { name: 'Добавить книгу', exact: true }).click()
+  await expect(catalogue.getByText(title, { exact: true })).toBeVisible()
+  await date.fill(day)
+  await book.selectOption({ label })
+  await pages.fill('17')
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      writes.push(`${request.method()} ${pathname}`)
+    }
+  })
+  const openHabits = page.getByRole('link', { name: 'Привычки', exact: true })
+  const habitDay = page.getByLabel('День по Москве:', { exact: true })
+  const reading = page.getByRole('region', { name: 'Чтение', exact: true })
+  const returnToBooks = reading.getByRole('link', { name: 'Открыть книги', exact: true })
+  for (const target of [day, otherDay]) {
+    await openHabits.click()
+    await expect(habitDay).toHaveValue(day)
+    if (target !== day) await habitDay.fill(target)
+    await expect(habitDay).toHaveValue(target)
+    await expect(reading.getByRole('status')).toHaveText('Нет записи')
+    await returnToBooks.click()
+    await expect(date).toHaveValue(target)
+    await expect(book.locator('option:checked')).toHaveText(label)
+    await expect(pages).toHaveValue('17')
+    await expect(journal.getByText('За этот день записей чтения нет.', { exact: true })).toBeVisible()
+  }
+  expect(writes).toEqual([])
+})
