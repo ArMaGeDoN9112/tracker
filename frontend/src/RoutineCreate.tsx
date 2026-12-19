@@ -474,6 +474,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
             const active = editing?.id === row.id && editing.mode === mode
             return <RoutineItemsEditor key={mode} mode={mode} row={row} byId={byId} catalogUnavailable={exercises === null} csrfToken={csrfToken}
               active={active} unavailable={open || (editing !== null && !active)}
+              waitingForPlan={mode === 'append' && editing?.mode === 'plan'}
               onStart={() => { setEditSaved(null); setSaved(false); setEditing({id: row.id, mode}) }}
               onClose={refresh => {
                 setEditing(null)
@@ -720,13 +721,14 @@ function RoutineNameDraft({id, row, csrfToken, onRefresh, onClose, onSaved}: {
   </form>
 }
 
-function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavailable, csrfToken, onStart, onClose, onSaved}: {
+function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavailable, waitingForPlan, csrfToken, onStart, onClose, onSaved}: {
   mode: ItemsEditMode
   row: SavedRoutine
   byId: ReadonlyMap<string, Exercise>
   catalogUnavailable: boolean
   active: boolean
   unavailable: boolean
+  waitingForPlan: boolean
   csrfToken: () => Promise<string>
   onStart: () => void
   onClose: (refresh: boolean) => void
@@ -740,10 +742,13 @@ function RoutineItemsEditor({mode, row, byId, catalogUnavailable, active, unavai
       restoreFocus.current = false
     }
   }, [active])
+  const planHintId = waitingForPlan ? `routine-append-plan-hint-${row.id}` : undefined
   return <>
     <button ref={trigger} type="button" className="secondary" disabled={unavailable}
       aria-expanded={active} aria-controls={active ? `routine-${mode}-${row.id}` : undefined}
+      aria-describedby={planHintId}
       aria-disabled={active || undefined} onClick={() => { if (!active) onStart() }}>{itemEdits[mode].trigger}</button>
+    {planHintId && <p id={planHintId} className="muted">Чтобы добавить упражнение, сначала завершите правку плана.</p>}
     {active && <RoutineItemsDraft mode={mode} row={row} byId={byId} catalogUnavailable={catalogUnavailable} csrfToken={csrfToken}
       onClose={refresh => { restoreFocus.current = !refresh; onClose(refresh) }}
       onSaved={(items, revision, replayed) => { restoreFocus.current = !replayed; onSaved(items, revision, replayed) }} />}
