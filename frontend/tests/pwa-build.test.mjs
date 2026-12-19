@@ -13,7 +13,7 @@ function tags(html, name) {
       .map(([, key, double, single]) => [key.toLowerCase(), double ?? single])))
 }
 
-test('the production build serves the install metadata and matching PNG icons', async () => {
+test('the production build serves the install metadata and matching PNG icons', async t => {
   const local = await preview({
     root,
     configFile: false,
@@ -49,7 +49,11 @@ test('the production build serves the install metadata and matching PNG icons', 
     const appleTitle = meta.find(item => item.name === 'apple-mobile-web-app-title')?.content
     assert.ok(appleTitle?.trim(), 'Missing iOS home screen title')
 
-    const manifest = await (await get(link('manifest').href, /^application\/(?:manifest\+json|json)\b/)).json()
+    const manifestType = /^application\/(?:manifest\+json|json)\b/
+    const manifestURL = new URL(link('manifest').href, origin)
+    const manifest = await (await get(manifestURL.href, manifestType)).json()
+    assert.equal(manifest.id, '/')
+    assert.equal(manifest.name, 'Личный дневник')
     assert.equal(manifest.display, 'standalone')
     assert.equal(manifest.start_url, '/')
     assert.equal(manifest.scope, '/')
@@ -77,6 +81,32 @@ test('the production build serves the install metadata and matching PNG icons', 
       assert.equal(png.readUInt32BE(8), 13, icon.src)
       assert.equal(png.toString('ascii', 12, 16), 'IHDR', icon.src)
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], icon.sizes.split('x').map(Number), icon.src)
+    }
+
+    for (const section of ['habits', 'books']) {
+      const path = '/?section=' + section + '&day=1980-03-01'
+      await t.test('retains the same install metadata at ' + path, async () => {
+        const documentURL = new URL(path, origin)
+        const sectionHtml = await readHtml(path)
+        const sectionLinks = tags(sectionHtml, 'link')
+        for (const rel of ['manifest', 'icon', 'apple-touch-icon']) {
+          const selected = sectionLinks.filter(item => item.rel === rel)
+          assert.equal(selected.length, 1, 'Expected one ' + rel + ' link')
+          assert.equal(new URL(selected[0].href, documentURL).href, new URL(link(rel).href, origin).href)
+          if (rel !== 'manifest') {
+            await (await get(new URL(selected[0].href, documentURL).href, /^image\/png\b/)).arrayBuffer()
+          }
+        }
+        const sectionMeta = tags(sectionHtml, 'meta')
+        assert.equal(sectionMeta.find(item => item.name === 'apple-mobile-web-app-capable')?.content, 'yes')
+        assert.equal(sectionMeta.find(item => item.name === 'apple-mobile-web-app-title')?.content, appleTitle)
+        const resolvedManifestURL = new URL(sectionLinks.find(item => item.rel === 'manifest').href, documentURL)
+        const sectionManifest = await (await get(resolvedManifestURL.href, manifestType)).json()
+        assert.deepEqual(sectionManifest, manifest)
+        for (const { src } of sectionManifest.icons) {
+          await (await get(new URL(src, resolvedManifestURL).href, /^image\/png\b/)).arrayBuffer()
+        }
+      })
     }
   } finally {
     await new Promise((resolve, reject) => {
