@@ -16,7 +16,8 @@ test('clearing one duration preserves both completion marks and counts only the 
     expect(response.ok(), path).toBe(true)
     return (await response.json()).result_id as string
   }
-  const day = info.project.name === 'phone' ? '1991-04-04' : '1991-02-04'
+  // Keep both fixture periods outside other routine summaries in the shared test database.
+  const day = info.project.name === 'phone' ? '1953-06-15' : '1952-06-15'
   const tag = randomUUID().slice(0, 8)
   const exercise_id = await create('/api/activity/exercises', { name: 'Разминка ' + tag, kind: 'time' })
   const seed = async (name: string, minutes: number) => {
