@@ -7,6 +7,7 @@ type Status = 'done' | 'not_done' | 'no_record'
 type HabitSummaryDay = { day: string; status: Status }
 type HabitSummaryItem = {
   habit_id: string; name: string; kind: 'check' | 'quantity'; done: number; not_done: number; no_record: number; days: HabitSummaryDay[]
+  paused_days?: string[]
   unit?: string | null
   quantity_totals?: { unit: string; amount: string }[]
 }
@@ -173,6 +174,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
               {current.data.habits.map(item => {
                 const unit = item.kind === 'quantity' ? item.unit : null
                 const stateByDay = grid ? new Map(item.days.map(date => [date.day, date.status])) : null
+                const pausedDays = grid ? new Set(item.paused_days) : null
                 return <li key={item.habit_id} hidden={!matches(item)}>
                   <div className="habit-summary-title">
                     <strong>{item.name}</strong>
@@ -202,6 +204,8 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                       <ul className="habit-summary-week" aria-label={`${monthly ? 'Календарь' : 'Неделя'}: ${item.name}`}>
                         {dates.map((date, index) => {
                           const status = stateByDay.get(date)
+                          const excludedLabel = pausedDays?.has(date)
+                            ? 'пауза, день не учитывается' : labels.excluded.text.toLowerCase()
                           const fullDate = displayDate(date)
                           const shortDate = <time dateTime={date}>{fullDate.slice(0, 5)}</time>
                           return <li key={date} data-state={status ?? 'excluded'}
@@ -210,7 +214,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                               aria-label={`Открыть день привычки ${fullDate}: ${labels[status].text}`}
                               onClick={() => navigateDay(date)}>
                               {shortDate}<span aria-hidden="true">{labels[status].mark}</span>
-                            </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: ${labels.excluded.text.toLowerCase()}`}
+                            </button> : <span className="habit-summary-excluded" aria-label={`${fullDate}: ${excludedLabel}`}
                               role="img">{shortDate}<span aria-hidden="true">{labels.excluded.mark}</span></span>}
                           </li>
                         })}

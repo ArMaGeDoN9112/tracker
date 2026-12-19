@@ -26,6 +26,7 @@ test('shares one text legend between week and month without writing habit marks'
     return route.fulfill({ json: { start, end, habits: [name, 'Вторая привычка'].map((title, index) => ({
       habit_id: `test-calendar-legend-${index}`, kind: 'check', name: title,
       done: 1, not_done: 1, no_record: 1, days: states,
+      ...(index === 0 ? { paused_days: [end] } : {}),
     })) } })
   })
 
@@ -63,8 +64,15 @@ test('shares one text legend between week and month without writing habit marks'
       const label = `Открыть день привычки ${state.day.split('-').reverse().join('.')}: ${entries[i][1]}`
       await expect(grid.getByRole('button', { name: label, exact: true }).getByText(entries[i][0], { exact: true })).toBeVisible()
     }
-    const excluded = grid.getByRole('img', { name: '04.04.1989: день не учитывается', exact: true })
-    await expect(excluded.getByText('—', { exact: true })).toBeVisible()
+    const paused = grid.getByRole('img', { name: '04.04.1989: пауза, день не учитывается', exact: true })
+    await expect(paused.getByText('—', { exact: true })).toBeVisible()
+    await expect(grid.getByRole('img', { name: '31.03.1989: день не учитывается', exact: true })).toBeVisible()
+    await expect(row.getByText('Учтено дней: 3', { exact: true })).toBeVisible()
+    await expect(row.getByText('Нет записи: 1', { exact: true })).toBeVisible()
+    const legacyRow = rows.getByRole('listitem').filter({ hasText: 'Вторая привычка' })
+    if (!await legacyRow.locator('details[open]').count()) await legacyRow.locator('summary').press('Enter')
+    const legacyGrid = legacyRow.getByRole('list', { name: `${gridMode}: Вторая привычка` })
+    await expect(legacyGrid.getByRole('img', { name: '04.04.1989: день не учитывается', exact: true })).toBeVisible()
     await expect(grid.getByRole('button')).toHaveCount(3)
     await expect(legend).toHaveCount(1)
     await expect(day).toHaveValue(end)

@@ -81,6 +81,8 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
             assert included[recent]["days"] == [{"day": later, "status": "no_record"}]
             assert [x["day"] for x in included[check]["days"]] == [today, later]
             assert [x["day"] for x in included[quantity]["days"]] == [today]
+            assert included[check]["paused_days"] == [tomorrow]
+            assert included[quantity]["paused_days"] == included[recent]["paused_days"] == []
             for row in included.values():
                 assert len(row["days"]) == row["done"] + row["not_done"] + row["no_record"]
         assert client.get(f"{BASE}/summary", params={"days": 1, "end": tomorrow}).json()["habits"] == []
@@ -177,6 +179,7 @@ def test_summary_keeps_one_habit_and_its_marks_across_archive_and_resume(diary, 
             [row] = response.json()["habits"]
             assert (row["habit_id"], row["name"]) == (habit_id, name)
             assert row["days"] == expected
+            assert row["paused_days"] == []
             assert (row["done"], row["not_done"], row["no_record"]) == (1, 1, 1)
 
         history = client.get(f"{BASE}/marks", params={"day": "2026-12-31"})

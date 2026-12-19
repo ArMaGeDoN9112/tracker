@@ -441,6 +441,7 @@ class HabitSummaryItem(BaseModel):
     kind: HabitKind
     unit: HabitUnit | None
     days: list[HabitSummaryDay]
+    paused_days: list[date]
     done: int
     not_done: int
     no_record: int
@@ -482,11 +483,15 @@ class GetHabitSummary:
             if start > last:
                 continue
             states: list[HabitSummaryDay] = []
+            paused_days: list[date] = []
             totals: dict[str, int] = {}
             history = transitions.get(habit.id, [])
             for offset in range((last - start).days + 1):
                 day = start + timedelta(days=offset)
-                if lifecycle_at(history, day) != HabitLifecycleStatus.ACTIVE:
+                lifecycle = lifecycle_at(history, day)
+                if lifecycle == HabitLifecycleStatus.PAUSED:
+                    paused_days.append(day)
+                if lifecycle != HabitLifecycleStatus.ACTIVE:
                     continue
                 key = (habit.id, day)
                 if habit.kind == HabitKind.CHECK:
@@ -501,6 +506,7 @@ class GetHabitSummary:
                 continue
             result.append(HabitSummaryItem(
                 habit_id=habit.id, name=habit.name, kind=habit.kind, unit=habit.unit, days=states,
+                paused_days=paused_days,
                 done=sum(row.status == HabitDayState.DONE for row in states),
                 not_done=sum(row.status == HabitDayState.NOT_DONE for row in states),
                 no_record=sum(row.status == HabitDayState.NO_RECORD for row in states),
