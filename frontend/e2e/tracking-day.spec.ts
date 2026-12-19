@@ -57,6 +57,10 @@ test('keeps date navigation keyboard-accessible at 320px with double-sized text'
   expect(await habitToday.evaluate(fontSize)).toBeCloseTo(originalSize * 2)
   const today = await habitDay.inputValue()
   expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  const previousMoscowDay = new Date(`${today}T00:00:00Z`)
+  previousMoscowDay.setUTCDate(previousMoscowDay.getUTCDate() - 1)
+  const yesterdayValue = previousMoscowDay.toISOString().slice(0, 10)
+  const hintText = 'Будущие даты по Москве недоступны.'
   const writes: string[] = []
   page.on('request', request => {
     const { pathname } = new URL(request.url())
@@ -86,7 +90,35 @@ test('keeps date navigation keyboard-accessible at 320px with double-sized text'
     await todayButton.press('Enter')
     await expect(date).toHaveValue(today)
     await expect(next).toBeDisabled()
-    await expect(date).toHaveAccessibleDescription('Будущие даты по Москве недоступны.')
+    const hint = group.getByText(hintText, { exact: true })
+    await expect(date).toHaveAccessibleDescription(hintText)
+    await expect(hint).toBeVisible()
+    await hint.scrollIntoViewIfNeeded()
+    expect(await hint.evaluate(element => {
+      const group = element.closest('[role="group"]')!
+      const box = group.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const lines = [...range.getClientRects()].filter(line => line.width > 0)
+      return lines.length > 1 && lines.every(line =>
+        line.left >= Math.max(0, box.left) - 1 && line.right <= Math.min(innerWidth, box.right) + 1
+        && line.top >= box.top - 1 && line.bottom <= box.bottom + 1
+      )
+    })).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    await todayButton.focus()
+    await page.keyboard.press('Tab')
+    await expect(yesterday).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(date).toHaveValue(yesterdayValue)
+    await expect(next).toBeEnabled()
+    await expect(hint).toHaveCount(0)
+    await expect(date).not.toHaveAccessibleDescription(hintText)
+    await next.press('Enter')
+    await expect(date).toHaveValue(today)
+    await expect(next).toBeDisabled()
+    await expect(hint).toBeVisible()
     await date.fill('1974-04-15')
     await expect(date).toHaveValue('1974-04-15')
     await todayButton.focus()
