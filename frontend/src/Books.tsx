@@ -398,6 +398,7 @@ export function Books({ active, csrfToken, trackingDate }: {
           : visibleBooks.length > 0 && <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
+              const readingDays = byBook && (reading ? reading.reading_days : 0)
               const lastDay = reading?.last_read_day
               const lastDate = lastDay?.split('-').reverse().join('.')
               return <li key={book.id}>
@@ -411,6 +412,9 @@ export function Books({ active, csrfToken, trackingDate }: {
                 <span className="muted">Нет записей чтения</span>
                 {book.status === 'finished' && <span className="muted">Можно отметить книгу прочитанной без записей в журнале.</span>}
               </>)}
+              {typeof readingDays === 'number' && <span className="muted">
+                Дней с чтением: {readingDays.toLocaleString('ru-RU')}
+              </span>}
               {byBook && (book.total_pages !== null ? <span className="muted">
                 По объёму книги: {volumeProgress(reading?.pages ?? 0, book.total_pages)}
               </span> : reading && <>

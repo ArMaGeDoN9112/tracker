@@ -867,7 +867,7 @@ test('an older API without the stats endpoint still saves reading and shows book
   expect(readingWrites).toBe(1)
 })
 
-test('shows per-book reading totals, keeps input available during a stats outage, and updates after deletion', async ({ page }) => {
+test('shows per-book reading totals, keeps input available during a stats outage, and updates after deletion', async ({ page }, info) => {
   const statsUrl = '**/api/reading/book-stats'
   await page.route(statsUrl, route => route.fulfill({ status: 503, json: {} }))
   await openBooks(page)
@@ -877,10 +877,13 @@ test('shows per-book reading totals, keeps input available during a stats outage
   const card = catalog.getByRole('listitem').filter({ hasText: book.split(' · ')[0] })
   const unreadCard = catalog.getByRole('listitem').filter({ hasText: unread.split(' · ')[0] })
   const day = page.getByLabel('День чтения по Москве', { exact: true })
-  const latest = '2000-02-20'
-  const older = '2000-02-19'
+  const year = info.project.name === 'phone' ? '1946' : '1947'
+  const latest = `${year}-10-15`
+  const older = `${year}-10-14`
+  const count = (n: number) => card.getByText(`Дней с чтением: ${n}`, { exact: true })
   await expect(catalog.getByText('Не удалось загрузить статистику книг.')).toBeVisible()
   await expect(card.getByText('Нет записей чтения', { exact: true })).toHaveCount(0)
+  await expect(card.getByText(/^Дней с чтением:/)).toHaveCount(0)
   await day.fill(latest)
   await bookPicker(page).selectOption({ label: book })
   await pages(page).fill('18')
@@ -892,10 +895,17 @@ test('shows per-book reading totals, keeps input available during a stats outage
   await expect(card.getByText('Записано: 18 стр.', { exact: false })).toBeVisible()
   await expect(card.locator('time')).toHaveAttribute('datetime', latest)
   await expect(unreadCard.getByText('Нет записей чтения', { exact: true })).toBeVisible()
+  await expect(unreadCard.getByText('Дней с чтением: 0', { exact: true })).toBeVisible()
+  await expect(count(1)).toBeVisible()
   await day.fill(older)
   await pages(page).fill('7')
   await save(page).click()
   await expect(card.getByText('Записано: 25 стр.', { exact: false })).toBeVisible()
+  await expect(count(2)).toBeVisible()
+  await pages(page).fill('3')
+  await save(page).click()
+  await expect(card.getByText('Записано: 28 стр.', { exact: false })).toBeVisible()
+  await expect(count(2)).toBeVisible()
   await expect(card.locator('time')).toHaveAttribute('datetime', latest)
 
   await day.fill(latest)
@@ -903,7 +913,9 @@ test('shows per-book reading totals, keeps input available during a stats outage
   await page.locator('.reading-totals summary').click()
   await page.getByRole('button', { name: `Удалить запись чтения: ${book} (18 стр.)`, exact: true }).click()
   await page.getByRole('button', { name: 'Да, удалить запись чтения', exact: true }).click()
-  await expect(card.getByText('Записано: 7 стр.', { exact: false })).toBeVisible()
+  await expect(card.getByText('Записано: 10 стр.', { exact: false })).toBeVisible()
+  await expect(count(1)).toBeVisible()
+  await expect(day).toHaveValue(latest)
   await expect(card.locator('time')).toHaveAttribute('datetime', older)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

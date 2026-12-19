@@ -42,6 +42,7 @@ class SqliteReading:
         query = select(
             reading_entry.c.book_id, func.sum(reading_entry.c.pages).label("pages"),
             func.max(reading_entry.c.day).label("last_read_day"),
+            func.count(reading_entry.c.day.distinct()).label("reading_days"),
         ).where(reading_entry.c.deleted_at.is_(None)).group_by(
             reading_entry.c.book_id,
         ).order_by(reading_entry.c.book_id)
