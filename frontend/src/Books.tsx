@@ -341,7 +341,12 @@ export function Books({ active, csrfToken, trackingDate }: {
         {books && books.length > 0 && <div>
           <label htmlFor="book-search">Поиск по названию или автору</label>
           <input id="book-search" ref={searchField} type="search" autoComplete="off" value={search}
-            disabled={editDraft !== null} onChange={event => setSearch(event.currentTarget.value)} />
+            disabled={editDraft !== null} onChange={event => setSearch(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || !search) return
+              event.preventDefault()
+              setSearch('')
+            }} />
           {search && <button type="button" disabled={editDraft !== null} onClick={() => {
             setSearch('')
             searchField.current?.focus()
