@@ -182,7 +182,8 @@ test('filters the catalog by all four statuses without filtering the reading pic
     await add.click()
     await expect(catalog(page).getByText(name, { exact: true })).toBeVisible()
   }
-  await expect(filter.locator('option')).toHaveCount(filters.length)
+  expect(await filter.locator('option').evaluateAll(nodes => nodes.map(node => (node as HTMLOptionElement).value)))
+    .toEqual([...filters, 'unfinished'])
   const reading = catalog(page).getByRole('listitem').filter({ hasText: titles.reading })
   const paused = catalog(page).getByRole('listitem').filter({ hasText: titles.paused })
   await expect(filter).toHaveValue('all')

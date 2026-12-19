@@ -6,7 +6,7 @@ import type { TrackingDate } from './trackingDate'
 import { useBookReadingStats } from './useBookReadingStats'
 import { bookSearchKey, bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
 
-type BookStatusFilter = BookStatus | 'all'
+type BookStatusFilter = BookStatus | 'all' | 'unfinished'
 type BookSort = 'catalog' | 'recent' | 'title'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
 type Book = BookDetails & { id: string; created_at: string; revision: number }
@@ -76,7 +76,8 @@ export function Books({ active, csrfToken, trackingDate }: {
   const books = catalog.state === 'ready' ? catalog.books : null
   const query = bookSearchKey(search)
   const matchesSearch = (book: Book) => !query || bookSearchKey(book.title).includes(query) || bookSearchKey(book.author).includes(query)
-  const matchesStatus = (book: Book) => statusFilter === 'all' || book.status === statusFilter
+  const matchesStatus = (book: Book) => statusFilter === 'all'
+    || (statusFilter === 'unfinished' ? book.status !== 'finished' : book.status === statusFilter)
   const matchingBooks = books?.filter(book => book.id === editDraft?.bookId || (matchesSearch(book) && matchesStatus(book)))
   let emptyFilterMessage = 'Книги не найдены.'
   if (books?.length && matchingBooks?.length === 0) {
@@ -84,7 +85,8 @@ export function Books({ active, csrfToken, trackingDate }: {
     const statusHasMatches = books.some(matchesStatus)
     if (!searchHasMatches && !statusHasMatches) emptyFilterMessage = 'По запросу ничего не найдено, и книг с выбранным статусом нет.'
     else if (!searchHasMatches) emptyFilterMessage = 'По этому запросу книг не найдено.'
-    else if (!statusHasMatches) emptyFilterMessage = 'Нет книг с таким статусом.'
+    else if (!statusHasMatches) emptyFilterMessage = statusFilter === 'unfinished'
+      ? 'Все книги отмечены прочитанными.' : 'Нет книг с таким статусом.'
     else emptyFilterMessage = 'По запросу есть книги, но не с выбранным статусом.'
   }
   const stats = useBookReadingStats(active && Boolean(books?.length))
@@ -356,6 +358,7 @@ export function Books({ active, csrfToken, trackingDate }: {
             onChange={event => setStatusFilter(event.currentTarget.value as BookStatusFilter)}>
             <option value="all">Все книги</option>
             {(Object.keys(statuses) as BookStatus[]).map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+            <option value="unfinished">Не прочитаны</option>
           </select>
           {statusFilter !== 'all' && <button type="button" disabled={editDraft !== null} onClick={() => {
             setStatusFilter('all')
@@ -380,7 +383,7 @@ export function Books({ active, csrfToken, trackingDate }: {
         </div>}
         <div role="status" className="muted">
           {books && books.length > 0 && visibleBooks && (Boolean(query) || statusFilter !== 'all') && <>
-            {statusFilter !== 'all' && <p>Статус фильтра: {statuses[statusFilter]}</p>}
+            {statusFilter !== 'all' && <p>Статус фильтра: {statusFilter === 'unfinished' ? 'Не прочитаны' : statuses[statusFilter]}</p>}
             <p>Показано книг: {visibleBooks.length.toLocaleString('ru-RU')} из {books.length.toLocaleString('ru-RU')}.</p>
             {visibleBooks.length === 0 && <p>{emptyFilterMessage}</p>}
           </>}
