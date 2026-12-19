@@ -37,6 +37,8 @@ test('confirms the author of the selected same-name book without changing its dr
   const pages=journal.getByLabel('Прочитано страниц',{exact:true})
   const search=journal.getByLabel('Поиск книги для записи по названию или автору',{exact:true})
   const hint=journal.locator('#reading-selected-author')
+  const dateHint='Выбор книги не меняет дату журнала.'
+  await expect(journal.getByText(dateHint, {exact:true})).toBeVisible()
   await pages.fill('12')
   const writes:unknown[]=[]
   await page.route('**/api/reading',async route=>{
@@ -47,7 +49,7 @@ test('confirms the author of the selected same-name book without changing its dr
     [second,`Автор выбранной книги: ${south}`],[legacy,'Автор выбранной книги не указан.']] as const) {
     await picker.selectOption(id)
     await expect(picker).toHaveValue(id)
-    await expect(picker).toHaveAccessibleDescription(label)
+    await expect(picker).toHaveAccessibleDescription(`${label} ${dateHint}`)
     await expect(hint).toHaveText(label)
     await expect(hint).toBeVisible()
     expect(await hint.evaluate(node=>node.scrollWidth<=node.clientWidth &&
@@ -57,6 +59,8 @@ test('confirms the author of the selected same-name book without changing its dr
   }
   await picker.selectOption(unique)
   await expect(hint).toHaveCount(0)
+  await expect(picker).toHaveAccessibleDescription(dateHint)
+  await expect(date).toHaveValue(day)
   await picker.selectOption(second)
   await search.fill('Север')
   await expect(picker).toHaveValue(second)

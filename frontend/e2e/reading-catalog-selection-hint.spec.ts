@@ -30,6 +30,7 @@ test('explains catalogue filter scope without changing the journal options or dr
   await date.fill(day)
   const [bookId] = await picker.selectOption({ label: first })
   await pages.fill('18')
+  const dateHint = 'Выбор книги не меняет дату журнала.'
   const scopeText = 'Фильтр по статусу действует только в каталоге. Здесь можно выбрать книгу с любым статусом.'
   const scopeHint = journal.getByText(scopeText, { exact: true })
   const hint = journal.getByText('Фильтры каталога скрывают выбранную книгу. В журнале она по-прежнему выбрана.', { exact: true })
@@ -61,7 +62,7 @@ test('explains catalogue filter scope without changing the journal options or dr
   await expect(card(second)).toHaveCount(0)
   await expect(hint).toHaveCount(0)
   await expect(scopeHint).toBeVisible()
-  await expect(picker).toHaveAccessibleDescription(`Автор выбранной книги: Альфа ${scopeText}`)
+  await expect(picker).toHaveAccessibleDescription(`Автор выбранной книги: Альфа ${scopeText} ${dateHint}`)
   await expect(picker).toHaveValue(bookId)
   expect(await picker.locator('option').allTextContents()).toEqual(options)
 
@@ -86,7 +87,7 @@ test('explains catalogue filter scope without changing the journal options or dr
   await expect(hint).toHaveCount(0)
   await expect(scopeHint).toHaveCount(0)
   await expect(picker).toHaveValue(bookId)
-  await expect(picker).toHaveAccessibleDescription('Автор выбранной книги: Альфа')
+  await expect(picker).toHaveAccessibleDescription(`Автор выбранной книги: Альфа ${dateHint}`)
   await expect(pages).toHaveValue('18')
   await expect(date).toHaveValue(day)
   expect(await picker.locator('option').allTextContents()).toEqual(options)

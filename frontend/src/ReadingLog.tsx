@@ -365,6 +365,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
             showSelectedAuthor && 'reading-selected-author',
             hiddenInCatalog && 'reading-hidden-in-catalog',
             catalogStatusFiltered && 'reading-catalog-status-scope',
+            'reading-book-day-hint',
           ].filter(Boolean).join(' ') || undefined}
           onChange={event => setBookId(event.target.value)}>
           <option value="">Выберите книгу</option>
@@ -385,6 +386,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
         {catalogStatusFiltered && <p id="reading-catalog-status-scope" className="muted hint">
           Фильтр по статусу действует только в каталоге. Здесь можно выбрать книгу с любым статусом.
         </p>}
+        <p id="reading-book-day-hint" className="muted hint">Выбор книги не меняет дату журнала.</p>
         {suggestion && <button type="button" onClick={() => {
           if (busy.current) return
           setBookId(suggestion.id)
