@@ -1,11 +1,12 @@
 import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { privateFetch } from './access'
 import { bookSearchKey, type BookDetails } from './bookDetails'
+import { localMinute } from './time'
 import { TrackingDayControls } from './TrackingDayControls'
 import { earliestTrackingDay, type TrackingDate } from './trackingDate'
 
 type BookChoice = Pick<BookDetails, 'title' | 'author' | 'total_pages'> & { id: string }
-type ReadingEntry = { id: string; book_id: string; pages: number; revision: number }
+type ReadingEntry = { id: string; book_id: string; pages: number; revision: number; created_at?: string }
 type ReadingDay = { day: string; entries: ReadingEntry[]; totals: { book_id: string; pages: number }[]; total_pages: number }
 type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; data: ReadingDay }
 type ReadingWrite = { operation_id: string; book_id: string; pages: number; day: string }
@@ -24,6 +25,13 @@ const pagesValue = (text: string) => {
 const pagesError = 'Введите положительное целое число страниц (не больше 2 147 483 647).'
 
 const format = (pages: number) => pages.toLocaleString('ru-RU')
+
+function savedMinute(value: unknown) {
+  if (typeof value !== 'string') return null
+  const date = new Date(value)
+  // The API emits canonical UTC timestamps; never interpret a zone-less value as device time.
+  return Number.isFinite(date.getTime()) && date.toISOString() === value ? localMinute(value).slice(-5) : null
+}
 
 export type ReadingDayJump = 'opened' | 'locked' | 'unavailable'
 
@@ -462,56 +470,64 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
           }}>Сбросить фильтр записей</button>}
         </div>
         {visibleEntries.length === 0 && <p role="status">За этот день нет записей по выбранной книге.</p>}
-        <ul aria-label="Записи чтения">{visibleEntries.map(entry =>
-          <li key={entry.id}>
-            {deletion?.id !== entry.id && <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>}
-            {edit?.entry.id === entry.id
-              ? <form className="habit-quantity-entry" onSubmit={saveEdit}>
-                <p id="reading-edit-day" className="muted reading-submit-day">
-                  День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.
-                </p>
-                <label htmlFor="reading-edit-pages">Исправленное число страниц</label>
-                <input id="reading-edit-pages" aria-describedby="reading-edit-day"
-                  required inputMode="numeric" maxLength={10} value={edit.pages}
-                  disabled={locked} onChange={event => setEdit({ ...edit, pages: event.target.value })} />
-                <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
-                <button type="button" disabled={locked} onClick={() => {
-                  cancelledEdit.current = entry.id
-                  setEdit(null)
-                  setError('')
-                }}>Отмена</button>
-              </form>
-              : deletion?.id === entry.id
-                ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения"
-                  aria-describedby="reading-delete-target">
-                  <p id="reading-delete-target" className="reading-delete-target">
-                    День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.{' '}
-                    {label(deletion.book_id)}: {format(deletion.pages)} стр.
+        <ul aria-label="Записи чтения">{visibleEntries.map(entry => {
+          const minute = savedMinute(entry.created_at)
+          const timeId = minute ? `reading-saved-${entry.id}` : undefined
+          const savedAt = minute && <small id={timeId}>Сохранено в <time dateTime={entry.created_at}>{minute}</time> МСК</small>
+          return (
+            <li key={entry.id}>
+              {deletion?.id !== entry.id && <>
+                <span>{label(entry.book_id)}: {format(entry.pages)} стр.</span>
+                {savedAt && <> · {savedAt}</>}
+              </>}
+              {edit?.entry.id === entry.id
+                ? <form className="habit-quantity-entry" onSubmit={saveEdit}>
+                  <p id="reading-edit-day" className="muted reading-submit-day">
+                    День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.
                   </p>
-                  <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'cancel')}
-                    onClick={() => {
-                      deletionFocus.current = { entryId: entry.id, control: 'trigger' }
-                      setDeletion(null)
-                    }}>Отмена</button>
-                  <button type="button" disabled={locked} onClick={() => void send({
-                    kind: 'delete', entryId: deletion.id, day: day.data.day,
-                    body: { operation_id: crypto.randomUUID(), expected_revision: deletion.revision },
-                  })}>Да, удалить запись чтения</button>
-                </div>
-                : <div className="habit-mark-actions">
-                  <button type="button" disabled={locked} ref={button => focusCancelledEdit(button, entry.id)}
-                    aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
-                    onClick={() => {
-                      setDeletion(null); setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('')
-                    }}>Исправить</button>
-                  <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'trigger')}
-                    aria-label={`Удалить запись чтения: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
-                    onClick={() => {
-                      deletionFocus.current = { entryId: entry.id, control: 'cancel' }
-                      setEdit(null); setDeletion(entry); setError(''); setMessage('')
-                    }}>Удалить</button>
-                </div>}
-          </li>)}</ul>
+                  <label htmlFor="reading-edit-pages">Исправленное число страниц</label>
+                  <input id="reading-edit-pages" aria-describedby="reading-edit-day"
+                    required inputMode="numeric" maxLength={10} value={edit.pages}
+                    disabled={locked} onChange={event => setEdit({ ...edit, pages: event.target.value })} />
+                  <button type="submit" disabled={locked}>Сохранить исправление страниц</button>
+                  <button type="button" disabled={locked} onClick={() => {
+                    cancelledEdit.current = entry.id
+                    setEdit(null)
+                    setError('')
+                  }}>Отмена</button>
+                </form>
+                : deletion?.id === entry.id
+                  ? <div className="habit-mark-actions" role="group" aria-label="Подтверждение удаления записи чтения"
+                    aria-describedby="reading-delete-target">
+                    <p id="reading-delete-target" className="reading-delete-target">
+                      День записи по Москве: <time dateTime={day.data.day}>{day.data.day.split('-').reverse().join('.')}</time>.{' '}
+                      {label(deletion.book_id)}: {format(deletion.pages)} стр.{savedAt && <> · {savedAt}</>}
+                    </p>
+                    <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'cancel')}
+                      onClick={() => {
+                        deletionFocus.current = { entryId: entry.id, control: 'trigger' }
+                        setDeletion(null)
+                      }}>Отмена</button>
+                    <button type="button" disabled={locked} onClick={() => void send({
+                      kind: 'delete', entryId: deletion.id, day: day.data.day,
+                      body: { operation_id: crypto.randomUUID(), expected_revision: deletion.revision },
+                    })}>Да, удалить запись чтения</button>
+                  </div>
+                  : <div className="habit-mark-actions">
+                    <button type="button" disabled={locked} ref={button => focusCancelledEdit(button, entry.id)}
+                      aria-describedby={timeId} aria-label={`Исправить страницы: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
+                      onClick={() => {
+                        setDeletion(null); setEdit({ entry, pages: String(entry.pages) }); setError(''); setMessage('')
+                      }}>Исправить</button>
+                    <button type="button" disabled={locked} ref={button => focusDeletionControl(button, entry.id, 'trigger')}
+                      aria-describedby={timeId} aria-label={`Удалить запись чтения: ${label(entry.book_id)} (${format(entry.pages)} стр.)`}
+                      onClick={() => {
+                        deletionFocus.current = { entryId: entry.id, control: 'cancel' }
+                        setEdit(null); setDeletion(entry); setError(''); setMessage('')
+                      }}>Удалить</button>
+                  </div>}
+            </li>)
+        })}</ul>
       </details>}
     </div>}
   </section>
