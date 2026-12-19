@@ -1352,6 +1352,12 @@ test('keeps each quantity unit visible in its add and correction labels on a nar
   await add(second,'км','3,5','3,50')
   await add(first,longUnit,'0,75','2,00')
   await first.getByText('Записи за день (2)',{exact:true}).press('Enter')
+  const records = (card: typeof first) => card.getByRole('list', {
+    name: 'Количественные записи за день', exact: true,
+  })
+  const recordValues = (card: typeof first) => records(card).locator('li > span')
+  await expect(records(first).getByText(`1,25 ${longUnit}`, {exact:true})).toBeVisible()
+  await expect(records(first).getByText(`0,75 ${longUnit}`, {exact:true})).toBeVisible()
   await first.getByRole('button',{name:`Исправить запись: 0,75 ${longUnit}`,exact:true}).press('Enter')
   const label=`Исправленное количество (${longUnit})`
   const visibleLabel=first.locator('label').filter({hasText:label})
@@ -1367,6 +1373,13 @@ test('keeps each quantity unit visible in its add and correction labels on a nar
   await page.reload()
   await expect(first.getByRole('status')).toHaveText(`За день: 2,35 ${longUnit}`)
   await expect(second.getByRole('status')).toHaveText('За день: 3,50 км')
+  await first.getByText('Записи за день (2)', {exact:true}).press('Enter')
+  await second.getByText('Записи за день (1)', {exact:true}).press('Enter')
+  await expect(records(first).getByText(`1,25 ${longUnit}`, {exact:true})).toBeVisible()
+  await expect(records(first).getByText(`1,10 ${longUnit}`, {exact:true})).toBeVisible()
+  await expect(records(first).getByText(`0,75 ${longUnit}`, {exact:true})).toHaveCount(0)
+  await expect(recordValues(second)).toHaveText(['3,50 км'])
+  await expect(records(second).getByRole('button', {name:'Удалить запись: 3,50 км', exact:true})).toBeVisible()
   for (const [name,unit] of tags) {
     await expect(card(name).getByText(`Количество · ${unit}`,{exact:true})).toBeVisible()
     await expect(card(name).getByLabel(`Количество (${unit})`,{exact:true})).toBeVisible()

@@ -29,6 +29,10 @@ function hasKnownHabits(list: HabitList) {
   return list.state === 'ready' ? list.habits.length > 0 : list.hasKnownHabits
 }
 
+function formatHabitQuantity({ amount, unit }: { amount: string; unit: string }) {
+  return `${amount.replace('.', ',')} ${unit}`
+}
+
 const titleCollator = new Intl.Collator('ru', { sensitivity: 'accent' })
 const empty: HabitDraft = { name: '', kind: 'check', unit: '', description: '' }
 
@@ -442,11 +446,11 @@ export function Habits({ csrfToken, openBooks, trackingDate, readingBookFilter, 
               {habit.kind === 'quantity' && quantityData && (createdDay > quantityData.day
                 ? <p className="muted">В этот день привычки ещё не было.</p> : <>
                 {(!inactive || totals.length > 0) && <p className="habit-mark-status" role="status">{totals.length
-                  ? `За день: ${totals.map(item => `${item.amount.replace('.', ',')} ${item.unit}`).join(' · ')}` : 'Нет записей'}</p>}
+                  ? `За день: ${totals.map(formatHabitQuantity).join(' · ')}` : 'Нет записей'}</p>}
                 {entries.length > 0 && <details className="habit-quantity-details">
                   <summary>Записи за день ({entries.length})</summary>
                   <ul className="habit-quantity-records" role="list" aria-label="Количественные записи за день">{entries.map(item => <li key={item.id}>
-                    <span>{item.amount.replace('.', ',')} {item.unit}</span>
+                    <span>{formatHabitQuantity(item)}</span>
                     {quantity.edit?.id === item.id
                       ? <form className="habit-quantity-entry" onSubmit={event => { event.preventDefault(); quantity.saveEdit() }}>
                         <label htmlFor={`edit-${item.id}`}>Исправленное количество ({item.unit})</label>
@@ -470,9 +474,9 @@ export function Habits({ csrfToken, openBooks, trackingDate, readingBookFilter, 
                               if (node) quantityEditButtons.current.set(item.id, node)
                               else quantityEditButtons.current.delete(item.id)
                             }}
-                            aria-label={`Исправить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Исправить</button>
+                            aria-label={`Исправить запись: ${formatHabitQuantity(item)}`}>Исправить</button>
                           <button type="button" disabled={quantitiesLocked} onClick={() => quantity.startDelete(item)}
-                            aria-label={`Удалить запись: ${item.amount.replace('.', ',')} ${item.unit}`}>Удалить</button>
+                            aria-label={`Удалить запись: ${formatHabitQuantity(item)}`}>Удалить</button>
                         </div>}
                   </li>)}</ul>
                 </details>}
