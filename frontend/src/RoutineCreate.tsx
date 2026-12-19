@@ -390,8 +390,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
               setItems(rows => rows.map(row => row.key === item.key ? {...row, count} : row))
             }} />
           </label>}
-          {invalid && <p id={planErrorId} className="error" role="alert">
-            Позиция {index + 1}: укажите целое число от 1 до 1 000 000 или оставьте поле пустым.
+          {invalid && label && <p id={planErrorId} className="error" role="alert">
+            Позиция {index + 1}: укажите целое число {label === 'сек' ? 'секунд' : 'повторений'} от 1 до {maxPlan.toLocaleString('ru-RU')} или оставьте поле пустым.
           </p>}
           {items.length > 1 && <div className="habit-mark-actions">
             <button type="button" className="secondary" disabled={locked || index === 0}

@@ -66,7 +66,9 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   await seconds.fill('0')
   await repetitions.fill('1.5')
   await save.click()
-  await expect(planError).toHaveText(/^Позиция 1: укажите целое число/)
+  const secondsError = 'Позиция 1: укажите целое число секунд от 1 до 1 000 000 или оставьте поле пустым.'
+  await expect(planError).toHaveText(secondsError)
+  await expect(seconds).toHaveAccessibleDescription(secondsError)
   await expect(seconds).toBeFocused()
   await expect(seconds).toHaveAttribute('aria-invalid','true')
   await expect(repetitions).not.toHaveAttribute('aria-invalid','true')
@@ -75,7 +77,11 @@ test('builds an ordered routine on a phone, retries the same save, and never mar
   await seconds.fill('40')
   await expect(repetitions).toHaveValue('1.5')
   await save.click()
-  await expect(planError).toHaveText(/^Позиция 2: укажите целое число/)
+  const repetitionsError = 'Позиция 2: укажите целое число повторений от 1 до 1 000 000 или оставьте поле пустым.'
+  await expect(planError).toHaveText(repetitionsError)
+  await expect(repetitions).toHaveAccessibleDescription(repetitionsError)
+  await expect(seconds).toHaveValue('40')
+  await expect(seconds).not.toHaveAttribute('aria-describedby', /routine-draft-plan-error/)
   await expect(repetitions).toBeFocused()
   await expect(repetitions).toHaveAttribute('aria-invalid','true')
   await expect(seconds).not.toHaveAttribute('aria-invalid','true')
