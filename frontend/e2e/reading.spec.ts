@@ -3,10 +3,14 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function openBooks(page: Page) {
   await page.goto('/?section=books')
+  await signIn(page)
+  await expect(page.getByRole('heading', { name: 'Записать чтение' })).toBeVisible()
+}
+
+async function signIn(page: Page) {
   await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
   await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Записать чтение' })).toBeVisible()
 }
 
 async function newBook(page: Page, title = `Книга ${randomUUID().slice(0, 8)}`) {
@@ -2170,4 +2174,75 @@ test('names the Moscow day and target of reading deletion across adjacent days',
   expect(writes).toHaveLength(1)
   expect(await readEntries(second)).toEqual([])
   expect(await readEntries(first)).toEqual(firstEntries)
+})
+
+test('resets the period book filter after signing out and back in without rewriting reading', async ({ page }, info) => {
+  const day = info.project.name === 'phone' ? '1943-09-15' : '1941-09-15'
+  await openBooks(page)
+  const first = await newBook(page)
+  const second = await newBook(page)
+  await page.getByLabel('День чтения по Москве', { exact: true }).fill(day)
+  for (const [label, amount] of [[first, 13], [second, 8]] as const) {
+    await bookPicker(page).selectOption({ label })
+    await pages(page).fill(String(amount))
+    await save(page).click()
+    await expect(totals(page).getByText(`${label}: ${amount} стр.`, { exact: true })).toBeVisible()
+  }
+  const readingURL = `/api/reading?day=${day}`
+  const readJournal = async () => {
+    const response = await page.request.get(readingURL)
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
+  const before = await readJournal()
+  expect(before).toMatchObject({ day, total_pages: 21 })
+  expect(before.entries).toHaveLength(2)
+
+  const mutations: string[] = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      mutations.push(`${request.method()} ${pathname}`)
+    }
+  })
+  await page.getByRole('link', { name: 'Привычки', exact: true }).click()
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const summary = page.getByRole('region', { name: 'Сводка чтения', exact: true })
+  const filter = summary.getByLabel('Фильтр итогов по книге')
+  const rows = summary.getByRole('list', { name: 'Страницы по книгам за период' }).getByRole('listitem')
+  const openSummary = async () => {
+    await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+    await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+  }
+  const firstRow = `${first}: 13 стр.`
+  const secondRow = `${second}: 8 стр.`
+  const expectBothBooks = async () => {
+    await expect(rows).toHaveCount(2)
+    await expect(rows.getByText(firstRow, { exact: true })).toBeVisible()
+    await expect(rows.getByText(secondRow, { exact: true })).toBeVisible()
+    await expect(summary.getByText('Всего: 21 стр.', { exact: true })).toBeVisible()
+    await expect(date).toHaveValue(day)
+  }
+  await expect(date).toHaveValue(day)
+  await openSummary()
+  await expectBothBooks()
+  await filter.selectOption({ label: first })
+  await expect(rows).toHaveText([firstRow])
+  await expect(summary.getByText('Всего: 21 стр.', { exact: true })).toBeVisible()
+
+  // Keep the running app alive so a full reload cannot mask a stale filter.
+  const documentTimeOrigin = await page.evaluate(() => performance.timeOrigin)
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Вход в дневник', exact: true })).toBeVisible()
+  await expect(summary).toHaveCount(0)
+  expect((await page.request.get(readingURL)).status()).toBe(401)
+  await signIn(page)
+  await expect(date).toBeVisible()
+  await date.fill(day)
+  await openSummary()
+  await expect(filter).toHaveValue('')
+  await expectBothBooks()
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentTimeOrigin)
+  expect(await readJournal()).toEqual(before)
+  expect(mutations).toEqual(['POST /api/auth/logout', 'POST /api/auth/login'])
 })
