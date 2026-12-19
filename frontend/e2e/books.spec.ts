@@ -364,12 +364,13 @@ test('explains which catalog filter hides books and resets each filter independe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('orders the full journal picker by reading date without changing its selection or draft', async ({ page }) => {
+test('groups up to three recently read journal books without changing its selection or draft', async ({ page }) => {
   const author = 'Автор порядка'
   const books = [
     { id: 'tie-a', title: 'Порядок: первая на общей дате', status: 'reading' },
     { id: 'unread', title: 'Порядок: без чтения', status: 'finished' },
     { id: 'newest', title: 'Порядок: последняя дата', status: 'reading' },
+    { id: 'older', title: 'Порядок: давняя дата', status: 'paused' },
     { id: 'tie-b', title: 'Порядок: вторая на общей дате', status: 'paused' },
   ].map(book => ({ ...book, author, total_pages: null, created_at: '2026-01-03T00:00:00.000Z', revision: 1 }))
   await page.route('**/api/books', route => route.fulfill({ json: books }))
@@ -377,6 +378,7 @@ test('orders the full journal picker by reading date without changing its select
   await page.route('**/api/reading/book-stats', async route => {
     if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
     return route.fulfill({ json: [
+      { book_id: 'older', pages: 6, last_read_day: '2026-03-03' },
       { book_id: 'tie-b', pages: 9, last_read_day: '2026-05-04' },
       { book_id: 'newest', pages: 2, last_read_day: '2026-06-01' },
       { book_id: 'tie-a', pages: 11, last_read_day: '2026-05-04' },
@@ -390,13 +392,26 @@ test('orders the full journal picker by reading date without changing its select
   const sorter = view.getByLabel('Порядок книг')
   const picker = page.getByLabel('Книга', { exact: true })
   const original = books.map(book => book.title)
-  const readingFirst = [books[2].title, books[0].title, books[3].title, books[1].title]
+  const readingFirst = [books[2].title, books[0].title, books[4].title, books[3].title, books[1].title]
   await expect(titles).toHaveText(original)
   await expect(view.getByRole('alert')).toHaveText('Не удалось загрузить статистику книг.')
   await expect(view.getByRole('button', { name: 'Открыть день чтения' })).toHaveCount(0)
   const options = picker.locator('option[value]:not([value=""])')
   const labels = (titles: string[]) => titles.map(title => `${title} · ${author}`)
+  const recent = picker.locator('optgroup[label="Недавно читали"] option')
+  const pinned = picker.locator('optgroup[label="Выбрана, но не совпадает с поиском"] option')
+  const search = page.getByRole('searchbox', { name: 'Поиск книги для записи по названию или автору' })
+  const day = page.getByLabel('День чтения по Москве', { exact: true })
+  const writes: string[] = []
+  await day.fill('1939-03-01')
+  await expect(search).toBeEnabled()
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && request.method() !== 'GET') writes.push(request.method())
+  })
+  const ids = (locator: Locator) => locator.evaluateAll(elements =>
+    elements.map(element => (element as HTMLOptionElement).value))
   await expect(options).toHaveText(labels(original))
+  await expect(recent).toHaveCount(0)
   await expect(picker).toHaveValue('')
   await picker.selectOption('unread')
   const pages = page.getByLabel('Прочитано страниц', { exact: true })
@@ -410,7 +425,24 @@ test('orders the full journal picker by reading date without changing its select
   await expect(sorter).toHaveValue('recent')
   await expect(picker).toHaveValue('unread')
   await expect(options).toHaveText(labels(readingFirst))
+  expect(await ids(recent)).toEqual(['newest', 'tie-a', 'tie-b'])
+  expect(await ids(options)).toEqual(['newest', 'tie-a', 'tie-b', 'older', 'unread'])
   await expect(pages).toHaveValue('3')
+
+  await search.fill('дата')
+  await expect(recent).toHaveText(labels([books[2].title, books[3].title]))
+  expect(await ids(options)).toEqual(['unread', 'newest', 'older'])
+  await expect(pinned).toHaveAttribute('value', 'unread')
+  await search.fill('давняя')
+  await expect(options).toHaveText(labels([books[1].title, books[3].title]))
+  await expect(recent).toHaveCount(0)
+  await search.fill('нет такой книги')
+  await expect(options).toHaveText(labels([books[1].title]))
+  await expect(recent).toHaveCount(0)
+  await expect(picker).toHaveValue('unread')
+  await page.getByRole('button', { name: 'Очистить поиск книги для записи', exact: true }).click()
+  await expect(options).toHaveText(labels(readingFirst))
+  expect(await ids(recent)).toEqual(['newest', 'tie-a', 'tie-b'])
 
   const filter = view.getByLabel('Фильтр по статусу')
   await filter.selectOption('reading')
@@ -426,6 +458,8 @@ test('orders the full journal picker by reading date without changing its select
   await expect(options).toHaveText(labels(readingFirst))
   await expect(pages).toHaveValue('3')
   await expect(picker).toHaveValue('unread')
+  await expect(day).toHaveValue('1939-03-01')
+  expect(writes).toEqual([])
 })
 
 test('keeps long book card actions usable at 320px with touch and keyboard', async ({ page }, info) => {

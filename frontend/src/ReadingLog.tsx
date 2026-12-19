@@ -38,7 +38,7 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
   trackingDate: TrackingDate; suggestedBook?: BookChoice
   filteredCatalogIds: ReadonlySet<string> | null
   catalogStatusFiltered: boolean
-  bookStats: ReadonlyMap<string, { pages: number }> | null
+  bookStats: ReadonlyMap<string, { pages: number; last_read_day: string }> | null
   onStartFirstBook?: () => void
   onOpenCatalog: () => void
   ref: Ref<ReadingLogHandle>
@@ -299,6 +299,11 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
   const bookMatches = bookQuery
     ? books?.filter(book => bookSearchKey(book.title).includes(bookQuery) || bookSearchKey(book.author).includes(bookQuery))
     : books
+  // Books already supplies the stable last-reading order, with catalogue order as fallback.
+  const recentMatches = bookStats
+    ? bookMatches?.filter(book => bookStats.get(book.id)?.last_read_day).slice(0, 3) ?? []
+    : []
+  const recentIds = new Set(recentMatches.length > 1 ? recentMatches.map(book => book.id) : [])
   const selectedBook = pendingAdd?.book_id ?? chosen
   const selectedDetails = books?.find(book => book.id === selectedBook)
   const hiddenInCatalog = selectedDetails && filteredCatalogIds !== null && !filteredCatalogIds.has(selectedBook)
@@ -373,7 +378,11 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
           {pinnedTitle && <optgroup label="Выбрана, но не совпадает с поиском">
             <option value={selectedBook}>{pinnedTitle}</option>
           </optgroup>}
-          {bookMatches?.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+          {recentIds.size > 0 && <optgroup label="Недавно читали">
+            {recentMatches.map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
+          </optgroup>}
+          {bookMatches?.filter(book => !recentIds.has(book.id))
+            .map(book => <option key={book.id} value={book.id}>{book.title} · {book.author}</option>)}
         </select>
         {showSelectedAuthor && <p id="reading-selected-author" className="muted hint">
           {selectedAuthor ? `Автор выбранной книги: ${selectedAuthor}` : 'Автор выбранной книги не указан.'}

@@ -25,7 +25,7 @@ test('resets journal book search with the keyboard without losing the pinned dra
 
   const search = journal.getByRole('searchbox', { name: 'Поиск книги для записи по названию или автору' })
   const clear = journal.getByRole('button', { name: 'Очистить поиск книги для записи', exact: true })
-  const pinned = picker.locator('optgroup')
+  const pinned = picker.locator('optgroup[label="Выбрана, но не совпадает с поиском"]')
   const date = journal.getByLabel('День чтения по Москве', { exact: true })
   const pages = journal.getByLabel('Прочитано страниц')
   const empty = journal.getByText('За этот день записей чтения нет.', { exact: true })
@@ -58,7 +58,7 @@ test('resets journal book search with the keyboard without losing the pinned dra
     await expect(clear).toHaveCount(0)
     await expect(search).toHaveValue('')
     await expect(search).toBeFocused()
-    await expect(picker.locator('optgroup')).toHaveCount(0)
+    await expect(pinned).toHaveCount(0)
     await expect(picker.locator('option')).toHaveText(originalOptions)
     await expect(picker).toHaveValue(bookId)
     await expect(pages).toHaveValue('16')
