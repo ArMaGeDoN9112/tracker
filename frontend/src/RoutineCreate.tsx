@@ -85,12 +85,13 @@ function invalidPlan(count: string) {
   return count !== '' && (!/^\d+$/.test(count) || +count < 1 || +count > maxPlan)
 }
 
-export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog,
+export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCompletionChanged, routineHabits, dayNavigation, onOpenExerciseCatalog, onVisibleOpenChange,
   onOpenExerciseForm, exerciseFormOpen, exerciseFormLocked, routineShortcutHost }: {
   routineShortcutHost: HTMLDivElement | null
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   onOpenExerciseCatalog: () => void
+  onVisibleOpenChange: (open: boolean) => void
   onOpenExerciseForm: () => void
   exerciseFormOpen: boolean
   exerciseFormLocked: boolean
@@ -113,6 +114,16 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
       if (current.has(id) === active) return current
       const next = new Set(current)
       if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+  const [openRoutines, setOpenRoutines] = useState<ReadonlySet<string>>(() => new Set())
+  const routineOpenChanged = useCallback((id: string, expanded: boolean) => {
+    setOpenRoutines(current => {
+      if (current.has(id) === expanded) return current
+      const next = new Set(current)
+      if (expanded) next.add(id)
       else next.delete(id)
       return next
     })
@@ -158,6 +169,12 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
   const matchCount = state.state === 'ready' ? state.rows.filter(row => matches(row.name)).length : null
   const noneMatch = matchCount === 0
   const hasPinnedOutside = state.state === 'ready' && state.rows.some(row => !matches(row.name) && pinned(row.id))
+
+  const hasVisibleOpenRoutine = state.state === 'ready' &&
+    state.rows.some(row => openRoutines.has(row.id) && (matches(row.name) || pinned(row.id)))
+  useEffect(() => {
+    onVisibleOpenChange(hasVisibleOpenRoutine)
+  }, [hasVisibleOpenRoutine, onVisibleOpenChange])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -461,7 +478,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         <RoutineDetails name={row.name} exerciseCount={row.items.length} routineId={row.id} day={day} routineHabits={routineHabits}
           historyVariant={historyVariants.get(row.id)}
           dayNavigation={{ locked: dayNavigation.locked || completionEdits.size > 0, select: dayNavigation.select }} refreshVersion={refreshVersion}
-          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged}
+          csrfToken={csrfToken} onCompletionChanged={onCompletionChanged} onEditActivity={completionEditChanged} onOpenChange={routineOpenChanged}
           hiddenAfterCompletionEdit={!matches(row.name) && editing?.id !== row.id} onFocusSearch={focusSearch}>
           <p className="muted">Текущий состав комплекса</p>
           <ol aria-label="Текущий состав комплекса">{row.items.map((item, i) =>

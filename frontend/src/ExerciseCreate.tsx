@@ -51,6 +51,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
   const heading = useRef<HTMLHeadingElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
+  const [hasOpenRoutine, setHasOpenRoutine] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const busy = useRef(false)
   const [editing, setEditing] = useState<ExerciseCard | null>(null)
@@ -202,6 +203,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
         <div role="status" className="muted">
           {key && <p>Показано упражнений: {visibleRows.length} из {state.rows.length}</p>}
           {visibleRows.length === 0 && <p>Упражнения не найдены.</p>}
+          {key && hasOpenRoutine && <p>Поиск в каталоге не меняет состав сохранённого комплекса.</p>}
         </div>
         {visibleRows.length > 0 && <ul aria-label="Сохранённые упражнения">
             {visibleRows.map(row => <li key={row.id}><strong>{row.name}</strong><span>{exerciseLabel(row.kind)}</span>
@@ -215,7 +217,7 @@ function ExerciseCatalog({ version, day, refreshVersion, csrfToken, onCompletion
           </ul>}
       </>)}
   </section>
-    <RoutineCreate routineShortcutHost={routineShortcutHost} exercises={state.state === 'ready' ? state.rows : null}
+    <RoutineCreate onVisibleOpenChange={setHasOpenRoutine} routineShortcutHost={routineShortcutHost} exercises={state.state === 'ready' ? state.rows : null}
       onOpenExerciseForm={onOpenExerciseForm} exerciseFormOpen={formOpen} exerciseFormLocked={formLocked}
       onOpenExerciseCatalog={() => {
         heading.current?.focus({ preventScroll: true })

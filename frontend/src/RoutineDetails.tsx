@@ -124,7 +124,7 @@ function exerciseCountLabel(count: number) {
 
 export const routineSummaryId = (id: string) => `routine-card-summary-${id}`
 
-export function RoutineDetails({ name, exerciseCount, historyVariant, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
+export function RoutineDetails({ name, exerciseCount, historyVariant, routineId, day, refreshVersion, csrfToken, onCompletionChanged, onEditActivity, onOpenChange, hiddenAfterCompletionEdit, onFocusSearch, routineHabits, dayNavigation, children }: {
   routineHabits: RoutineHabits
   dayNavigation: RoutineDayNavigation
   name: string
@@ -136,6 +136,7 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
   csrfToken: () => Promise<string>
   onCompletionChanged: (refreshHabits: boolean) => void
   onEditActivity: (routineId: string, active: boolean) => void
+  onOpenChange: (routineId: string, open: boolean) => void
   hiddenAfterCompletionEdit: boolean
   onFocusSearch: () => void
   children: ReactNode
@@ -169,6 +170,11 @@ export function RoutineDetails({ name, exerciseCount, historyVariant, routineId,
 
   useEffect(() => { setConfirmKey(null); setDraft(null) }, [key])
   useEffect(() => { setHabitPick(emptyHabitPick) }, [day, open])
+  useEffect(() => {
+    if (!open) return
+    onOpenChange(routineId, true)
+    return () => onOpenChange(routineId, false)
+  }, [open, onOpenChange, routineId])
   useLayoutEffect(() => {
     if (editorVisible) field.current?.focus()
     else if (restoreEditFocus.current) {
