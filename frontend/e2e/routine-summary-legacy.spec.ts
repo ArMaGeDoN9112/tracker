@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('keeps known routine totals from older responses without guessing the duration count', async ({ page }) => {
-  const end = '1989-03-31'
+  let end = '1989-03-31'
   const reads: string[] = []
   const writes: string[] = []
   let current = false
@@ -12,7 +12,7 @@ test('keeps known routine totals from older responses without guessing the durat
     expect(url.searchParams.get('end')).toBe(end)
     reads.push(days ?? '')
     await route.fulfill({ json: {
-      start: days === '30' ? '1989-03-02' : '1989-03-25',
+      start: end === '0001-01-03' ? '0001-01-01' : days === '30' ? '1989-03-02' : '1989-03-25',
       end, completions: 3, total_minutes: days === '30' && !current ? null : 30,
       ...(malformed ? { completions_with_minutes: null } : current ? { completions_with_minutes: 2 } : {}),
     } })
@@ -42,12 +42,16 @@ test('keeps known routine totals from older responses without guessing the durat
   malformed = true
   await summary.getByRole('button', { name: '7 дней', exact: true }).click()
   await expect(routines.getByRole('alert')).toBeVisible()
+  await expect(routines.getByRole('heading')).toHaveCount(0)
   await expect(routines.getByText(/Записано:/)).toHaveCount(0)
   malformed = false
   current = true
   await routines.getByRole('button', { name: 'Повторить загрузку сводки комплексов', exact: true }).click()
   await expect(routines.getByText('Записано: 30 мин (для 2 из 3 выполнений)', { exact: true })).toBeVisible()
   await expect(day).toHaveValue(end)
-  expect(reads).toEqual(['7', '30', '7', '7'])
+  end = '0001-01-03'
+  await day.fill(end)
+  await expect(routines.getByRole('heading', { name: 'Итоги комплексов за 3 дня', exact: true })).toBeVisible()
+  expect(reads).toEqual(['7', '30', '7', '7', '7'])
   expect(writes).toEqual([])
 })

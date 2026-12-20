@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { privateFetch } from './access'
-import { activityStart, type ActivityPeriod } from './ActivitySummaryRange'
+import { activityDayCount, activityStart, type ActivityPeriod } from './ActivitySummaryRange'
 
 type Summary = {
   start: string
@@ -11,6 +11,15 @@ type Summary = {
 }
 
 type Result = { state: 'loading' | 'error' } | { state: 'ready'; data: Summary }
+
+const dayPlural = new Intl.PluralRules('ru')
+const dayForms = { one: 'день', few: 'дня' } as const
+
+function periodLabel(data: Summary) {
+  const count = activityDayCount(data.start, data.end)
+  const form = dayPlural.select(count)
+  return `за ${count} ${form === 'one' || form === 'few' ? dayForms[form] : 'дней'}`
+}
 
 export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }) {
   const [attempt, setAttempt] = useState(0)
@@ -55,7 +64,8 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
         setAttempt(value => value + 1)
       }}>Повторить загрузку сводки комплексов</button>
     </>}
-    {result.state === 'ready' &&
+    {result.state === 'ready' && <>
+      <h4 className="routine-week-heading">Итоги комплексов {periodLabel(result.data)}</h4>
       <div role="status">
         <p>Выполнено комплексов: {result.data.completions}</p>
         {result.data.completions > 0 && <p>{result.data.total_minutes === null
@@ -63,6 +73,7 @@ export function RoutineWeek({ day, days }: { day: string; days: ActivityPeriod }
           : result.data.completions_with_minutes === undefined
             ? `Записано: ${result.data.total_minutes} мин`
             : `Записано: ${result.data.total_minutes} мин (для ${result.data.completions_with_minutes} из ${result.data.completions} выполнений)`}</p>}
-      </div>}
+      </div>
+    </>}
   </div>
 }

@@ -1697,6 +1697,7 @@ test('ignores a late routine summary after changing the Moscow day while walks f
   const routines=summary.getByRole('group',{name:'Итоги комплексов',exact:true})
   const toggle=summary.getByRole('button',{name:'Сводка активности',exact:true})
   const month=summary.getByRole('button',{name:'30 дней',exact:true})
+  const heading=routines.getByRole('heading')
   const total=(minutes:number)=>routines.getByText(`Записано: ${minutes} мин (для 1 из 1 выполнений)`,{exact:true})
   const routineReads:string[]=[]
   const walkReads:string[]=[]
@@ -1736,6 +1737,7 @@ test('ignores a late routine summary after changing the Moscow day while walks f
       await begin()
       await expect.poll(()=>held.fetched).toBe(true)
       await expect(routines.getByRole('status')).toHaveText('Загружаем сводку комплексов…')
+      await expect(heading).toHaveCount(0)
       await date.fill(to)
       await expect(total(newMinutes)).toBeVisible()
       await expect(walks.getByRole('alert')).toHaveText('Не удалось загрузить сводку прогулок.')
@@ -1744,6 +1746,7 @@ test('ignores a late routine summary after changing the Moscow day while walks f
     delayed=undefined
     await expect(total(newMinutes)).toBeVisible()
     await expect(total(oldMinutes)).toHaveCount(0)
+    await expect(heading).toHaveText('Итоги комплексов за 30 дней')
     await expect(date).toHaveValue(to)
     await expect(summary.locator('time')).toHaveText([start,end])
     await expect(month).toHaveAttribute('aria-pressed','true')
@@ -1752,6 +1755,7 @@ test('ignores a late routine summary after changing the Moscow day while walks f
 
   await toggle.click()
   await expect(total(19)).toBeVisible()
+  await expect(heading).toHaveText('Итоги комплексов за 7 дней')
   await checkLate(first,second,19,42,`01.04.${second.slice(0,4)}`,`30.04.${second.slice(0,4)}`,()=>month.click())
   await date.fill(first)
   await expect(total(19)).toBeVisible()
@@ -1765,6 +1769,7 @@ test('ignores a late routine summary after changing the Moscow day while walks f
   await expect(walks.getByRole('status')).toHaveText('Дней с прогулкой: 1')
   await expect(total(19)).toBeVisible()
   expect(walkReads.slice(routineReads.length)).toEqual([`${first}/30`])
+  await expect(heading).toHaveText('Итоги комплексов за 30 дней')
   expect(routineReads).toHaveLength(6)
   expect(writes).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
