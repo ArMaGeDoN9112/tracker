@@ -1112,7 +1112,17 @@ test('expands period pages by book, independently of daily totals and catalogue 
   }
 
   let catalogueRequests = 0
+  const summaryReads: string[] = []
+  const readingWrites: string[] = []
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url())
+    if (pathname === '/api/reading/summary' && request.method() === 'GET') summaryReads.push(search)
+    if (pathname.startsWith('/api/reading') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      readingWrites.push(pathname)
+    }
+  })
   await page.route(/\/api\/books$/, async route => {
+    if (route.request().method() !== 'GET') return route.continue()
     catalogueRequests += 1
     if (catalogueRequests === 1) await route.fulfill({ status: 503, json: {} })
     else await route.continue()
@@ -1125,18 +1135,34 @@ test('expands period pages by book, independently of daily totals and catalogue 
   const toggle = summary.getByRole('button', { name: 'Итоги по книгам', exact: true })
   const list = summary.getByRole('list', { name: 'Страницы по книгам за период' })
   const rowFor = (book: string) => list.getByRole('listitem').filter({ hasText: book })
+  const endDay = `1997-${month}-20`
+  const range = summary.getByText(/^Период по Москве:/).locator('time')
+  const week = summary.getByRole('button', { name: '7 дней', exact: true })
+  async function expectSameWeek() {
+    await expect(dayPicker).toHaveValue(endDay)
+    await expect(week).toHaveAttribute('aria-pressed', 'true')
+    await expect(range).toHaveCount(2)
+    await expect(range.first()).toHaveAttribute('datetime', `1997-${month}-14`)
+    await expect(range.last()).toHaveAttribute('datetime', endDay)
+    await expect(total).toHaveText('Всего: 9 стр.')
+    await expect(bookCount).toHaveText('Книг с чтением: 2')
+    expect(summaryReads).toEqual([`?days=7&end=${endDay}`])
+    expect(readingWrites).toEqual([])
+  }
   await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
-  await expect(total).toHaveText('Всего: 9 стр.')
-  await expect(bookCount).toHaveText('Книг с чтением: 2')
+  await expectSameWeek()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   expect(catalogueRequests).toBe(0)
   await toggle.click()
   await expect(summary.getByRole('alert')).toHaveText('Не удалось загрузить названия книг.')
-  await expect(total).toHaveText('Всего: 9 стр.')
-  await expect(bookCount).toHaveText('Книг с чтением: 2')
+  await expect(list).toHaveCount(0)
+  await expectSameWeek()
   await summary.getByRole('button', { name: 'Повторить загрузку названий книг' }).click()
   await expect(rowFor(first)).toHaveText(`${first}: 4 стр.`)
   await expect(rowFor(second)).toHaveText(`${second}: 5 стр.`)
+  await expect(summary.getByRole('alert')).toHaveCount(0)
+  await expectSameWeek()
+  expect(catalogueRequests).toBe(2)
 
   await summary.getByRole('button', { name: '30 дней', exact: true }).click()
   await expect(total).toHaveText('Всего: 28 стр.')
