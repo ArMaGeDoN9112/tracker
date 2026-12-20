@@ -172,6 +172,7 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
             ? <p className="muted" role="status">В этом периоде нет привычек для сводки.</p>
             : <ul className="habit-summary-list" aria-label="Итоги по привычкам">
               {current.data.habits.map(item => {
+                const weekRangeId = weekStart && weekEnd ? `habit-week-range-${item.habit_id}` : undefined
                 const unit = item.kind === 'quantity' ? item.unit : null
                 const stateByDay = grid ? new Map(item.days.map(date => [date.day, date.status])) : null
                 const pausedDays = grid ? new Set(item.paused_days) : null
@@ -192,9 +193,10 @@ export function HabitSummary({ day, version, dayLocked, openDay }: {
                       : 'За период нет количественных записей.'}
                   </p>}
                   <details>
-                    <summary aria-label={unit ? `По дням: ${item.name}, ${unit}` : undefined}>По дням</summary>
+                    <summary aria-label={unit ? `По дням: ${item.name}, ${unit}` : undefined}
+                      aria-describedby={weekRangeId}>По дням</summary>
                     {stateByDay ? <>
-                      {weekStart && weekEnd && <p className="muted habit-summary-range">
+                      {weekStart && weekEnd && <p id={weekRangeId} className="muted habit-summary-range">
                         Дни сетки: <time dateTime={weekStart}>{displayDate(weekStart)}</time>
                         {' – '}<time dateTime={weekEnd}>{displayDate(weekEnd)}</time>
                       </p>}

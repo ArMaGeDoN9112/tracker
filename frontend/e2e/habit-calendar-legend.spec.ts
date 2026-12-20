@@ -60,6 +60,17 @@ test('shares one text legend between week and month without writing habit marks'
     const disclosure = row.locator('summary')
     if (!await row.locator('details[open]').count()) await disclosure.press('Enter')
     const grid = row.getByRole('list', { name: `${gridMode}: ${name}` })
+    if (gridMode === 'Неделя') {
+      await expect(disclosure).toHaveAccessibleName('По дням')
+      await expect(disclosure).toHaveAccessibleDescription('Дни сетки: 29.03.1989 – 04.04.1989')
+      await expect(row.getByText('Дни сетки: 29.03.1989 – 04.04.1989', { exact: true })).toHaveCount(1)
+      await expect(disclosure).toBeFocused()
+      await disclosure.press('Tab')
+      await expect(grid.getByRole('button', { name: 'Открыть день привычки 01.04.1989: Выполнено', exact: true })).toBeFocused()
+      await expect(day).toHaveValue(end)
+    } else {
+      await expect(disclosure).not.toHaveAttribute('aria-describedby')
+    }
     for (const [i, state] of states.entries()) {
       const label = `Открыть день привычки ${state.day.split('-').reverse().join('.')}: ${entries[i][1]}`
       await expect(grid.getByRole('button', { name: label, exact: true }).getByText(entries[i][0], { exact: true })).toBeVisible()
@@ -80,5 +91,6 @@ test('shares one text legend between week and month without writing habit marks'
   }
   await panel.getByRole('button', { name: 'Список', exact: true }).press('Enter')
   await expect(legend).toHaveCount(0)
+  await expect(rows.getByRole('listitem').filter({ hasText: name }).locator('summary')).not.toHaveAttribute('aria-describedby')
   expect(writes).toEqual([])
 })
