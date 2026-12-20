@@ -62,10 +62,14 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
         assert client.put(path, json=resume).json()["revision"] == 2
 
         supply[0] += int(timedelta(days=1).total_seconds() * 1000)
-        assert client.post(f"{BASE}/{check}/marks", json=mark | {"operation_id": str(uuid4()), "day": later}).status_code == 200
+        for day, expected in ((today, "active"), (tomorrow, "paused"), (later, "active")):
+            lifecycle_rows = client.get(getpath, params={"day": day}).json()["habits"]
+            assert next(row for row in lifecycle_rows if row["habit_id"] == check)["status"] == expected
+        resumed_mark = mark | {"operation_id": str(uuid4()), "day": later, "status": "not_done"}
+        assert client.post(f"{BASE}/{check}/marks", json=resumed_mark).status_code == 200
         summary = client.get(f"{BASE}/summary").json()
         counts = {row["habit_id"]: row for row in summary["habits"]}
-        assert counts[check]["done"] == 2 and counts[check]["no_record"] == 0
+        assert (counts[check]["done"], counts[check]["not_done"], counts[check]["no_record"]) == (1, 1, 0)
         assert counts[quantity]["done"] == 1 and counts[quantity]["no_record"] == 0
         assert counts[quantity]["quantity_totals"] == [{"unit": "шт", "amount": "5.00"}]
         assert [x["day"] for x in counts[check]["days"]] == [today, later]
@@ -79,7 +83,10 @@ def test_lifecycle_replays_after_midnight_and_excludes_inactive_days(diary, monk
             rows = client.get(f"{BASE}/summary", params={"days": period, "end": later}).json()["habits"]
             included = {row["habit_id"]: row for row in rows}
             assert included[recent]["days"] == [{"day": later, "status": "no_record"}]
-            assert [x["day"] for x in included[check]["days"]] == [today, later]
+            assert included[check]["days"] == [
+                {"day": today, "status": "done"},
+                {"day": later, "status": "not_done"},
+            ]
             assert [x["day"] for x in included[quantity]["days"]] == [today]
             assert included[check]["paused_days"] == [tomorrow]
             assert included[quantity]["paused_days"] == included[recent]["paused_days"] == []
