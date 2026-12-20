@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
-test('keeps the selected habit ID when available choices change order', async ({ page }, info) => {
+test('keeps the selected habit ID after choices reorder and the selected habit is renamed', async ({ page }, info) => {
   const phone = info.project.name === 'phone'
   if (phone) await page.setViewportSize({ width: 320, height: 740 })
   await page.goto('/?section=habits')
@@ -83,11 +83,25 @@ test('keeps the selected habit ID when available choices change order', async ({
   expect(mutations).toEqual([edit])
   expect(await readMarks()).toEqual([])
 
+  const renamed = `Движение В ${tag}`
+  await page.getByRole('button', { name: `Изменить карточку: ${firstName}`, exact: true }).click()
+  await editor.getByLabel('Название привычки', { exact: true }).fill(renamed)
+  await editor.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
+  await expect(pair).toHaveText([secondName, renamed])
+  await expect(picker.locator('option:checked')).toHaveText(renamed)
+  await expect(picker).toHaveValue(first)
+  await expect(date).toHaveValue(day)
+  const rename = expect.objectContaining({
+    path: `/api/habits/${first}/metadata`, method: 'PUT', body: expect.objectContaining({ name: renamed }),
+  })
+  expect(mutations).toEqual([edit, rename])
+  expect(await readMarks()).toEqual([])
+
   const save = card.getByRole('button', { name: 'Отметить комплекс и привычку', exact: true })
   if (phone) await save.tap()
   else await save.press('Enter')
   await expect(card.getByText('Комплекс выполнен', { exact: true })).toBeVisible()
-  expect(mutations).toEqual([edit, {
+  expect(mutations).toEqual([edit, rename, {
     path: '/api/activity/routine-completions', method: 'POST',
     body: { operation_id: expect.any(String), routine_id: routine, day, habit_id: first },
   }])
