@@ -436,6 +436,10 @@ export function ReadingLog({ active, books, filteredCatalogIds, catalogStatusFil
     </button>}
     {day.state === 'ready' && <div className="reading-totals" aria-label="Итог чтения за день">
       <p aria-live="polite">{day.data.entries.length ? `За день: ${format(day.data.total_pages)} стр.` : 'За этот день записей чтения нет.'}</p>
+      {entries.length === 0 && <p className="muted hint">
+        Страницы вносятся вручную: выберите книгу и нажмите «Записать страницы» после ввода числа.
+        Смена статуса книги не записывает страницы.
+      </p>}
       {entries.length > 0 && <button type="button" className="secondary" aria-controls="reading-entry-details"
         onClick={() => {
           const details = entryDetails.current
