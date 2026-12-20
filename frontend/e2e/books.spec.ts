@@ -379,7 +379,7 @@ test('groups up to three recently read journal books without changing its select
   await page.route('**/api/reading/book-stats', async route => {
     if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
     return route.fulfill({ json: [
-      { book_id: 'older', pages: 6, last_read_day: '2026-03-03' },
+      { book_id: 'older', pages: 6, last_read_day: '2026-03-03', reading_days: 1 },
       { book_id: 'tie-b', pages: 9, last_read_day: '2026-05-04' },
       { book_id: 'newest', pages: 2, last_read_day: '2026-06-01' },
       { book_id: 'tie-a', pages: 11, last_read_day: '2026-05-04' },
@@ -426,6 +426,10 @@ test('groups up to three recently read journal books without changing its select
   const legacyCard = view.getByRole('listitem').filter({ hasText: books[2].title })
   await expect(legacyCard.getByText(/^Записано: 2 стр\./)).toBeVisible()
   await expect(legacyCard.getByText(/^Дней с чтением:/)).toHaveCount(0)
+  await expect(legacyCard.getByText(/^Записей чтения:/)).toHaveCount(0)
+  const daysOnlyCard = view.getByRole('listitem').filter({ hasText: books[3].title })
+  await expect(daysOnlyCard.getByText('Дней с чтением: 1', { exact: true })).toBeVisible()
+  await expect(daysOnlyCard.getByText(/^Записей чтения:/)).toHaveCount(0)
   await expect(sorter).toHaveValue('recent')
   await expect(picker).toHaveValue('unread')
   await expect(options).toHaveText(labels(readingFirst))
