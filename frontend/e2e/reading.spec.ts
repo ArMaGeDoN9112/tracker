@@ -1539,6 +1539,46 @@ test('filters only the period breakdown by exact book and never changes the read
   await expect(rows).toHaveCount(3)
   await expect(bookCount).toHaveText('Книг с чтением: 3')
   expect(reads).toEqual(before)
+
+  // The filters live on different screens but must retain independent choices.
+  const alpha = `${title} · Альфа`
+  const beta = `${title} · Бета`
+  const habitsLink = page.getByRole('link', { name: 'Привычки', exact: true })
+  const booksLink = page.getByRole('link', { name: 'Книги', exact: true })
+  const journalFilter = page.getByLabel('Фильтр записей по книге', { exact: true })
+  const journalRows = page.getByRole('list', { name: 'Записи чтения', exact: true }).locator('li > span')
+  const openJournal = async () => {
+    await booksLink.click()
+    await expect(page.getByLabel('День чтения по Москве', { exact: true })).toHaveValue(day)
+    await expect(page.getByText('За день: 15 стр.', { exact: true })).toBeVisible()
+    await expect(totals(page).getByRole('listitem')).toHaveCount(2)
+    await page.getByRole('button', { name: 'К отдельным записям', exact: true }).click()
+  }
+
+  await filter.selectOption({ label: alpha })
+  const alphaId = await filter.inputValue()
+  await expect(rows).toHaveText([`${alpha}: 8 стр.`])
+  await expect(summary.getByText('Всего: 19 стр.', { exact: true })).toBeVisible()
+  await openJournal()
+  await expect(journalFilter).toHaveValue('')
+  await expect(journalRows).toHaveText([`${beta}: 7 стр.`, `${alpha}: 8 стр.`])
+  await journalFilter.selectOption({ label: beta })
+  const betaId = await journalFilter.inputValue()
+  expect(betaId).not.toBe(alphaId)
+  await expect(journalRows).toHaveText([`${beta}: 7 стр.`])
+  await expect(page.getByText('За день: 15 стр.', { exact: true })).toBeVisible()
+
+  await habitsLink.click()
+  await summary.getByRole('button', { name: 'Сводка чтения', exact: true }).click()
+  await summary.getByRole('button', { name: '30 дней', exact: true }).click()
+  await summary.getByRole('button', { name: 'Итоги по книгам', exact: true }).click()
+  await expect(filter).toHaveValue(alphaId)
+  await expect(rows).toHaveText([`${alpha}: 8 стр.`])
+  await expect(summary.getByText('Всего: 19 стр.', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('День по Москве:', { exact: true })).toHaveValue(day)
+  await openJournal()
+  await expect(journalFilter).toHaveValue(betaId)
+  await expect(journalRows).toHaveText([`${beta}: 7 стр.`])
   expect(writes).toEqual([])
 })
 
