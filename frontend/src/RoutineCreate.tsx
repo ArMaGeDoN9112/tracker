@@ -398,7 +398,8 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         const invalid = showPlanError && firstInvalidPlan?.key === item.key
         const planErrorId = `routine-draft-plan-error-${item.key}`
         return <li key={item.key}><strong>{byId.get(item.exercise.id)?.name ?? item.exercise.name}</strong>
-          {label && <label>План {index + 1} ({label}, необязательно)
+          {!label && <p className="muted hint">Отметка без числа</p>}
+          {label && <label>План {index + 1} ({label === 'сек' ? 'секунды' : 'повторения'}, необязательно)
             <input inputMode="numeric" value={item.count} disabled={locked} data-draft-plan={item.key}
               aria-invalid={invalid || undefined} aria-describedby={invalid ? planErrorId : showEmptyPlanHint ? 'routine-empty-plan-hint' : undefined} onChange={event => {
               const count = event.currentTarget.value
