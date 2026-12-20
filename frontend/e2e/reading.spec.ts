@@ -2134,7 +2134,7 @@ test('names the Moscow day and target of reading deletion across adjacent days',
   const readEntries = async (value: string) => {
     const response = await page.request.get(`/api/reading?day=${value}`)
     expect(response.ok()).toBe(true)
-    return (await response.json()).entries as Array<{ id: string; pages: number }>
+    return (await response.json()).entries as Array<{ id: string; pages: number; created_at: string }>
   }
   for (const day of [first, second]) {
     await date.fill(day)
@@ -2154,7 +2154,10 @@ test('names the Moscow day and target of reading deletion across adjacent days',
   })
   const group = page.getByRole('group', { name: 'Подтверждение удаления записи чтения', exact: true })
   const cancel = group.getByRole('button', { name: 'Отмена', exact: true })
-  const openConfirmation = async (day: string) => {
+  const moscowClock = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  const openConfirmation = async (day: string, createdAt: string) => {
     const summary = page.getByText('Отдельные записи (1)', { exact: true })
     await expect(summary).toBeVisible()
     if (!(await summary.evaluate(el => (el.parentElement as HTMLDetailsElement).open))) await summary.click()
@@ -2162,22 +2165,26 @@ test('names the Moscow day and target of reading deletion across adjacent days',
     await remove.focus()
     await page.keyboard.press('Enter')
     const visibleDay = day.split('-').reverse().join('.')
-    await expect(group.locator('time')).toHaveAttribute('datetime', day)
-    await expect(group.locator('time')).toHaveText(visibleDay)
-    await expect(group).toHaveAccessibleDescription(`День записи по Москве: ${visibleDay}. ${book}: 5 стр.`)
+    const savedTime = moscowClock.format(new Date(createdAt))
+    await expect(group.locator('time')).toHaveCount(2)
+    await expect(group.locator(`time[datetime="${day}"]`)).toHaveText(visibleDay)
+    await expect(group.locator(`time[datetime="${createdAt}"]`)).toHaveText(savedTime)
+    await expect(group).toHaveAccessibleDescription(
+      `День записи по Москве: ${visibleDay}. ${book}: 5 стр. · Сохранено в ${savedTime} МСК`,
+    )
     await expect(cancel).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     return remove
   }
   await date.fill(first)
-  const remove = await openConfirmation(first)
+  const remove = await openConfirmation(first, firstEntries[0].created_at)
   await page.keyboard.press('Enter')
   await expect(remove).toBeFocused()
   expect(writes).toEqual([])
   expect(await readEntries(first)).toEqual(firstEntries)
   expect(await readEntries(second)).toEqual(secondEntries)
   await date.fill(second)
-  await openConfirmation(second)
+  await openConfirmation(second, secondEntries[0].created_at)
   await page.keyboard.press('Tab')
   await expect(group.getByRole('button', { name: 'Да, удалить запись чтения', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
