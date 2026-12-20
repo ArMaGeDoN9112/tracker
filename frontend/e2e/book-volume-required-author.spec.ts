@@ -68,7 +68,7 @@ test('keeps the original author and reading history when only volume changes', a
   await page.reload()
   await expect(card.getByText(author, { exact: true })).toBeVisible()
   await expect(card.getByText('По объёму книги: 24 из 120 стр. (20%)', { exact: true })).toBeVisible()
-  await expect(card.locator('time')).toHaveAttribute('datetime', day)
+  await expect(card.getByText(/Последнее чтение:/).locator('time')).toHaveAttribute('datetime', day)
   expect(await readBook()).toEqual({ ...before, total_pages: 120, revision: before.revision + 1 })
   expect(await readHistory()).toEqual(history)
   expect(writes).toEqual([`PUT /api/books/${id}/metadata`])

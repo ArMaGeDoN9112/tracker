@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { privateFetch } from './access'
 
-type BookStats = { book_id: string; pages: number; last_read_day: string; reading_days?: number; reading_entries?: number }
+type BookStats = { book_id: string; pages: number; last_read_day: string; first_read_day?: string; reading_days?: number; reading_entries?: number }
 type LoadState = { state: 'loading' | 'error' } | { state: 'ready'; byBook: ReadonlyMap<string, BookStats> }
 
 export function useBookReadingStats(active: boolean) {

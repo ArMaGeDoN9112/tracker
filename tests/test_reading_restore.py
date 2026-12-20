@@ -61,7 +61,10 @@ def test_restored_reading_keeps_original_entry_with_renamed_book(diary, tmp_path
     assert expected["summary"]["total_pages"] == 17
     assert expected["summary"]["book_totals"] == [{"book_id": book_id, "pages": 17}]
     assert expected["last_read"] == [
-        {"book_id": book_id, "pages": 17, "last_read_day": day, "reading_days": 1, "reading_entries": 1},
+        {
+            "book_id": book_id, "pages": 17, "last_read_day": day, "first_read_day": day,
+            "reading_days": 1, "reading_entries": 1,
+        },
     ]
 
     env = repository(tmp_path)

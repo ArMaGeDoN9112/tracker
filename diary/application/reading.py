@@ -41,6 +41,7 @@ class ReadingBookDayTotal(ReadingBookTotal):
 
 class BookReadingStats(ReadingBookTotal):
     last_read_day: date
+    first_read_day: date
     reading_days: int = Field(ge=1)
     reading_entries: int = Field(ge=1)
 

@@ -420,6 +420,7 @@ export function Books({ active, csrfToken, trackingDate }: {
               const reading = byBook?.get(book.id)
               const readingDays = readingDayCount(book)
               const readingEntries = byBook && (reading ? reading.reading_entries : 0)
+              const firstDay = reading?.first_read_day
               const lastDay = reading?.last_read_day
               const lastDate = lastDay?.split('-').reverse().join('.')
               return <li key={book.id}>
@@ -433,6 +434,10 @@ export function Books({ active, csrfToken, trackingDate }: {
                 <span className="muted">Нет записей чтения</span>
                 {book.status === 'finished' && <span className="muted">Можно отметить книгу прочитанной без записей в журнале.</span>}
               </>)}
+              {firstDay && <span className="muted">
+                Первое чтение: {' '}
+                <time dateTime={firstDay}>{firstDay.split('-').reverse().join('.')}</time>
+              </span>}
               {typeof readingDays === 'number' && <span className="muted">
                 Дней с чтением: {readingDays.toLocaleString('ru-RU')}
               </span>}

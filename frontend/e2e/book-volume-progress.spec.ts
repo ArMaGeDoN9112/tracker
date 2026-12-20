@@ -62,7 +62,7 @@ test('distinguishes unknown book volume, recorded pages and empty history after 
   await expect(card('Неизвестный объём').getByText(/^По объёму книги:/)).toHaveCount(0)
   for (const title of ['Неизвестный объём', 'Четверть книги']) {
     await expect(card(title).getByText(/^Записано: 25 стр\./)).toBeVisible()
-    await expect(card(title).locator('time')).toHaveAttribute('datetime', '2000-01-02')
+    await expect(card(title).getByText(/Последнее чтение:/).locator('time')).toHaveAttribute('datetime', '2000-01-02')
   }
   await expect(card('Неизвестный объём').getByText('Нет записей чтения', { exact: true })).toHaveCount(0)
   await expect(card('Неизвестный объём').getByText('Прогресс не рассчитан: объём книги не указан.', { exact: true })).toBeVisible()

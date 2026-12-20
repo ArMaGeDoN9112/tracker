@@ -440,6 +440,7 @@ test('sorts the catalogue by reading days without changing recently read journal
   const legacyCard = view.getByRole('listitem').filter({ hasText: books[2].title })
   await expect(legacyCard.getByText(/^Записано: 2 стр\./)).toBeVisible()
   await expect(legacyCard.getByText(/^Дней с чтением:/)).toHaveCount(0)
+  await expect(legacyCard.getByText(/^Первое чтение:/)).toHaveCount(0)
   await expect(legacyCard.getByText(/^Записей чтения:/)).toHaveCount(0)
   const daysOnlyCard = view.getByRole('listitem').filter({ hasText: books[3].title })
   await expect(daysOnlyCard.getByText('Дней с чтением: 1', { exact: true })).toBeVisible()
