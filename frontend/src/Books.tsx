@@ -31,6 +31,17 @@ const volumeShortcutId = (bookId: string) => `book-volume-shortcut-${bookId}`
 
 const empty: BookDraft = { title: '', author: '', status: 'want_to_read', pages: '' }
 
+function AuthorWithMatch({ author, query }: { author: string; query: string }) {
+  // A raw slice is safe only when case folding preserves offsets and there
+  // are no combining marks or multi-unit characters to split.
+  if (!query || author.normalize('NFC') !== author || /\p{M}/u.test(author)
+      || Array.from(author).some(char => char.length !== 1 || char.toLowerCase().length !== 1)) return <span>{author}</span>
+  const start = author.toLowerCase().indexOf(query)
+  const end = start + query.length
+  if (start < 0 || bookSearchKey(author.slice(start, end)) !== query) return <span>{author}</span>
+  return <span>{author.slice(0, start)}<mark>{author.slice(start, end)}</mark>{author.slice(end)}</span>
+}
+
 function bookMetadata(draft: BookDetailsDraft): BookMetadata | string {
   const title = draft.title.trim()
   const author = draft.author.trim()
@@ -403,7 +414,7 @@ export function Books({ active, csrfToken, trackingDate }: {
               const lastDate = lastDay?.split('-').reverse().join('.')
               return <li key={book.id}>
               <strong>{book.title}</strong>
-              <span>{book.author}</span>
+              <AuthorWithMatch author={book.author} query={query} />
               <span className="muted">{statuses[book.status]}{book.total_pages !== null ? ` · ${book.total_pages.toLocaleString('ru-RU')} стр.` : ''}</span>
               {byBook && (reading ? <span className="muted">
                 Записано: {reading.pages.toLocaleString('ru-RU')} стр. · Последнее чтение: {' '}

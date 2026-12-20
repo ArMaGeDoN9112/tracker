@@ -674,6 +674,7 @@ button,input,select,textarea,a { scroll-margin-block:20px; }
 .habit-list>li,.book-list>li { display:grid; gap:4px; padding:12px 0; border-top:1px solid var(--border); }
 .habit-list>li { grid-template-columns:minmax(0,1fr); }
 .habit-list>li span,.book-list>li span { font-size:.875rem; }
+.book-list mark { background:var(--accent); color:var(--background); }
 .habit-list>li p { margin:0; white-space:pre-wrap; }
 @media(min-width:1000px) { .habit-layout,.book-layout { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
