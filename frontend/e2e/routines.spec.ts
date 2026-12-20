@@ -1236,6 +1236,107 @@ test('refreshes the failed habit catalog from the selected day without writing a
   expect(writes).toEqual([])
 })
 
+test('blocks a stale habit choice when refreshing an open routine picker fails', async ({page},info) => {
+  const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Обновление открытого выбора')
+  const todayResponse=await page.request.get('/api/habits/marks')
+  expect(todayResponse.ok()).toBe(true)
+  const {day}=await todayResponse.json()
+  async function add(name:string) {
+    const response=await page.request.post('/api/habits',{headers,data:{
+      operation_id:crypto.randomUUID(),name,kind:'check',
+    }})
+    expect(response.ok()).toBe(true)
+    return (await response.json()).result_id as string
+  }
+  const firstName='Привычка для связи '+crypto.randomUUID().slice(0,8)
+  const secondName='Соседняя привычка '+crypto.randomUUID().slice(0,8)
+  const first=await add(firstName)
+  const second=await add(secondName)
+  const readCompletion=async()=>{
+    const response=await page.request.get(`/api/activity/routines/${id}/completion?day=${day}`)
+    expect(response.ok()).toBe(true)
+    return (await response.json()).completion
+  }
+  const readMarks=async()=>{
+    const response=await page.request.get(`/api/habits/marks?day=${day}`)
+    expect(response.ok()).toBe(true)
+    const {marks}=await response.json()
+    return marks.filter((mark:{habit_id:string})=>[first,second].includes(mark.habit_id))
+  }
+  const isCatalog=(url:string,method:string)=>new URL(url).pathname==='/api/habits'&&method==='GET'
+  let failNext=false
+  let failures=0
+  await page.route(url=>url.pathname==='/api/habits',route=>{
+    if(!failNext||!isCatalog(route.request().url(),route.request().method()))return route.continue()
+    failNext=false
+    failures++
+    return route.fulfill({status:503})
+  })
+
+  await page.reload()
+  const date=page.getByLabel('День по Москве:',{exact:true})
+  await expect(date).toHaveValue(day)
+  const card=page.getByRole('list',{name:'Сохранённые комплексы'}).getByRole('listitem')
+    .filter({has:page.getByText(name,{exact:true})})
+  await card.getByText(name,{exact:true}).click()
+  const trigger=card.getByText('Привычки для связи с комплексом',{exact:true})
+  const picker=card.getByLabel('Доступная привычка')
+  const link=card.getByRole('button',{name:'Отметить комплекс и привычку',exact:true})
+  const quick=card.getByRole('button',{name:'Отметить выполнение комплекса',exact:true})
+  await trigger.click()
+  await picker.selectOption(first)
+  await expect(link).toBeEnabled()
+  const writes:{path:string; method:string; body:unknown}[]=[]
+  page.on('request',req=>{
+    const {pathname}=new URL(req.url())
+    if(/^\/api\/(activity|habits)(\/|$)/.test(pathname)&&!['GET','HEAD','OPTIONS'].includes(req.method())) {
+      writes.push({path:pathname,method:req.method(),body:req.postDataJSON()})
+    }
+  })
+  const renamed=firstName+' новое имя'
+  await page.getByRole('button',{name:`Изменить карточку: ${firstName}`,exact:true}).click()
+  const editor=page.getByRole('form',{name:'Редактирование карточки привычки'})
+  await editor.getByLabel('Название привычки',{exact:true}).fill(renamed)
+  failNext=true
+  await editor.getByRole('button',{name:'Сохранить карточку',exact:true}).click()
+  const error=card.getByText(/Не удалось загрузить доступные привычки\./)
+  await expect(error).toBeVisible()
+  expect(failures).toBe(1)
+  await expect(picker).toHaveCount(0)
+  await expect(link).toHaveCount(0)
+  await expect(quick).toBeEnabled()
+  await expect(date).toHaveValue(day)
+  const edit=expect.objectContaining({path:`/api/habits/${first}/metadata`,method:'PUT',body:expect.objectContaining({name:renamed})})
+  expect(writes).toEqual([edit])
+  expect(await readCompletion()).toBeNull()
+  expect(await readMarks()).toEqual([])
+
+  const retry=page.waitForResponse(res=>isCatalog(res.url(),res.request().method())&&res.ok())
+  await page.getByRole('group',{name:'День привычек',exact:true})
+    .getByRole('button',{name:'Обновить',exact:true}).click()
+  await retry
+  // The day refresh may remount the disclosure; open it only if closed.
+  if(!(await trigger.evaluate(el=>(el.parentElement as HTMLDetailsElement).open))) await trigger.click()
+  await expect(error).toHaveCount(0)
+  await expect(picker.locator(`option[value="${first}"]`)).toHaveText(renamed)
+  await expect(picker.locator(`option[value="${second}"]`)).toHaveText(secondName)
+  await expect(date).toHaveValue(day)
+  expect(writes).toEqual([edit])
+  expect(await readCompletion()).toBeNull()
+  expect(await readMarks()).toEqual([])
+  expect(failures).toBe(1)
+
+  await picker.selectOption(first)
+  await quick.click()
+  await expect(card.getByText('Комплекс выполнен',{exact:true})).toBeVisible()
+  expect(writes).toEqual([edit,{
+    path:'/api/activity/routine-completions',method:'POST',
+    body:{operation_id:expect.any(String),routine_id:id,day},
+  }])
+  expect(await readCompletion()).toMatchObject({habit_id:null,revision:1})
+  expect(await readMarks()).toEqual([])
+})
+
 test('links only the confirmed habit, replays a lost response and removes only its own mark', async ({page},info) => {
   const {name,id,headers}=await seedRoutineOrder(page,info.project.name,'Явное сохранение связи')
   const today=(await (await page.request.get('/api/habits/marks')).json()).day as string
