@@ -99,7 +99,8 @@ export function ReadingHabit({ day, refreshVersion, csrfToken, onLockChange, ope
           })}>{current.data.status === 'no_record' ? 'Не читал' : 'Снять отметку чтения'}</button>}
       <a className="panel-link" href="?section=books" onClick={openBooks}>Открыть книги</a>
     </div>
-    <ReadingSummary day={day} version={key} dayLocked={dayLocked} readingBookFilter={readingBookFilter}
+    <ReadingSummary day={day} version={key}
+      emptyDay={current?.kind === 'ready' && current.data.status === 'no_record' && current.data.total_pages === 0} dayLocked={dayLocked} readingBookFilter={readingBookFilter}
       onReadingBookFilter={onReadingBookFilter} openDay={nextDay => {
       if (!openDay(nextDay)) return false
       heading.current?.focus()

@@ -117,9 +117,9 @@ function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
   </>
 }
 
-export function ReadingSummary({ day, version, dayLocked, openDay, readingBookFilter, onReadingBookFilter }: {
+export function ReadingSummary({ day, version, emptyDay, dayLocked, openDay, readingBookFilter, onReadingBookFilter }: {
   readingBookFilter: ReadingBookFilter | null; onReadingBookFilter: (filter: ReadingBookFilter | null) => void
-  day: string; version: string; dayLocked: boolean; openDay: (day: string) => boolean
+  day: string; version: string; emptyDay: boolean; dayLocked: boolean; openDay: (day: string) => boolean
 }) {
   const [open, setOpen] = useState(false)
   const [showBooks, setShowBooks] = useState(false)
@@ -133,6 +133,8 @@ export function ReadingSummary({ day, version, dayLocked, openDay, readingBookFi
   const key = `${version}/${duration}/${attempt}`
   const current = result?.key === key ? result : null
   const summaryDays = current?.data?.days ?? []
+  const selectedDay = summaryDays.find(entry => entry.day === day)
+  const showEmptyDayHint = emptyDay && selectedDay?.status === 'no_record' && selectedDay.pages === 0
   const confirmedBookTotals = current?.data?.book_totals
   const readBookCount = Array.isArray(confirmedBookTotals)
     ? new Set(confirmedBookTotals.map(book => book.book_id)).size
@@ -184,6 +186,11 @@ export function ReadingSummary({ day, version, dayLocked, openDay, readingBookFi
             <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
             <span>Дни с чтением: {pages(current.data.done)}</span>
           </div>
+          {showEmptyDayHint && current.data.total_pages > 0 && <p className="muted hint">
+            За <time dateTime={day}>{formatDate(day)}</time> записей нет. Итог относится ко всему периоду:{' '}
+            <time dateTime={current.data.start}>{formatDate(current.data.start)}</time>
+            {' – '}<time dateTime={current.data.end}>{formatDate(current.data.end)}</time>.
+          </p>}
           <p className="muted hint">Несколько записей за одну дату считаются одним днём с чтением.</p>
           <div className="habit-summary-counts">
             <span>Пропуски: {current.data.not_done}</span>
