@@ -389,29 +389,61 @@ test('returns keyboard focus to the same duplicate quantity after cancelling del
   expect(writes).toEqual([])
 })
 
-test('retries an unconfirmed quantity without counting it twice', async ({ page }) => {
+test('retries an unconfirmed quantity in its original unit without counting it twice', async ({ page }) => {
   await openHabits(page)
   const habit = await addQuantityHabit(page)
-  const attempts: unknown[] = []
+  const date = page.getByLabel('День по Москве:', { exact: true })
+  const selected = await date.inputValue()
+  const attempts: { habitId: string; body: { operation_id: string; day: string; amount: string } }[] = []
+  let savedId = ''
   await page.route(/\/api\/habits\/[^/]+\/quantities$/, async route => {
-    attempts.push(route.request().postDataJSON())
+    const request = route.request()
+    const habitId = new URL(request.url()).pathname.split('/')[3]
+    expect(request.method()).toBe('POST')
+    attempts.push({ habitId, body: request.postDataJSON() })
     const response = await route.fetch()
     expect(response.status()).toBe(200)
-    if (attempts.length === 1) return route.abort('failed')
-    expect(await response.json()).toMatchObject({ replayed: true })
+    const receipt = await response.json()
+    if (attempts.length === 1) {
+      expect(receipt).toMatchObject({ replayed: false, result_id: expect.any(String) })
+      savedId = receipt.result_id
+      return route.abort('failed')
+    }
+    expect(receipt).toMatchObject({ replayed: true, result_id: savedId })
     return route.fulfill({ response })
   })
-  await habit.getByLabel('Количество (страниц)', { exact: true }).fill('12')
+  const amount = habit.getByLabel('Количество (страниц)', { exact: true })
+  await amount.fill('12')
   await habit.getByRole('button', { name: 'Записать количество' }).click()
   await expect(habit.getByRole('alert')).toHaveText('Не удалось подтвердить количество. Повторите сохранение.')
+  await expect(amount).toHaveValue('12')
   await expect(page.getByRole('button', { name: 'Вчера', exact: true })).toBeDisabled()
   const filter = page.getByLabel('Тип привычки', { exact: true })
   await expect(filter).toBeDisabled()
+
+  const expectSavedQuantity = async () => {
+    const response = await page.request.get('/api/habits/quantities', { params: { day: selected } })
+    expect(response.ok()).toBe(true)
+    const daily = await response.json()
+    const habitId = attempts[0].habitId
+    expect(daily.day).toBe(selected)
+    expect(daily.quantities.filter((row: { habit_id: string }) => row.habit_id === habitId))
+      .toMatchObject([{ id: savedId, habit_id: habitId, unit: 'страниц', amount: '12.00' }])
+    expect(daily.totals.filter((row: { habit_id: string }) => row.habit_id === habitId))
+      .toEqual([{ habit_id: habitId, unit: 'страниц', amount: '12.00' }])
+  }
+
+  expect(attempts).toHaveLength(1)
+  expect(attempts[0].body).toMatchObject({ operation_id: expect.any(String), day: selected, amount: '12' })
+  await expectSavedQuantity()
   await habit.getByRole('button', { name: 'Повторить запись количества' }).click()
   await expect(filter).toBeEnabled()
+  await expect(date).toHaveValue(selected)
   await expect(habit.getByRole('status')).toHaveText('За день: 12,00 страниц')
-  await expect(habit.getByText('Записи за день (1)', { exact: true })).toBeVisible()
+  await habit.getByText('Записи за день (1)', { exact: true }).click()
+  await expect(habit.getByRole('button', { name: 'Исправить запись: 12,00 страниц', exact: true })).toBeVisible()
   expect(attempts).toEqual([attempts[0], attempts[0]])
+  await expectSavedQuantity()
 })
 
 test('edits one amount and updates the daily total without adding an event', async ({ page }) => {
