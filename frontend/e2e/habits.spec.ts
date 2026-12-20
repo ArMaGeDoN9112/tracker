@@ -76,7 +76,7 @@ async function addCheck(page: Page) {
 test('marks today, distinguishes missing and not done, and reloads the saved status', async ({ page }) => {
   await openHabits(page)
   const habit = await addCheck(page)
-  await expect(page.getByText('День по Москве:', { exact: false })).toBeVisible()
+  await expect(page.getByLabel('День по Москве:', { exact: true })).toBeVisible()
   await expect(habit.getByRole('status')).toHaveText('Нет записи')
   await habit.getByRole('button', { name: 'Не выполнено', exact: true }).click()
   await expect(habit.getByRole('status')).toHaveText('Не выполнено')
@@ -1286,6 +1286,73 @@ test('shows a compact seven-day grid across a month boundary and opens a day wit
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(date).toHaveValue('2026-08-30')
   await expect(date).toBeFocused()
+  expect(writes).toEqual([])
+})
+
+test('opens a real skipped day from the weekly grid without changing adjacent dates', async ({ page }, info) => {
+  if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 })
+  await openHabits(page)
+  const habit = await addCheck(page)
+  const name = await habit.locator('strong').innerText()
+  const catalogue = await page.request.get('/api/habits')
+  expect(catalogue.ok()).toBe(true)
+  const id = (await catalogue.json() as { id: string; name: string }[]).find(row => row.name === name)?.id
+  expect(id).toBeTruthy()
+  const today = await page.request.get('/api/habits/marks')
+  expect(today.ok()).toBe(true)
+  const day: string = (await today.json()).day
+  const picker = page.getByLabel('День по Москве:', { exact: true })
+  await picker.fill(day)
+  const neighbor = (offset: number) => {
+    const date = new Date(`${day}T12:00:00Z`)
+    date.setUTCDate(date.getUTCDate() + offset)
+    return date.toISOString().slice(0, 10)
+  }
+  const adjacent = [neighbor(-1), neighbor(1)]
+  const read = async (date: string) => {
+    const response = await page.request.get('/api/habits/marks', { params: { day: date } })
+    expect(response.ok()).toBe(true)
+    const data = await response.json()
+    expect(data.day).toBe(date)
+    const belongsToHabit = (row: { habit_id: string }) => row.habit_id === id
+    return { marks: data.marks.filter(belongsToHabit), cleared: data.cleared_marks.filter(belongsToHabit) }
+  }
+  const daily = page.getByRole('list', { name: 'Список привычек на день' }).getByRole('listitem')
+    .filter({ has: page.getByText(name, { exact: true }) })
+  const skip = daily.getByRole('button', { name: 'Не выполнено', exact: true })
+  await expect(daily.getByRole('status')).toHaveText('Нет записи')
+  await skip.click()
+  await expect(skip).toHaveAttribute('aria-pressed', 'true')
+  const before = await Promise.all([day, ...adjacent].map(read))
+  expect(before[0].marks).toMatchObject([{ habit_id: id, status: 'not_done', revision: 1 }])
+  expect(before.slice(1)).toEqual(adjacent.map(() => ({ marks: [], cleared: [] })))
+
+  const writes: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method())) writes.push(path)
+  })
+  const summary = page.getByRole('region', { name: 'Сводка привычек' })
+  const toggle = summary.getByRole('button', { name: 'Сводка привычек', exact: true })
+  await toggle.click()
+  await summary.getByRole('button', { name: 'Неделя', exact: true }).click()
+  const row = summary.getByRole('list', { name: 'Итоги по привычкам' }).getByRole('listitem')
+    .filter({ has: page.getByText(name, { exact: true }) })
+  await expect(row.getByText('Не выполнено: 1', { exact: true })).toBeVisible()
+  await row.getByText('По дням', { exact: true }).click()
+  const grid = row.getByRole('list', { name: `Неделя: ${name}` })
+  const label = (date: string) => date.split('-').reverse().join('.')
+  await expect(grid.getByRole('img', { name: `${label(adjacent[0])}: день не учитывается`, exact: true })).toBeVisible()
+  await expect(grid.locator(`time[datetime="${adjacent[1]}"]`)).toHaveCount(0)
+  const target = grid.getByRole('button', { name: `Открыть день привычки ${label(day)}: Не выполнено`, exact: true })
+  if (info.project.name === 'phone') await target.tap()
+  else await target.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(picker).toBeFocused()
+  await expect(picker).toHaveValue(day)
+  await expect(skip).toHaveAttribute('aria-pressed', 'true')
+  await expect(daily.getByRole('status')).toHaveText('Не выполнено')
+  expect(await Promise.all([day, ...adjacent].map(read))).toEqual(before)
   expect(writes).toEqual([])
 })
 
