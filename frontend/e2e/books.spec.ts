@@ -365,7 +365,7 @@ test('explains which catalog filter hides books and resets each filter independe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('groups up to three recently read journal books without changing its selection or draft', async ({ page }) => {
+test('sorts the catalogue by reading days without changing recently read journal books or draft', async ({ page }) => {
   const author = 'Автор порядка'
   const books = [
     { id: 'tie-a', title: 'Порядок: первая на общей дате', status: 'reading' },
@@ -380,9 +380,9 @@ test('groups up to three recently read journal books without changing its select
     if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
     return route.fulfill({ json: [
       { book_id: 'older', pages: 6, last_read_day: '2026-03-03', reading_days: 1 },
-      { book_id: 'tie-b', pages: 9, last_read_day: '2026-05-04' },
+      { book_id: 'tie-b', pages: 9, last_read_day: '2026-05-04', reading_days: 3, reading_entries: 4 },
       { book_id: 'newest', pages: 2, last_read_day: '2026-06-01' },
-      { book_id: 'tie-a', pages: 11, last_read_day: '2026-05-04' },
+      { book_id: 'tie-a', pages: 11, last_read_day: '2026-05-04', reading_days: 3, reading_entries: 3 },
     ] })
   })
 
@@ -418,10 +418,24 @@ test('groups up to three recently read journal books without changing its select
   const pages = page.getByLabel('Прочитано страниц', { exact: true })
   await pages.fill('3')
 
-  await sorter.selectOption('recent')
+  await sorter.selectOption('days')
   await expect(titles).toHaveText(original)
   await expect(view.getByText('Пока показан порядок каталога без статистики чтения.')).toBeVisible()
   await view.getByRole('button', { name: 'Повторить загрузку статистики' }).click()
+  const daysFirst = [books[0].title, books[4].title, books[3].title, books[1].title, books[2].title]
+  await expect(titles).toHaveText(daysFirst)
+  await expect(sorter).toHaveValue('days')
+  await expect(options).toHaveText(labels(readingFirst))
+  const filter = view.getByLabel('Фильтр по статусу')
+  await filter.selectOption('paused')
+  await expect(titles).toHaveText(daysFirst.slice(1, 3))
+  await view.getByRole('searchbox').fill('давняя')
+  await expect(titles).toHaveText([books[3].title])
+  await expect(options).toHaveText(labels(readingFirst))
+  await view.getByRole('button', { name: 'Очистить поиск', exact: true }).click()
+  await filter.selectOption('all')
+  await expect(titles).toHaveText(daysFirst)
+  await sorter.selectOption('recent')
   await expect(titles).toHaveText(readingFirst)
   const legacyCard = view.getByRole('listitem').filter({ hasText: books[2].title })
   await expect(legacyCard.getByText(/^Записано: 2 стр\./)).toBeVisible()
@@ -452,7 +466,6 @@ test('groups up to three recently read journal books without changing its select
   await expect(options).toHaveText(labels(readingFirst))
   expect(await ids(recent)).toEqual(['newest', 'tie-a', 'tie-b'])
 
-  const filter = view.getByLabel('Фильтр по статусу')
   await filter.selectOption('reading')
   await expect(titles).toHaveText(readingFirst.slice(0, 2))
   await view.getByRole('searchbox').fill('общей')

@@ -7,7 +7,7 @@ import { useBookReadingStats } from './useBookReadingStats'
 import { bookSearchKey, bookStatuses as statuses, type BookDetails, type BookStatus } from './bookDetails'
 
 type BookStatusFilter = BookStatus | 'all' | 'unfinished'
-type BookSort = 'catalog' | 'recent' | 'title'
+type BookSort = 'catalog' | 'recent' | 'days' | 'title'
 type BookDraft = BookDetailsDraft & { status: BookStatus }
 type Book = BookDetails & { id: string; created_at: string; revision: number }
 type BookRequest = BookDetails & { operation_id: string }
@@ -102,6 +102,10 @@ export function Books({ active, csrfToken, trackingDate }: {
   }
   const stats = useBookReadingStats(active && Boolean(books?.length))
   const byBook = stats.load.state === 'ready' ? stats.load.byBook : null
+  const readingDayCount = (book: Book) => {
+    const statsRow = byBook?.get(book.id)
+    return byBook ? (statsRow ? statsRow.reading_days : 0) : undefined
+  }
   const compareReadingDate = (first: Book, second: Book) => {
     // ISO dates sort lexically. An empty date comes last; stable ties retain catalogue order.
     const a = byBook?.get(first.id)?.last_read_day ?? ''
@@ -114,6 +118,10 @@ export function Books({ active, csrfToken, trackingDate }: {
     visibleBooks = matchingBooks?.sort((first, second) => titleCollator.compare(first.title, second.title))
   } else if (sort === 'recent' && byBook) {
     visibleBooks = matchingBooks?.sort(compareReadingDate)
+  } else if (sort === 'days' && byBook) {
+    // Older servers omit reading_days: unknown counts sort after known zero.
+    visibleBooks = matchingBooks?.sort((first, second) =>
+      (readingDayCount(second) ?? -1) - (readingDayCount(first) ?? -1))
   }
   const filteredCatalogIds = matchingBooks && (query || statusFilter !== 'all')
     ? new Set(matchingBooks.map(book => book.id)) : null
@@ -384,13 +392,14 @@ export function Books({ active, csrfToken, trackingDate }: {
           <select id="book-sort" value={sort} disabled={editDraft !== null}
             onChange={event => {
               const value = event.currentTarget.value
-              setSort(value === 'recent' || value === 'title' ? value : 'catalog')
+              setSort(value === 'recent' || value === 'days' || value === 'title' ? value : 'catalog')
             }}>
             <option value="catalog">Как в каталоге</option>
             <option value="recent">Недавно читали</option>
+            <option value="days">По числу дней чтения</option>
             <option value="title">По названию</option>
           </select>
-          {sort === 'recent' && !byBook && <p className="muted">Пока показан порядок каталога без статистики чтения.</p>}
+          {(sort === 'recent' || sort === 'days') && !byBook && <p className="muted">Пока показан порядок каталога без статистики чтения.</p>}
         </div>}
         <div role="status" className="muted">
           {books && books.length > 0 && visibleBooks && (Boolean(query) || statusFilter !== 'all') && <>
@@ -409,7 +418,7 @@ export function Books({ active, csrfToken, trackingDate }: {
           : visibleBooks.length > 0 && <ul className="book-list" aria-label="Список книг">
             {visibleBooks.map(book => {
               const reading = byBook?.get(book.id)
-              const readingDays = byBook && (reading ? reading.reading_days : 0)
+              const readingDays = readingDayCount(book)
               const readingEntries = byBook && (reading ? reading.reading_entries : 0)
               const lastDay = reading?.last_read_day
               const lastDate = lastDay?.split('-').reverse().join('.')
