@@ -445,14 +445,15 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         <label className="routine-search" htmlFor="routine-catalog-search">Поиск комплексов по названию</label>
         <input id="routine-catalog-search" type="search" ref={search} value={query} autoComplete="off"
           onChange={event => setQuery(event.currentTarget.value)} />
-        {query !== '' && <button type="button" className="secondary" onClick={() => {
-          setQuery('')
-          search.current?.focus()
-        }}>Очистить поиск комплексов</button>}
         {searchTerm && matchCount !== null && <div role="status" className="muted">
           <p>Совпадений: {matchCount.toLocaleString('ru-RU')} из {state.rows.length.toLocaleString('ru-RU')}.</p>
-          {noneMatch && <p>Комплексы не найдены.</p>}
+          {noneMatch && <p id="routine-search-no-match">Комплексы не найдены.</p>}
         </div>}
+        {query !== '' && <button type="button" className="secondary"
+          aria-describedby={noneMatch ? 'routine-search-no-match' : undefined} onClick={() => {
+            setQuery('')
+            search.current?.focus()
+          }}>Очистить поиск комплексов</button>}
         {hasPinnedOutside && <p className="muted">Комплекс с незавершённой правкой или записью остаётся видимым.</p>}
         <ul aria-label="Сохранённые комплексы" hidden={noneMatch && !hasPinnedOutside}>
         {state.rows.map(row => <li key={row.id} hidden={!matches(row.name) && !pinned(row.id)}>
