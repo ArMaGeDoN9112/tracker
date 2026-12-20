@@ -23,6 +23,18 @@ const draftExerciseMeasure = {
   check: 'отметка без числа',
 } satisfies Record<Exercise['kind'], string>
 const searchKey = (text: string) => text.normalize('NFC').trim().toLowerCase()
+
+function namesWithDifferentMeasures(exercises: readonly Exercise[]) {
+  const firstKind = new Map<string, Exercise['kind']>()
+  const mixed = new Set<string>()
+  for (const exercise of exercises) {
+    const name = searchKey(exercise.name)
+    const kind = firstKind.get(name)
+    if (kind === undefined) firstKind.set(name, exercise.kind)
+    else if (kind !== exercise.kind) mixed.add(name)
+  }
+  return mixed
+}
 const itemEdits = {
   order: {
     trigger: 'Изменить порядок', title: 'Порядок упражнений', saved: 'Порядок упражнений сохранён.',
@@ -131,6 +143,7 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
     && items.every(row => row.count === '')
   const locked = saving || pending !== null
   const byId = new Map(exercises?.map(exercise => [exercise.id, exercise]))
+  const mixedExerciseNames = namesWithDifferentMeasures(exercises ?? [])
   const exerciseTerm = searchKey(exerciseQuery)
   const exerciseOptions = exercises?.filter(row => searchKey(row.name).includes(exerciseTerm)) ?? []
   const selected = exerciseOptions.find(row => row.id === exerciseId)
@@ -359,7 +372,9 @@ export function RoutineCreate({ exercises, day, refreshVersion, csrfToken, onCom
         {exerciseOptions.map(row => {
           const count = draftExerciseCounts.get(row.id)
           const badge = count ? ` · В черновике: ${count}` : ''
-          return <option key={row.id} value={row.id}>{`${row.name} (${unit(row.kind) ?? 'отметка'})${badge}`}</option>
+          const measure = mixedExerciseNames.has(searchKey(row.name))
+            ? draftExerciseMeasure[row.kind] : unit(row.kind) ?? 'отметка'
+          return <option key={row.id} value={row.id}>{`${row.name} (${measure})${badge}`}</option>
         })}
       </select>
       {selected && <p id="routine-exercise-measure" className="muted hint">
