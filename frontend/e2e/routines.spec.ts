@@ -1936,8 +1936,9 @@ test('opens recent completions and their saved snapshots without changing the se
       operation_id:crypto.randomUUID(),routine_id:routineId,day:selected,minutes,
     }})).ok()).toBe(true)
   }
+  const renamed=`Новое упражнение • ${info.project.name}`
   expect((await page.request.put(`/api/activity/exercises/${first.entries[0].id}/name`,{headers,data:{
-    operation_id:crypto.randomUUID(),expected_revision:1,name:`Новое упражнение • ${info.project.name}`,
+    operation_id:crypto.randomUUID(),expected_revision:1,name:renamed,
   }})).ok()).toBe(true)
   await page.reload()
   await date.fill(day)
@@ -1950,6 +1951,15 @@ test('opens recent completions and their saved snapshots without changing the se
     if (++historyReads===1) await route.fulfill({status:503})
     else await route.continue()
   })
+  const snapshotReads:string[]=[]
+  await page.route(url=>url.pathname===`/api/activity/routines/${first.id}/completion` && url.searchParams.get('day')===prior,
+    async route=>{
+      const request=route.request()
+      expect(request.method()).toBe('GET')
+      snapshotReads.push(request.url())
+      if (snapshotReads.length===1) await route.fulfill({status:503})
+      else await route.continue()
+    })
   page.on('request',req=>{
     if (new URL(req.url()).pathname.startsWith('/api/activity/') && req.method()!=='GET') writes.push(req.method())
   })
@@ -1973,10 +1983,31 @@ test('opens recent completions and their saved snapshots without changing the se
   await expect(recent.locator('time')).toHaveText([dayLabel,priorLabel])
   await expect(recent.getByText('Длительность не указана',{exact:false})).toBeVisible()
   await expect(recent.getByText('22 мин',{exact:false})).toHaveCount(0)
-  await recent.locator('summary').filter({hasText:priorLabel}).press('Enter')
-  const snapshot=recent.getByRole('list',{name:'Состав на момент выполнения',exact:true})
-  await expect(snapshot.getByText(first.entries[0].name,{exact:true})).toHaveCount(2)
-  await expect(snapshot.getByText(`Новое упражнение • ${info.project.name}`,{exact:true})).toHaveCount(0)
+  const current=row.getByRole('list',{name:'Текущий состав комплекса',exact:true}).getByRole('listitem')
+  const currentPlan=[`${renamed} · 30 сек`,first.entries[1].name,`${renamed} · 12 сек`]
+  await expect(current).toHaveText(currentPlan)
+  expect(snapshotReads).toEqual([])
+  const priorEntry=recent.locator('details').filter({has:page.getByText(priorLabel,{exact:true})})
+  const priorToggle=priorEntry.locator('summary')
+  const snapshot=priorEntry.getByRole('list',{name:'Состав на момент выполнения',exact:true})
+  await priorToggle.press('Enter')
+  await expect(priorEntry.getByRole('alert')).toHaveText('Не удалось загрузить сохранённый состав.')
+  await expect(snapshot).toHaveCount(0)
+  await expect(current).toHaveText(currentPlan)
+  await expect(date).toHaveValue(day)
+  expect(snapshotReads).toHaveLength(1)
+  expect(writes).toEqual([])
+
+  await priorEntry.getByRole('button',{name:'Повторить загрузку состава',exact:true}).press('Enter')
+  await expect(priorToggle).toBeFocused()
+  await expect(snapshot.getByRole('listitem')).toHaveText([
+    `${first.entries[0].name} · Плановое время: 30 сек`,
+    `${first.entries[1].name} · Отметка`,
+    `${first.entries[0].name} · Плановое время: 12 сек`,
+  ])
+  await expect(priorEntry.getByRole('alert')).toHaveCount(0)
+  await expect(current).toHaveText(currentPlan)
+  expect(snapshotReads).toEqual([snapshotReads[0],snapshotReads[0]])
   await expect(date).toHaveValue(day)
   await expect(totals.getByText('Выполнено комплексов: 3',{exact:true})).toBeVisible()
   expect(writes).toEqual([])
