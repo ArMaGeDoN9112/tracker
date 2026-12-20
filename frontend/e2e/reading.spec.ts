@@ -1681,6 +1681,7 @@ test('offers first book only after empty catalogue loads and focuses the preserv
 })
 
 test('labels both reading summary dates as included when switching period by keyboard', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 720 })
   await openBooks(page)
   const book = await newBook(page)
   const year = testInfo.project.name === 'phone' ? 1974 : 1973
@@ -1717,8 +1718,20 @@ test('labels both reading summary dates as included when switching period by key
   await page.keyboard.press('Enter')
   const range = summary.getByText(/Период по Москве:.*обе даты включены/)
   await expect(range).toBeVisible()
-  await expect(range.locator('time[datetime]').first()).toHaveAttribute('datetime', start7)
-  await expect(range.locator('time[datetime]').last()).toHaveAttribute('datetime', end)
+  const visibleRange = () => range.evaluate(el => {
+    const copy = el.cloneNode(true) as HTMLElement
+    copy.querySelectorAll('.sr-only').forEach(node => node.remove())
+    return copy.textContent?.replace(/\s+/g, ' ').trim()
+  })
+  const assertCompact = async (start: string, last: string, short: string, fullStart: string, fullLast: string) => {
+    const startTime = range.locator(`time[datetime="${start}"]`)
+    await expect(startTime.locator('[aria-hidden="true"]')).toHaveText(short)
+    await expect(startTime.locator('.sr-only:not([aria-hidden])')).toHaveText(fullStart)
+    await expect(range.locator(`time[datetime="${last}"]`)).toHaveText(fullLast)
+    expect(await visibleRange()).toBe(`Период по Москве: ${short} – ${fullLast} · обе даты включены`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await assertCompact(start7, end, '01', `01.01.${year}`, `07.01.${year}`)
   await expect(summary.getByText('Всего: 12 стр.', { exact: true })).toBeVisible()
 
   const period30 = summary.getByRole('button', { name: '30 дней', exact: true })
@@ -1729,9 +1742,16 @@ test('labels both reading summary dates as included when switching period by key
   await expect(range).toBeVisible()
   await expect(range.locator('time[datetime]').first()).toHaveAttribute('datetime', start30)
   await expect(range.locator('time[datetime]').last()).toHaveAttribute('datetime', end)
+  expect(await visibleRange()).toBe(`Период по Москве: 09.12.${year - 1} – 07.01.${year} · обе даты включены`)
   await expect(summary.getByText('Всего: 15 стр.', { exact: true })).toBeVisible()
   await expect(day).toHaveValue(end)
-  expect(queries).toEqual([`?days=7&end=${end}`, `?days=30&end=${end}`])
+  const late = `${year}-01-31`
+  await day.fill(late)
+  await expect(summary.getByText('Всего: 30 стр.', { exact: true })).toBeVisible()
+  await expect(period30).toHaveAttribute('aria-pressed', 'true')
+  await assertCompact(`${year}-01-02`, late, '02', `02.01.${year}`, `31.01.${year}`)
+  await expect(day).toHaveValue(late)
+  expect(queries).toEqual([`?days=7&end=${end}`, `?days=30&end=${end}`, `?days=30&end=${late}`])
   expect(writes).toEqual([])
 })
 
@@ -1911,7 +1931,10 @@ test('filters displayed reading days without changing totals or writing records'
   await expect(missingDay).toHaveCount(0)
   await expect(headline.getByRole('status')).toHaveText('Всего: 5 стр.')
   await expect(readingDays).toHaveText('Дни с чтением: 1')
-  await expect(range).toHaveText([`19.${month}.1985`, `25.${month}.1985`])
+  await expect(range.first()).toHaveAttribute('datetime', `1985-${month}-19`)
+  await expect(range.first().locator('[aria-hidden="true"]')).toHaveText('19')
+  await expect(range.first().locator('.sr-only')).toHaveText(`19.${month}.1985`)
+  await expect(range.last()).toHaveText(`25.${month}.1985`)
   await expect(day).toHaveValue(end)
 
   await summary.getByRole('button', { name: '30 дней', exact: true }).click()

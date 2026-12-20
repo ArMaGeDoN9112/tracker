@@ -17,6 +17,18 @@ type Result = { key: string; data: ReadingPeriod } | { key: string; data: null }
 const formatDate = (date: string) => date.split('-').reverse().join('.')
 const pages = (total: number) => total.toLocaleString('ru-RU')
 
+function ReadingSummaryRange({ start, end }: Pick<ReadingPeriod, 'start' | 'end'>) {
+  const compact = start.slice(0, 7) === end.slice(0, 7)
+  return <p className="muted habit-summary-range">
+    Период по Москве: <time dateTime={start}>{compact ? <>
+      <span aria-hidden="true">{start.slice(8)}</span>
+      <span className="sr-only">{formatDate(start)}</span>
+    </> : formatDate(start)}</time>
+    {' – '}<time dateTime={end}>{formatDate(end)}</time>
+    {' · обе даты включены'}
+  </p>
+}
+
 function PeriodBookTotals({ totals, filterBookId, setFilterBookId }: {
   totals: BookTotal[]; filterBookId: string; setFilterBookId: (id: string) => void
 }) {
@@ -167,11 +179,7 @@ export function ReadingSummary({ day, version, dayLocked, openDay, readingBookFi
           <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить загрузку сводки чтения</button>
         </>}
         {current?.data && <>
-          <p className="muted habit-summary-range">
-            Период по Москве: <time dateTime={current.data.start}>{formatDate(current.data.start)}</time>
-            {' – '}<time dateTime={current.data.end}>{formatDate(current.data.end)}</time>
-            {' · обе даты включены'}
-          </p>
+          <ReadingSummaryRange start={current.data.start} end={current.data.end} />
           <div className="reading-period-totals">
             <p role="status">Всего: {pages(current.data.total_pages)} стр.</p>
             <span>Дни с чтением: {pages(current.data.done)}</span>
