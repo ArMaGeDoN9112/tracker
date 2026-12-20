@@ -60,6 +60,49 @@ test('records whole pages across books, adds them up, and keeps Moscow days sepa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('rejects zero pages on the phone and saves exactly one page after correction', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'Checks the touch layout and numeric input hint')
+  await page.setViewportSize({ width: 320, height: 720 })
+  await openBooks(page)
+  const book = await newBook(page)
+  const selectedDay = '1972-06-11'
+  const day = page.getByLabel('День чтения по Москве', { exact: true })
+  const empty = page.getByText('За этот день записей чтения нет.', { exact: true })
+  const input = pages(page)
+  const submit = save(page)
+  const writes: unknown[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/reading' && request.method() === 'POST') {
+      writes.push(request.postDataJSON())
+    }
+  })
+
+  await day.fill(selectedDay)
+  await expect(empty).toBeVisible()
+  await bookPicker(page).selectOption({ label: book })
+  const bookId = await bookPicker(page).inputValue()
+  await expect(input).toHaveAttribute('inputmode', 'numeric')
+  await input.fill('0')
+  await submit.tap()
+  const error = page.getByRole('alert').filter({ hasText: 'Введите положительное целое число страниц' })
+  await expect(error).toBeVisible()
+  await expect(empty).toBeVisible()
+  await expect(day).toHaveValue(selectedDay)
+  await expect(bookPicker(page)).toHaveValue(bookId)
+  expect(writes).toEqual([])
+
+  await input.fill('1')
+  await submit.tap()
+  await expect(error).toHaveCount(0)
+  await expect(day).toHaveValue(selectedDay)
+  await expect(page.getByText('За день: 1 стр.', { exact: true })).toBeVisible()
+  await expect(totals(page).getByText(`${book}: 1 стр.`, { exact: true })).toBeVisible()
+  await page.getByText('Отдельные записи (1)', { exact: true }).tap()
+  await expect(page.getByRole('list', { name: 'Записи чтения' }).getByRole('listitem')).toHaveCount(1)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ book_id: bookId, day: selectedDay, pages: 1 })
+})
+
 test('shows newest records first and keeps edited records in place', async ({ page }, testInfo) => {
   await openBooks(page)
   const book = await newBook(page)
