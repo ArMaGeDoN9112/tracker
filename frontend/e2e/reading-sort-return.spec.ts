@@ -4,9 +4,11 @@ import { expect, test } from '@playwright/test'
 test('keeps catalogue title order and the Moscow day on return from the reading summary', async ({ page }, info) => {
   const phone = info.project.name === 'phone'
   if (phone) await page.setViewportSize({ width: 320, height: 720 })
-  const year = (phone ? 1937 : 1938) + info.repeatEachIndex
-  const recordedDay = `${year}-06-04`
-  const summaryEnd = `${year}-06-08`
+  // The backend is shared: separate projects by month and repeats by year.
+  const year = 1937 + info.repeatEachIndex
+  const month = phone ? '02' : '04'
+  const recordedDay = `${year}-${month}-04`
+  const summaryEnd = `${year}-${month}-08`
   const suffix = randomUUID().slice(0, 8)
   const first = `Атлас ${suffix}`
   const last = `Якорь ${suffix}`
@@ -57,7 +59,7 @@ test('keeps catalogue title order and the Moscow day on return from the reading 
   await toggle.click()
   await expect(summary.getByRole('status')).toHaveText('Всего: 13 стр.')
   await summary.getByText('Чтение по дням', { exact: true }).click()
-  const openDay = summary.getByRole('button', { name: `Открыть день чтения 04.06.${year}`, exact: true })
+  const openDay = summary.getByRole('button', { name: `Открыть день чтения 04.${month}.${year}`, exact: true })
   if (phone) await openDay.tap()
   else await openDay.press('Enter')
   await expect(habitDay).toHaveValue(recordedDay)
