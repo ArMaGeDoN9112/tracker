@@ -60,6 +60,62 @@ test('backup state loads once and stays unchanged while the page is open', async
   expect(reads).toBe(1)
 })
 
+test('settings replace verified backup facts with unknown on 503 and recover on reopening', async ({ page }) => {
+  const reads: string[] = []
+  const unexpectedApiRequests: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/export' ||
+        (path.startsWith('/api/') && method !== 'GET' && path !== '/api/auth/login')) {
+      unexpectedApiRequests.push(`${method} ${path}`)
+    }
+  })
+  let unavailable = false
+  let stamp = '19'
+  await page.route('**/api/backup-status', route => {
+    reads.push(route.request().method())
+    if (unavailable) return route.fulfill({ status: 503, json: { detail: 'Synthetic temporary failure' } })
+    return route.fulfill({ json: {
+      last_external_success: `2026-10-${stamp}T12:00:00Z`,
+      last_local_success: null,
+      last_verification: `2026-10-${stamp}T13:00:00Z`,
+      overdue: false, error: null, verification_error: null,
+    } })
+  })
+
+  await page.goto('/?section=settings')
+  await page.getByLabel('Логин', { exact: true }).fill('synthetic-owner')
+  await page.getByLabel('Пароль', { exact: true }).fill('😀'.repeat(600))
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const backup = page.getByRole('region', { name: 'Резервное копирование' })
+  const created = backup.getByText('Внешняя копия создана', { exact: false })
+  const lastVerification = backup.getByText('Последняя успешная проверка восстановления:', { exact: true })
+  await expect(created).toBeVisible()
+  await expect(lastVerification).toBeVisible()
+  await expect(backup).toContainText('19.10.2026, 16:00')
+  await expect(backup.getByRole('alert')).toHaveCount(0)
+
+  unavailable = true
+  await page.reload()
+  await expect(backup.getByRole('alert')).toContainText('Состояние резервирования неизвестно.')
+  await expect(created).toHaveCount(0)
+  await expect(lastVerification).toHaveCount(0)
+  await expect(backup).not.toContainText('19.10.2026')
+  await expect(backup).not.toContainText('Synthetic temporary failure')
+
+  unavailable = false
+  stamp = '20'
+  await page.reload()
+  await expect(created).toBeVisible()
+  await expect(lastVerification).toBeVisible()
+  await expect(backup).toContainText('20.10.2026, 16:00')
+  await expect(backup).not.toContainText('19.10.2026')
+  await expect(backup.getByRole('alert')).toHaveCount(0)
+  expect(reads).toEqual(['GET', 'GET', 'GET'])
+  expect(unexpectedApiRequests).toEqual([])
+})
+
 test('delayed backup success from a previous login cannot replace a newer unknown state', async ({ page }) => {
   await page.clock.install()
   let release!: () => void
