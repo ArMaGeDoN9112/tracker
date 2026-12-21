@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { privateFetch } from './access'
+import { BookRecentReading } from './BookRecentReading'
 import { BookDetailsFields, type BookDetailsDraft } from './BookDetailsFields'
 import { ReadingLog, type ReadingLogHandle } from './ReadingLog'
 import type { TrackingDate } from './trackingDate'
@@ -60,6 +61,7 @@ export function Books({ active, csrfToken, trackingDate }: {
 }) {
   const [catalog, setCatalog] = useState<Catalog>({ state: 'loading' })
   const [version, setVersion] = useState(0)
+  const [readingRevision, setReadingRevision] = useState(0)
   const [sort, setSort] = useState<BookSort>('catalog')
   const [statusFilter, setStatusFilter] = useState<BookStatusFilter>('all')
   const [search, setSearch] = useState('')
@@ -325,6 +327,7 @@ export function Books({ active, csrfToken, trackingDate }: {
       onStartFirstBook={active && !createFieldsLocked ? focusNewBookTitle : undefined} onEntriesChanged={() => {
       setReadingChoiceError(null)
       stats.refresh()
+      setReadingRevision(value => value + 1)
     }} />
     {active && <div className="book-layout">
       <section aria-labelledby="book-create-heading">
@@ -490,6 +493,8 @@ export function Books({ active, csrfToken, trackingDate }: {
                     disabled={saving || savingEdit || pending !== null || editPending !== null}
                     onClick={() => openEdit(book, 'metadata')}>Изменить карточку</button>
                 </div>}
+              {editDraft?.bookId !== book.id && <BookRecentReading bookId={book.id} title={book.title}
+                author={book.author} revision={readingRevision} />}
               {readingChoiceError?.bookId === book.id && <p role="status">{readingChoiceError.text}</p>}
             </li>})}
           </ul>)}
