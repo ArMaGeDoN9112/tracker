@@ -167,6 +167,54 @@ def test_clear_mark_keeps_revision_and_does_not_export_an_explicit_skip(marked_h
     assert day["cleared_marks"] == []
 
 
+def test_export_keeps_edited_habit_and_only_its_active_daily_marks(marked_habit):
+    client, habit_id, clock = marked_habit
+    path = f"/api/habits/{habit_id}/marks"
+    cleared_day, kept_day = "2026-10-19", "2026-10-20"
+    first_mark = {
+        "operation_id": str(uuid4()), "day": cleared_day, "status": "done", "expected_revision": 0,
+    }
+    created = client.post(path, json=first_mark)
+    assert created.status_code == 200
+    cleared_id = created.json()["result_id"]
+    clock[0] += 1000
+    kept = client.post(path, json=first_mark | {"operation_id": str(uuid4()), "day": kept_day})
+    assert kept.status_code == 200
+    kept_id = kept.json()["result_id"]
+    assert kept_id != cleared_id
+
+    original = client.get("/api/export")
+    assert original.status_code == 200
+    before = original.json()
+    assert len(before["habits"]) == 1
+    habit = before["habits"][0]
+    assert (habit["id"], habit["description"]) == (habit_id, "")
+    marks = {entry["id"]: entry for entry in before["habit_marks"]}
+    assert len(before["habit_marks"]) == 2 and set(marks) == {cleared_id, kept_id}
+
+    description = "Синтетическое описание после правки"
+    edited = client.put(f"/api/habits/{habit_id}/metadata", json={
+        "operation_id": str(uuid4()), "expected_revision": 1, "name": habit["name"], "description": description,
+    })
+    assert edited.status_code == 200
+    assert (edited.json()["result_id"], edited.json()["revision"]) == (habit_id, 2)
+    clear = first_mark | {"operation_id": str(uuid4()), "status": None, "expected_revision": 1}
+    removed = client.post(path, json=clear)
+    assert removed.status_code == 200
+    assert (removed.json()["result_id"], removed.json()["revision"]) == (cleared_id, 2)
+    assert client.post(path, json=clear).json() == removed.json() | {"replayed": True}
+    assert client.get("/api/habits/marks", params={"day": cleared_day}).json() == {
+        "day": cleared_day, "marks": [], "cleared_marks": [{"habit_id": habit_id, "revision": 2}],
+    }
+
+    response = client.get("/api/export")
+    assert response.status_code == 200
+    exported = response.json()
+    assert exported["habits"] == [habit | {"description": description}]
+    # The tombstone remains in live revision history, but is not a second exported mark.
+    assert exported["habit_marks"] == [marks[kept_id]]
+
+
 def test_migration_preserves_existing_mark(tmp_path):
     from pathlib import Path
 
