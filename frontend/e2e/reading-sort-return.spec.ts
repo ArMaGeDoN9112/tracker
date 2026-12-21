@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 test('keeps catalogue title order and the Moscow day on return from the reading summary', async ({ page }, info) => {
   const phone = info.project.name === 'phone'
   if (phone) await page.setViewportSize({ width: 320, height: 720 })
-  const year = (phone ? 1964 : 1954) + info.repeatEachIndex
+  const year = (phone ? 1937 : 1938) + info.repeatEachIndex
   const recordedDay = `${year}-06-04`
   const summaryEnd = `${year}-06-08`
   const suffix = randomUUID().slice(0, 8)
@@ -63,6 +63,8 @@ test('keeps catalogue title order and the Moscow day on return from the reading 
   await expect(habitDay).toHaveValue(recordedDay)
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(habit.getByRole('status')).toHaveText('Выполнено · 13 стр.')
+  const habitsUrl = page.url()
+  expect(new URL(habitsUrl).searchParams.get('section')).toBe('habits')
   await habit.getByRole('link', { name: 'Открыть книги', exact: true }).click()
   await expect(date).toHaveValue(recordedDay)
   await expect(journalTotal.getByText(`${label}: 13 стр.`, { exact: true })).toBeVisible()
@@ -79,5 +81,20 @@ test('keeps catalogue title order and the Moscow day on return from the reading 
   await expect(date).toHaveValue(recordedDay)
   await expect(journalTotal.getByText(`${label}: 13 стр.`, { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  // Browser history restores the section, while both screens retain the
+  // shared historical working day selected in the summary.
+  const booksUrl = page.url()
+  expect(new URL(booksUrl).searchParams.get('section')).toBe('books')
+  await page.goBack()
+  await expect(page).toHaveURL(habitsUrl)
+  await expect(page.getByRole('heading', { name: 'Привычки', exact: true, level: 1 })).toBeVisible()
+  await expect(habitDay).toHaveValue(recordedDay)
+  await expect(habit.getByRole('status')).toHaveText('Выполнено · 13 стр.')
+  await page.goForward()
+  await expect(page).toHaveURL(booksUrl)
+  await expect(page.getByRole('heading', { name: 'Книги', exact: true, level: 1 })).toBeVisible()
+  await expect(date).toHaveValue(recordedDay)
+  await expect(journalTotal.getByText(`${label}: 13 стр.`, { exact: true })).toBeVisible()
   expect(writes).toEqual([])
 })
