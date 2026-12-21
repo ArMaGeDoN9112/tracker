@@ -50,6 +50,14 @@ class SqliteReading:
         ).order_by(reading_entry.c.book_id)
         return [BookReadingStats.model_validate(row) for row in self.connection.execute(query).mappings()]
 
+    def recent_entries(self, book_id: str, limit: int) -> list[ReadingEntry]:
+        query = select(reading_entry).where(
+            reading_entry.c.book_id == book_id, reading_entry.c.deleted_at.is_(None),
+        ).order_by(
+            reading_entry.c.day.desc(), reading_entry.c.created_at.desc(), reading_entry.c.id.desc(),
+        ).limit(limit)
+        return [ReadingEntry.model_validate(row) for row in self.connection.execute(query).mappings()]
+
     def skipped_days(self, start: date, end: date) -> set[date]:
         query = select(reading_skip.c.day).where(
             reading_skip.c.day.between(start.isoformat(), end.isoformat()), reading_skip.c.active.is_(True),

@@ -55,6 +55,11 @@ class ReadingDay(BaseModel):
     skip_revision: int
 
 
+class RecentReadingEntries(BaseModel):
+    entries: list[ReadingEntry]
+    has_more: bool
+
+
 class ReadingPageDay(BaseModel):
     day: date
     pages: int
@@ -81,6 +86,7 @@ class ReadingStore(Protocol):
     def book_page_days(self, start: date, end: date) -> list[ReadingBookDayTotal]: ...
     def skipped_days(self, start: date, end: date) -> set[date]: ...
     def book_stats(self) -> list[BookReadingStats]: ...
+    def recent_entries(self, book_id: str, limit: int) -> list[ReadingEntry]: ...
     def add(self, entry: ReadingEntry) -> None: ...
     def get(self, entry_id: str) -> ReadingEntry | None: ...
     def update(self, entry: ReadingEntry) -> None: ...
@@ -138,6 +144,19 @@ class ListBookReadingStats:
     def execute(self) -> list[BookReadingStats]:
         with self.uow() as uow:
             return uow.reading.book_stats()
+
+
+@dataclass
+class ListRecentBookReading:
+    uow: ReadingUowFactory
+
+    def execute(self, book_id: UUID, limit: int) -> RecentReadingEntries:
+        key = str(book_id)
+        with self.uow() as uow:
+            if not uow.reading.book_exists(key):
+                raise NotFound("Книга не найдена.")
+            entries = uow.reading.recent_entries(key, limit + 1)
+        return RecentReadingEntries(entries=entries[:limit], has_more=len(entries) > limit)
 
 
 class InvalidReadingSummary(ApplicationError):

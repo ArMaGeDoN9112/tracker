@@ -387,3 +387,63 @@ def test_book_reading_stats_sum_active_entries_and_use_latest_moscow_day(diary):
     assert stats() == {first: (9, old, old, 1, 1)}
     client.cookies.clear()
     assert client.get(path).status_code == 401
+
+
+def test_recent_book_entries_are_bounded_by_book_and_moscow_day(diary, monkeypatch):
+    _, database = diary
+    now = [milliseconds(datetime(2026, 12, 6, 20, 59, 59, tzinfo=UTC))]
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: now[0])
+    # The registered use cases capture the clock at application construction.
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as recent_client:
+        login(recent_client)
+        recent_client.headers.update({
+            "Origin": ORIGIN, "X-CSRF-Token": recent_client.get("/api/auth/csrf").json()["csrf_token"],
+        })
+        book = create_book(recent_client)
+        same_title = create_book(recent_client)
+        path = f"{URL}/books/{book}/recent"
+        assert recent_client.get(path).json() == {"entries": [], "has_more": False}
+        assert recent_client.get(f"{URL}/books/{uuid4()}/recent").status_code == 404
+
+        def log(book_id, day, pages):
+            response = recent_client.post(URL, json=reading(book_id, day, pages))
+            assert response.status_code == 200
+            return response.json()["result_id"]
+
+        first = log(book, "2026-12-06", 11)
+        second = log(book, "2026-12-06", 12)
+        removed = log(book, "2026-12-06", 99)
+        other = log(same_title, "2026-12-06", 9)
+        now[0] += 1000  # Moscow midnight, then a late insert for an older date.
+        backdated = log(book, "2026-11-30", 7)
+        response = recent_client.post(f"{URL}/{removed}/delete", json={
+            "operation_id": str(uuid4()), "expected_revision": 1,
+        })
+        assert response.status_code == 200
+        day_url = f"{URL}?day=2026-12-06"
+        before_day = recent_client.get(day_url).json()
+        before_export = recent_client.get("/api/export").json()
+
+        response = recent_client.get(path, params={"limit": 2})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        both = sorted((first, second), reverse=True)
+        assert [x["id"] for x in response.json()["entries"]] == both
+        assert response.json()["has_more"] is True
+        limit_exact = recent_client.get(path, params={"limit": 3}).json()
+        assert [x["id"] for x in limit_exact["entries"]] == both + [backdated]
+        assert [x["day"] for x in limit_exact["entries"]] == ["2026-12-06", "2026-12-06", "2026-11-30"]
+        assert {x["book_id"] for x in limit_exact["entries"]} == {book}
+        assert {x["pages"] for x in limit_exact["entries"]} == {7, 11, 12}
+        assert limit_exact["has_more"] is False
+        assert recent_client.get(path).json() == limit_exact
+        assert [x["id"] for x in recent_client.get(f"{URL}/books/{same_title}/recent").json()["entries"]] == [other]
+        for invalid in ("0", "51", "bad"):
+            assert recent_client.get(path, params={"limit": invalid}).status_code == 422
+        assert recent_client.get(f"{URL}/books/not-a-uuid/recent").status_code == 422
+        assert recent_client.get(day_url).json() == before_day
+        after_export = recent_client.get("/api/export").json()
+        assert after_export["reading_entries"] == before_export["reading_entries"]
+        assert after_export["books"] == before_export["books"]
+        recent_client.cookies.clear()
+        assert recent_client.get(path).status_code == 401
