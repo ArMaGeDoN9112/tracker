@@ -253,3 +253,70 @@ def test_edit_description_on_archive_day_preserves_mark_history_and_access(diary
         assert read("/marks", archive) == archived_marks
         assert read("/lifecycle", prior) == prior_state
         assert read("/lifecycle", archive) == archived_state
+
+
+def test_month_summary_keeps_active_day_between_two_pauses(diary, monkeypatch):
+    _, database = diary
+    now = datetime(2026, 12, 30, 9, tzinfo=UTC)
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: milliseconds(now))
+    first, between, end = "2026-12-30", "2027-01-02", "2027-01-05"
+    paused_days = ["2026-12-31", "2027-01-01", "2027-01-03", "2027-01-04"]
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        name = "Синтетическая привычка между паузами"
+        created = client.post(BASE, json={"operation_id": str(uuid4()), "name": name, "kind": "check"})
+        assert created.status_code == 200
+        habit_id = created.json()["result_id"]
+        path = f"{BASE}/{habit_id}"
+
+        def schedule(day, status, revision):
+            response = client.put(f"{path}/lifecycle", json=plan(status, day, revision - 1))
+            assert response.status_code == 200
+            assert response.json()["revision"] == revision
+
+        def mark(day, status="done"):
+            return client.post(f"{path}/marks", json={
+                "operation_id": str(uuid4()), "day": day, "status": status, "expected_revision": 0,
+            })
+
+        assert mark(first, "not_done").status_code == 200
+        schedule(paused_days[0], "paused", 1)
+        now += timedelta(days=2)
+        schedule(between, "active", 2)
+        now += timedelta(days=1)
+        middle_mark = mark(between)
+        assert middle_mark.status_code == 200
+        schedule(paused_days[2], "paused", 3)
+        now += timedelta(days=2)
+        schedule(end, "active", 4)
+        now += timedelta(days=1)
+
+        for day in [first, between, end, *paused_days]:
+            lifecycle = client.get(f"{BASE}/lifecycle", params={"day": day})
+            assert lifecycle.status_code == 200
+            [state] = lifecycle.json()["habits"]
+            assert state["habit_id"] == habit_id
+            assert state["status"] == ("paused" if day in paused_days else "active")
+            if day in paused_days:
+                assert mark(day).status_code == 422
+
+        response = client.get(f"{BASE}/summary", params={"days": 30, "end": end})
+        assert response.status_code == 200
+        summary = response.json()
+        assert (summary["start"], summary["end"]) == ("2026-12-07", end)
+        [row] = summary["habits"]
+        assert (row["habit_id"], row["name"]) == (habit_id, name)
+        assert (row["done"], row["not_done"], row["no_record"]) == (1, 1, 1)
+        assert row["paused_days"] == paused_days
+        assert row["days"] == [
+            {"day": first, "status": "not_done"},
+            {"day": between, "status": "done"},
+            {"day": end, "status": "no_record"},
+        ]
+        response = client.get(f"{BASE}/marks", params={"day": between})
+        assert response.status_code == 200
+        [saved] = response.json()["marks"]
+        assert (saved["habit_id"], saved["id"], saved["status"], saved["revision"]) == (
+            habit_id, middle_mark.json()["result_id"], "done", 1,
+        )
