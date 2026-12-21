@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
-test('opens recent reading by book ID on demand without changing the diary draft', async ({ page }, info) => {
+test('groups recent reading by Moscow month without changing records or draft', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 720 })
   const requests: string[] = []
   let firstBook = ''
@@ -49,7 +49,8 @@ test('opens recent reading by book ID on demand without changing the diary draft
   const secondBook = await create(authors[1])
   const day = info.project.name === 'phone' ? '1931-08-06' : '1931-08-05'
   const oldDay = info.project.name === 'phone' ? '1931-07-30' : '1931-07-29'
-  for (const [savedDay, pages] of [[day, 8], [oldDay, 5]] as const) {
+  const previousYear = info.project.name === 'phone' ? '1930-08-06' : '1930-08-05'
+  for (const [savedDay, pages] of [[day, 8], [oldDay, 5], [previousYear, 2], [day, 3]] as const) {
     const write = await page.request.post('/api/reading', {
       headers, data: { operation_id: randomUUID(), book_id: firstBook, day: savedDay, pages },
     })
@@ -61,6 +62,16 @@ test('opens recent reading by book ID on demand without changing the diary draft
     return response.json()
   }
   const baseline = await getDay()
+  const getRecent = async () => {
+    const response = await page.request.get(`/api/reading/books/${firstBook}/recent`)
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
+  const recentBaseline = await getRecent()
+  const expectedRows = [
+    [day, 3], [day, 8], [oldDay, 5], [previousYear, 2],
+  ]
+  expect(new Set(recentBaseline.entries.map((entry: { id: string }) => entry.id)).size).toBe(4)
   await page.reload()
   const journal = page.getByRole('region', { name: 'Записать чтение', exact: true })
   const picker = journal.getByLabel('Книга', { exact: true })
@@ -71,7 +82,7 @@ test('opens recent reading by book ID on demand without changing the diary draft
   const panel = (author: string) => catalog.getByRole('region', { name: label(author), exact: true })
   await expect(opener(authors[0])).toBeVisible()
   await date.fill(day)
-  await expect(journal.getByText('За день: 8 стр.', { exact: true })).toBeVisible()
+  await expect(journal.getByText('За день: 11 стр.', { exact: true })).toBeVisible()
   await picker.selectOption(secondBook)
   await pages.fill('3')
   expect(requests).toEqual([])
@@ -90,9 +101,24 @@ test('opens recent reading by book ID on demand without changing the diary draft
   await expect(first.getByRole('status')).toHaveText('Не удалось загрузить записи чтения.')
   await first.getByRole('button', { name: 'Повторить загрузку записей', exact: true }).click()
   await expect(first.getByText('Показана только последняя часть истории.', { exact: true })).toBeVisible()
-  const rows = first.getByRole('list', { name: 'Последние записи', exact: true }).getByRole('listitem')
-  await expect(rows).toHaveText([`${day.split('-').reverse().join('.')} · 8 стр.`, `${oldDay.split('-').reverse().join('.')} · 5 стр.`])
-  await expect(first.locator('time')).toHaveCount(2)
+  const months = ['август 1931', 'июль 1931', 'август 1930']
+  await expect(first.getByRole('heading', { level: 4 })).toHaveText(months)
+  const lists = first.getByRole('list')
+  await expect(lists).toHaveCount(3)
+  for (const [index, month] of months.entries()) {
+    await expect(lists.nth(index)).toHaveAccessibleName(month)
+  }
+  const rows = first.getByRole('listitem')
+  const labels = (entries: [string, number][]) => entries.map(([date, count]) =>
+    `${date.split('-').reverse().join('.')} · ${count} стр.`)
+  // Millisecond ties can order the two same-day entries by ID. Preserve API order.
+  expect(recentBaseline.entries.map((e: { day: string; pages: number }) => [e.day, e.pages]).sort())
+    .toEqual(expectedRows.sort())
+  await expect(rows).toHaveText(labels(recentBaseline.entries.map(
+    (entry: { day: string; pages: number }) => [entry.day, entry.pages],
+  )))
+  expect(await first.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))))
+    .toEqual([day, day, oldDay, previousYear])
   expect(await first.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await first.getByRole('button', { name: 'Закрыть записи', exact: true }).click()
   await expect(first).toHaveCount(0)
@@ -110,4 +136,5 @@ test('opens recent reading by book ID on demand without changing the diary draft
   expect(requests).toEqual([firstBook, firstBook, secondBook])
   expect(writes).toEqual([])
   expect(await getDay()).toEqual(baseline)
+  expect(await getRecent()).toEqual(recentBaseline)
 })

@@ -5,6 +5,37 @@ type BookReadingEntry = { id: string; book_id: string; day: string; pages: numbe
 type RecentReading = { entries: BookReadingEntry[]; has_more: boolean }
 type HistoryState = { key: string; kind: 'error' } | { key: string; kind: 'ready'; data: RecentReading }
 
+const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', timeZone: 'UTC' })
+
+function groupReadingMonths(entries: BookReadingEntry[]): Map<string, BookReadingEntry[]> {
+  const groups = new Map<string, BookReadingEntry[]>()
+  for (const entry of entries) {
+    // day is already a Moscow calendar date, not the timestamp of the write.
+    const month = entry.day.slice(0, 7)
+    const group = groups.get(month)
+    if (group) group.push(entry)
+    else groups.set(month, [entry])
+  }
+  return groups
+}
+
+function ReadingMonths({ entries }: { entries: BookReadingEntry[] }) {
+  return <div className="book-recent-months">
+    {Array.from(groupReadingMonths(entries), ([month, rows]) => {
+      const label = `${monthName.format(new Date(`${month}-01T00:00:00Z`))} ${month.slice(0, 4)}`
+      return <div key={month}>
+        <h4>{label}</h4>
+        <ol aria-label={label} className="book-recent-entries">
+          {rows.map(entry => <li key={entry.id}>
+            <time dateTime={entry.day}>{entry.day.split('-').reverse().join('.')}</time>
+            {' · '}{entry.pages.toLocaleString('ru-RU')} стр.
+          </li>)}
+        </ol>
+      </div>
+    })}
+  </div>
+}
+
 export function BookRecentReading({ bookId, title, author, revision }: {
   bookId: string; title: string; author: string; revision: number
 }) {
@@ -44,7 +75,8 @@ function RecentEntries({ bookId, revision, panelId, label, close }: {
         if (!response.ok) throw new Error()
         const data: RecentReading = await response.json()
         if (!Array.isArray(data.entries) || typeof data.has_more !== 'boolean'
-          || data.entries.some(entry => entry.book_id !== bookId)) throw new Error()
+          || data.entries.some(entry => entry.book_id !== bookId
+            || typeof entry.day !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(entry.day))) throw new Error()
         if (!controller.signal.aborted) setState({ key, kind: 'ready', data })
       } catch {
         if (!controller.signal.aborted) setState({ key, kind: 'error' })
@@ -68,12 +100,7 @@ function RecentEntries({ bookId, revision, panelId, label, close }: {
       ? <p role="status">У этой книги пока нет записей чтения.</p>
       : <>
         {current.data.has_more && <p>Показана только последняя часть истории.</p>}
-        <ol aria-label="Последние записи" className="book-recent-entries">
-          {current.data.entries.map(entry => <li key={entry.id}>
-            <time dateTime={entry.day}>{entry.day.split('-').reverse().join('.')}</time>
-            {' · '}{entry.pages.toLocaleString('ru-RU')} стр.
-          </li>)}
-        </ol>
+        <ReadingMonths entries={current.data.entries} />
       </>)}
     <button type="button" className="book-status-edit" onClick={close}>Закрыть записи</button>
   </section>
