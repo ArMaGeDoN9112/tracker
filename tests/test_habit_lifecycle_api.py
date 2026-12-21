@@ -194,3 +194,62 @@ def test_summary_keeps_one_habit_and_its_marks_across_archive_and_resume(diary, 
         [original] = history.json()["marks"]
         assert (original["habit_id"], original["id"], original["revision"]) == (habit_id, first.json()["result_id"], 1)
         assert [row["id"] for row in client.get(BASE).json()] == [habit_id]
+
+
+def test_edit_description_on_archive_day_preserves_mark_history_and_access(diary, monkeypatch):
+    _, database = diary
+    now = datetime(2026, 12, 31, 20, 59, 59, tzinfo=UTC)
+    monkeypatch.setattr("diary.bootstrap.now_ms", lambda: milliseconds(now))
+    prior, archive = "2026-12-31", "2027-01-01"
+    with TestClient(create_app(database, ORIGIN), base_url=ORIGIN) as client:
+        login(client)
+        client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/auth/csrf").json()["csrf_token"]})
+        name = "Синтетическая архивная карточка"
+        creation = client.post(BASE, json={
+            "operation_id": str(uuid4()), "name": name, "kind": "check", "description": "Старое описание",
+        })
+        assert creation.status_code == 200
+        habit_id = creation.json()["result_id"]
+        path = f"{BASE}/{habit_id}"
+
+        def mark(day):
+            return client.post(f"{path}/marks", json={
+                "operation_id": str(uuid4()), "day": day, "status": "done", "expected_revision": 0,
+            })
+
+        def read(endpoint, day=None):
+            response = client.get(f"{BASE}{endpoint}", params={"day": day} if day is not None else {})
+            assert response.status_code == 200
+            return response.json()
+
+        first = mark(prior)
+        assert first.status_code == 200
+        scheduled = client.put(f"{path}/lifecycle", json=plan("archived", archive))
+        assert scheduled.status_code == 200
+        now += timedelta(seconds=1)
+        [original] = read("")
+        historical = read("/marks", prior)
+        [prior_mark] = historical["marks"]
+        assert (prior_mark["id"], prior_mark["habit_id"], prior_mark["status"]) == (
+            first.json()["result_id"], habit_id, "done",
+        )
+        archived_marks = read("/marks", archive)
+        assert archived_marks["marks"] == []
+        prior_state, archived_state = read("/lifecycle", prior), read("/lifecycle", archive)
+        assert prior_state["habits"][0]["status"] == "active"
+        assert archived_state["today"] == archive
+        assert archived_state["habits"][0]["status"] == "archived"
+        assert archived_state["habits"][0]["archived_since"] == archive
+
+        description = "Новое описание без изменения истории"
+        edited = client.put(f"{path}/metadata", json={
+            "operation_id": str(uuid4()), "name": name, "description": description,
+            "expected_revision": original["revision"],
+        })
+        assert edited.status_code == 200
+        assert read("") == [original | {"description": description, "revision": original["revision"] + 1}]
+        assert mark(archive).status_code == 422
+        assert read("/marks", prior) == historical
+        assert read("/marks", archive) == archived_marks
+        assert read("/lifecycle", prior) == prior_state
+        assert read("/lifecycle", archive) == archived_state
